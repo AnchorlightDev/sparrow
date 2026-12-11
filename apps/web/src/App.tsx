@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry } from "@sparrow/shared";
-import { register, login, getChannels, createChannel, changeUsername, changeDisplayName, type Channel, type AuthUser } from "./api";
+import { register, login, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, type Channel, type AuthUser } from "./api";
 
 function resolveGateway(): string {
   if (import.meta.env.VITE_GATEWAY_URL) return import.meta.env.VITE_GATEWAY_URL;
@@ -63,14 +63,74 @@ function SkyBackground() {
   );
 }
 
+function ResetScreen({ token }: { token: string }) {
+  const [pw, setPw] = useState("");
+  const [pw2, setPw2] = useState("");
+  const [err, setErr] = useState("");
+  const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  async function submit() {
+    setErr("");
+    if (pw.length < 8) { setErr("Password must be at least 8 characters"); return; }
+    if (pw !== pw2) { setErr("Passwords do not match"); return; }
+    setBusy(true);
+    try { await resetPassword(token, pw); setDone(true); }
+    catch (e) { setErr(e instanceof Error ? e.message : "Could not reset password"); }
+    finally { setBusy(false); }
+  }
+  return (
+    <div className="landing">
+      <section className="hero">
+        <SkyBackground />
+        <div className="hero-content">
+          <img className="hero-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
+          <h1 className="hero-title">Every voice matters.</h1>
+          <p className="hero-sub">Your people. Your conversations. Your freedom.</p>
+        </div>
+      </section>
+      <section className="auth">
+        <div className="auth-card">
+          <img className="auth-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
+          {done ? (
+            <>
+              <h2 className="auth-title">Password updated</h2>
+              <p className="auth-lede">You can now log in with your new password.</p>
+              <a className="button block" href="/login">Go to login</a>
+            </>
+          ) : (
+            <>
+              <h2 className="auth-title">Choose a new password</h2>
+              <p className="auth-lede">Enter a new password for your account.</p>
+              <label className="field">
+                <span>New password</span>
+                <input className="input" type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="At least 8 characters" />
+              </label>
+              <label className="field">
+                <span>Confirm password</span>
+                <input className="input" type="password" value={pw2} onChange={(e) => setPw2(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && submit()} placeholder="Repeat password" />
+              </label>
+              <button className="button block" onClick={submit} disabled={busy}>{busy ? "Please wait..." : "Reset password"}</button>
+              {err && <p className="error small">{err}</p>}
+            </>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
 export function App() {
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [mode, setMode] = useState<"login" | "register" | "forgot">("login");
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [forgotSent, setForgotSent] = useState(false);
+  const [verifyMsg, setVerifyMsg] = useState("");
 
   const [connected, setConnected] = useState(false);
   const [me, setMe] = useState("");
@@ -98,6 +158,12 @@ export function App() {
 
   useEffect(() => { document.documentElement.setAttribute("data-theme", theme); }, [theme]);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("verified") === "1") setNotice("Your email is verified. You can log in now.");
+    else if (params.get("verify") === "failed") setNotice("That verification link is invalid or has expired. Log in and resend it.");
+    if (params.has("verified") || params.has("verify")) window.history.replaceState({}, "", "/");
+  }, []);
 
   function connect(token: string) {
     const socket = new WebSocket(GATEWAY_URL);
@@ -139,6 +205,22 @@ export function App() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function submitForgot() {
+    setError("");
+    if (!email.trim()) return;
+    setBusy(true);
+    try { await forgotPassword(email.trim()); setForgotSent(true); }
+    catch (err) { setError(err instanceof Error ? err.message : "Something went wrong"); }
+    finally { setBusy(false); }
+  }
+
+  async function resendVerify() {
+    if (!user) return;
+    setVerifyMsg("");
+    try { await resendVerification(user.email); setVerifyMsg("Verification email sent."); }
+    catch { setVerifyMsg("Could not send right now."); }
   }
 
   function applyAuth(result: { token: string; user: AuthUser }, reconnect: boolean) {
@@ -204,6 +286,11 @@ export function App() {
 
   const activeName = channels.find((c) => c.id === active)?.name ?? "general";
 
+  const resetToken = window.location.pathname.startsWith("/reset")
+    ? new URLSearchParams(window.location.search).get("token")
+    : null;
+  if (resetToken) return <ResetScreen token={resetToken} />;
+
   if (!connected) {
     return (
       <div className="landing">
@@ -224,36 +311,63 @@ export function App() {
         <section className="auth">
           <div className="auth-card">
             <img className="auth-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
-            <h2 className="auth-title">{mode === "register" ? "Create your account" : "Welcome back"}</h2>
-            <p className="auth-lede">{mode === "register" ? "Join your community on Sparrow." : "Log in to your community."}</p>
-            <label className="field">
-              <span>Email</span>
-              <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
-            </label>
-            {mode === "register" && (
+            {notice && <p className="notice small">{notice}</p>}
+            {mode === "forgot" ? (
               <>
+                <h2 className="auth-title">Reset your password</h2>
+                {forgotSent ? (
+                  <p className="auth-lede">If an account exists for that email, a reset link is on its way. Check your inbox.</p>
+                ) : (
+                  <>
+                    <p className="auth-lede">Enter your email and we will send you a reset link.</p>
+                    <label className="field">
+                      <span>Email</span>
+                      <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)}
+                        onKeyDown={(e) => e.key === "Enter" && submitForgot()} placeholder="you@example.com" />
+                    </label>
+                    <button className="button block" onClick={submitForgot} disabled={busy}>{busy ? "Please wait..." : "Send reset link"}</button>
+                    {error && <p className="error small">{error}</p>}
+                  </>
+                )}
+                <button className="link center" onClick={() => { setMode("login"); setError(""); setForgotSent(false); }}>Back to log in</button>
+              </>
+            ) : (
+              <>
+                <h2 className="auth-title">{mode === "register" ? "Create your account" : "Welcome back"}</h2>
+                <p className="auth-lede">{mode === "register" ? "Join your community on Sparrow." : "Log in to your community."}</p>
                 <label className="field">
-                  <span>Username</span>
-                  <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="your unique handle" />
+                  <span>Email</span>
+                  <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
                 </label>
+                {mode === "register" && (
+                  <>
+                    <label className="field">
+                      <span>Username</span>
+                      <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="your unique handle" />
+                    </label>
+                    <label className="field">
+                      <span>Display name <span className="muted">(optional)</span></span>
+                      <input className="input" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="How others see you" />
+                    </label>
+                  </>
+                )}
                 <label className="field">
-                  <span>Display name <span className="muted">(optional)</span></span>
-                  <input className="input" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="How others see you" />
+                  <span>Password</span>
+                  <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && submitAuth()} placeholder="Your password" />
                 </label>
+                <button className="button block" onClick={submitAuth} disabled={busy}>
+                  {busy ? "Please wait..." : mode === "register" ? "Create account" : "Log in"}
+                </button>
+                {error && <p className="error small">{error}</p>}
+                {mode === "login" && (
+                  <button className="link center" onClick={() => { setMode("forgot"); setError(""); }}>Forgot your password?</button>
+                )}
+                <button className="link center" onClick={() => { setMode(mode === "register" ? "login" : "register"); setError(""); }}>
+                  {mode === "register" ? "Already have an account? Log in" : "New here? Create an account"}
+                </button>
               </>
             )}
-            <label className="field">
-              <span>Password</span>
-              <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && submitAuth()} placeholder="Your password" />
-            </label>
-            <button className="button block" onClick={submitAuth} disabled={busy}>
-              {busy ? "Please wait..." : mode === "register" ? "Create account" : "Log in"}
-            </button>
-            {error && <p className="error small">{error}</p>}
-            <button className="link center" onClick={() => { setMode(mode === "register" ? "login" : "register"); setError(""); }}>
-              {mode === "register" ? "Already have an account? Log in" : "New here? Create an account"}
-            </button>
           </div>
         </section>
       </div>
@@ -309,6 +423,13 @@ export function App() {
           <span className="channel-title"># {activeName}</span>
           <span className="channel-meta">Self-hosted community</span>
         </header>
+        {user && user.emailVerified === false && (
+          <div className="verify-banner">
+            <span>Please verify your email to secure your account.</span>
+            <button className="link" onClick={resendVerify}>Resend</button>
+            {verifyMsg && <span className="muted">{verifyMsg}</span>}
+          </div>
+        )}
         <div className="messages">
           {messages.map((m, i) => {
             const prev = messages[i - 1];

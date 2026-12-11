@@ -7,7 +7,7 @@ function resolveApi(): string {
 
 const API = resolveApi();
 
-export interface AuthUser { id: string; email: string; username: string | null; displayName: string; }
+export interface AuthUser { id: string; email: string; username: string | null; displayName: string; emailVerified?: boolean; }
 export interface AuthResult { token: string; user: AuthUser; }
 export interface Channel { id: string; name: string; kind: string; }
 
@@ -47,4 +47,16 @@ export function changeUsername(token: string, username: string): Promise<AuthRes
 
 export function changeDisplayName(token: string, displayName: string): Promise<AuthResult> {
   return request("/me/display-name", { method: "PATCH", body: { displayName }, token });
+}
+
+export function forgotPassword(email: string): Promise<{ ok: boolean }> {
+  return request("/auth/forgot-password", { method: "POST", body: { email } });
+}
+
+export function resetPassword(token: string, password: string): Promise<{ ok: boolean }> {
+  return request("/auth/reset-password", { method: "POST", body: { token, password } });
+}
+
+export function resendVerification(email: string): Promise<{ ok: boolean }> {
+  return request("/auth/resend-verification", { method: "POST", body: { email } });
 }
