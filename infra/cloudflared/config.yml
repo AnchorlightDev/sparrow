@@ -1,7 +1,7 @@
 # Cloudflare Tunnel config for Sparrow, running from BR-dev.
-# Replace <TUNNEL_ID> with the id printed by: cloudflared tunnel create sparrow
-tunnel: <TUNNEL_ID>
-credentials-file: C:/Users/Ben/.cloudflared/<TUNNEL_ID>.json
+# Replace 6e2c8f50-0240-4655-aadb-22930e2eb7e6 with the id printed by: cloudflared tunnel create sparrow
+tunnel: 6e2c8f50-0240-4655-aadb-22930e2eb7e6
+credentials-file: C:/Users/Ben/.cloudflared/6e2c8f50-0240-4655-aadb-22930e2eb7e6.json
 
 # Subdomains map to the three local dev services. Most specific first.
 ingress:
