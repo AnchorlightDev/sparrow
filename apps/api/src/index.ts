@@ -2,11 +2,13 @@ import Fastify from "fastify";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import { eq, and, gt } from "drizzle-orm";
-import { db, users, workspaces, channels, usernameLocks } from "@sparrow/db";
+import { db, users, workspaces, channels, usernameLocks, emailTokens } from "@sparrow/db";
 import { signToken, verifyToken, type TokenPayload } from "@sparrow/shared/token";
 import type { User } from "@sparrow/shared";
 import { env } from "./env.js";
 import { hashPassword, verifyPassword } from "./auth.js";
+import { randomBytes } from "node:crypto";
+import { sendMail, verificationEmail, resetEmail } from "./email.js";
 
 const app = Fastify({ logger: true });
 await app.register(cors, { origin: true });
@@ -14,6 +16,8 @@ await app.register(cors, { origin: true });
 const WEEK = 7 * 24 * 60 * 60 * 1000;
 const COOLDOWN = 30 * 24 * 60 * 60 * 1000;
 const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
+const VERIFY_TTL = 24 * 60 * 60 * 1000;
+const RESET_TTL = 60 * 60 * 1000;
 
 function normalize(u: string): string {
   return (u ?? "").trim().toLowerCase();
@@ -23,8 +27,8 @@ function issue(user: { id: string; displayName: string }): string {
   return signToken({ userId: user.id, displayName: user.displayName, exp: Date.now() + WEEK }, env.TOKEN_SECRET);
 }
 
-function publicUser(u: { id: string; email: string; username: string | null; displayName: string }): User {
-  return { id: u.id, email: u.email, username: u.username, displayName: u.displayName };
+function publicUser(u: { id: string; email: string; username: string | null; displayName: string; emailVerified?: boolean }): User {
+  return { id: u.id, email: u.email, username: u.username, displayName: u.displayName, emailVerified: !!u.emailVerified };
 }
 
 // Is this username free to claim? Format, not held by another user, and (unless an
@@ -38,6 +42,24 @@ async function availability(uname: string, selfId?: string, adminOverride = fals
     if (locks.length) return { available: false, reason: "that username was recently released and is locked for 30 days" };
   }
   return { available: true };
+}
+
+async function createEmailToken(userId: string, type: "verify" | "reset", ttl: number): Promise<string> {
+  const token = randomBytes(32).toString("hex");
+  await db.insert(emailTokens).values({ token, userId, type, expiresAt: new Date(Date.now() + ttl) });
+  return token;
+}
+
+async function sendVerification(user: { id: string; email: string }): Promise<void> {
+  const token = await createEmailToken(user.id, "verify", VERIFY_TTL);
+  const { subject, html } = verificationEmail(`${env.API_URL}/auth/verify?token=${token}`);
+  await sendMail({ to: user.email, subject, html });
+}
+
+async function sendReset(user: { id: string; email: string }): Promise<void> {
+  const token = await createEmailToken(user.id, "reset", RESET_TTL);
+  const { subject, html } = resetEmail(`${env.APP_URL}/reset?token=${token}`);
+  await sendMail({ to: user.email, subject, html });
 }
 
 async function requireAuth(req: FastifyRequest, reply: FastifyReply): Promise<void> {
@@ -61,6 +83,7 @@ app.get("/username/available", async (req) => {
 app.post("/auth/register", async (req, reply) => {
   const { email, username, displayName, password } = (req.body ?? {}) as Record<string, string>;
   if (!email || !username || !password) return reply.code(400).send({ error: "email, username and password are required" });
+  if (password.length < 8) return reply.code(400).send({ error: "password must be at least 8 characters" });
   const uname = normalize(username);
   const avail = await availability(uname);
   if (!avail.available) return reply.code(409).send({ error: avail.reason });
@@ -70,6 +93,7 @@ app.post("/auth/register", async (req, reply) => {
   const [user] = await db.insert(users).values({
     email, username: uname, displayName: name, passwordHash: hashPassword(password), usernameChangedAt: new Date()
   }).returning();
+  void sendVerification(user!).catch((e) => app.log.error(e));
   return { token: issue(user!), user: publicUser(user!) };
 });
 
@@ -79,6 +103,42 @@ app.post("/auth/login", async (req, reply) => {
   const [user] = await db.select().from(users).where(eq(users.email, email));
   if (!user || !verifyPassword(password, user.passwordHash)) return reply.code(401).send({ error: "invalid email or password" });
   return { token: issue(user), user: publicUser(user) };
+});
+
+app.get("/auth/verify", async (req, reply) => {
+  const token = ((req.query as Record<string, string>)?.token ?? "").trim();
+  const [row] = await db.select().from(emailTokens).where(and(eq(emailTokens.token, token), eq(emailTokens.type, "verify")));
+  const valid = row && !row.usedAt && row.expiresAt.getTime() > Date.now();
+  if (!valid) return reply.redirect(`${env.APP_URL}/login?verify=failed`);
+  await db.update(users).set({ emailVerified: true }).where(eq(users.id, row.userId));
+  await db.update(emailTokens).set({ usedAt: new Date() }).where(eq(emailTokens.token, token));
+  return reply.redirect(`${env.APP_URL}/login?verified=1`);
+});
+
+app.post("/auth/resend-verification", async (req) => {
+  const email = ((req.body ?? {}) as Record<string, string>).email ?? "";
+  const [user] = await db.select().from(users).where(eq(users.email, email));
+  if (user && !user.emailVerified) void sendVerification(user).catch((e) => app.log.error(e));
+  return { ok: true };
+});
+
+app.post("/auth/forgot-password", async (req) => {
+  const email = ((req.body ?? {}) as Record<string, string>).email ?? "";
+  const [user] = await db.select().from(users).where(eq(users.email, email));
+  if (user) void sendReset(user).catch((e) => app.log.error(e));
+  return { ok: true };
+});
+
+app.post("/auth/reset-password", async (req, reply) => {
+  const { token, password } = (req.body ?? {}) as Record<string, string>;
+  if (!token || !password) return reply.code(400).send({ error: "token and password are required" });
+  if (password.length < 8) return reply.code(400).send({ error: "password must be at least 8 characters" });
+  const [row] = await db.select().from(emailTokens).where(and(eq(emailTokens.token, token), eq(emailTokens.type, "reset")));
+  const valid = row && !row.usedAt && row.expiresAt.getTime() > Date.now();
+  if (!valid) return reply.code(400).send({ error: "this reset link is invalid or has expired" });
+  await db.update(users).set({ passwordHash: hashPassword(password), emailVerified: true }).where(eq(users.id, row.userId));
+  await db.update(emailTokens).set({ usedAt: new Date() }).where(eq(emailTokens.token, token));
+  return { ok: true };
 });
 
 app.get("/me", { preHandler: requireAuth }, async (req) => {

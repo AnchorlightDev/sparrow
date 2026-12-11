@@ -36,6 +36,7 @@ export interface User {
   email: string;
   username: string | null;
   displayName: string;
+  emailVerified?: boolean;
 }
 
 export const GATEWAY_PROTOCOL_VERSION = 1;

@@ -52,7 +52,16 @@ const statements = [
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS username text`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS role text NOT NULL DEFAULT 'member'`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS username_changed_at timestamptz`,
-  `CREATE UNIQUE INDEX IF NOT EXISTS users_username_unique ON users (username)`
+  `CREATE UNIQUE INDEX IF NOT EXISTS users_username_unique ON users (username)`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified boolean NOT NULL DEFAULT false`,
+  `CREATE TABLE IF NOT EXISTS email_tokens (
+    token text PRIMARY KEY,
+    user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    type text NOT NULL,
+    expires_at timestamptz NOT NULL,
+    used_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`
 ];
 
 try {
