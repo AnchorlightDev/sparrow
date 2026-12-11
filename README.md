@@ -1,2 +1,58 @@
-# sparrow
+# Sparrow
+
 Self-hosted, privacy-first chat and voice for communities. Your people, your conversations, your freedom.
+
+Sparrow is an independent, single-tenant, self-hosted communications platform: a privacy-focused alternative to Discord, Slack and TeamSpeak. The first deployment is Crafting For Christ; every instance runs on its owner's own box, with its own accounts and data, and nothing phones home.
+
+This is a monorepo. See the architecture and MVP spec for the full design.
+
+## Status
+
+Early scaffold. v1 is text-first. Voice, end-to-end encryption and native clients are later roadmap items and are not implemented yet. Do not claim E2EE, voice, anonymity or audited security until those features exist and are verified.
+
+## Stack
+
+- Node and TypeScript end to end
+- Postgres (main datastore), Redis (presence and fan-out)
+- Fastify REST API, a dedicated WebSocket gateway, React + Vite PWA client
+- LiveKit for voice (phase 2)
+- Shipped as a Docker Compose stack for self-hosting
+
+The realtime gateway is a separate service behind a clean protocol, so it can be rewritten in another language (such as Rust) later without touching the rest.
+
+## Layout
+
+```
+apps/
+  api/        Fastify REST: auth, workspaces, channels, messages (bot API, webhooks)
+  gateway/    WebSocket service: live delivery and presence
+  web/        React + Vite PWA: web client and installable mobile client
+packages/
+  db/         Postgres schema and migrations (Drizzle), typed client
+  shared/     Shared types and the realtime protocol (api + gateway + web)
+  tokens/     Design tokens from the Sparrow brand kit (light and dark)
+infra/        Deployment helpers
+```
+
+## Quick start (local dev)
+
+```
+cp .env.example .env
+pnpm install
+docker compose up -d postgres redis
+pnpm --filter @sparrow/db push
+pnpm dev
+```
+
+Then open the web client (default http://localhost:5173). The client connects to the gateway, and messages broadcast live with presence, even before the database routes are wired in.
+
+## Full stack with Docker
+
+```
+cp .env.example .env
+docker compose up --build
+```
+
+## License
+
+TBD.

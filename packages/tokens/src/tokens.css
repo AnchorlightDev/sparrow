@@ -1,0 +1,59 @@
+/* Sparrow brand v2.0 - approved violet/azure direction. No remote fonts or telemetry. */
+:root {
+  --sp-violet: #8B5CF6;
+  --sp-azure: #3B82F6;
+  --sp-aqua: #22D3EE;
+  --sp-midnight: #0B1220;
+  --sp-slate: #1F2937;
+  --sp-white: #F8FAFC;
+  --sp-ink: #111827;
+  --sp-primary: #6D43E7;
+  --sp-deep-violet: #4F2BF0;
+  --sp-lilac: #BD79FF;
+  --sp-light-bg: #F4F5FB;
+  --sp-muted-dark: #A8B3C9;
+  --sp-muted-light: #526079;
+  --sp-font: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --sp-font-display: "Inter Display", Inter, system-ui, sans-serif;
+  --sp-radius-sm: 8px;
+  --sp-radius-md: 12px;
+  --sp-radius-lg: 20px;
+  --sp-gradient: linear-gradient(125deg,#A65BFA 0%,#6438F4 45%,#3B82F6 76%,#22D3EE 100%);
+  --sp-space: 4px;
+}
+:root, [data-theme="dark"] {
+  --sp-ui-bg: #0B1220;
+  --sp-ui-surface: #121A2C;
+  --sp-ui-surface-raised: #1B2439;
+  --sp-ui-sidebar: #0F172A;
+  --sp-ui-border: #34405A;
+  --sp-ui-text: #F8FAFC;
+  --sp-ui-text-muted: #A8B3C9;
+  --sp-ui-primary: #6D43E7;
+  --sp-ui-on-primary: #FFFFFF;
+  --sp-ui-link: #B9A5FF;
+  --sp-ui-focus: #22D3EE;
+  --sp-ui-selected: #36246E;
+  --sp-ui-success: #4ADE80;
+  --sp-ui-warning: #FBBF24;
+  --sp-ui-danger: #F87171;
+  color-scheme: dark;
+}
+[data-theme="light"] {
+  --sp-ui-bg: #F4F5FB;
+  --sp-ui-surface: #FFFFFF;
+  --sp-ui-surface-raised: #E9ECF7;
+  --sp-ui-sidebar: #EEF0F8;
+  --sp-ui-border: #CBD2E4;
+  --sp-ui-text: #111827;
+  --sp-ui-text-muted: #526079;
+  --sp-ui-primary: #6D43E7;
+  --sp-ui-on-primary: #FFFFFF;
+  --sp-ui-link: #5533C7;
+  --sp-ui-focus: #5533C7;
+  --sp-ui-selected: #E7E0FC;
+  --sp-ui-success: #166534;
+  --sp-ui-warning: #92400E;
+  --sp-ui-danger: #B91C1C;
+  color-scheme: light;
+}

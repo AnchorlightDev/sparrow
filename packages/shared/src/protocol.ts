@@ -1,0 +1,32 @@
+// The realtime protocol shared by the gateway and every client.
+// Keep this the single source of truth so the services cannot drift apart.
+
+export interface ChatMessage {
+  id: string;
+  channelId: string;
+  authorId: string;
+  authorName: string;
+  content: string;
+  createdAt: string; // ISO 8601
+}
+
+// Messages sent from a client up to the gateway.
+export type ClientMessage =
+  | { type: "auth"; token: string }
+  | { type: "message.send"; channelId: string; content: string }
+  | { type: "presence.ping" };
+
+// Messages sent from the gateway down to clients.
+export type ServerMessage =
+  | { type: "auth.ok"; userId: string; displayName: string }
+  | { type: "auth.error"; reason: string }
+  | { type: "message.new"; message: ChatMessage }
+  | { type: "presence.update"; online: PresenceEntry[] }
+  | { type: "error"; reason: string };
+
+export interface PresenceEntry {
+  userId: string;
+  displayName: string;
+}
+
+export const GATEWAY_PROTOCOL_VERSION = 1;

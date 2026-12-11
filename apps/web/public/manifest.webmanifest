@@ -1,0 +1,14 @@
+{
+  "name": "Sparrow",
+  "short_name": "Sparrow",
+  "description": "Every voice matters.",
+  "display": "standalone",
+  "start_url": "/",
+  "background_color": "#0B1220",
+  "theme_color": "#0B1220",
+  "icons": [
+    { "src": "/sparrow-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/sparrow-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/sparrow-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
