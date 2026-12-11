@@ -29,3 +29,14 @@ export async function getChannels(token: string): Promise<Channel[]> {
   if (!res.ok) throw new Error((data as { error?: string }).error ?? "Failed to load channels");
   return (data as { channels: Channel[] }).channels;
 }
+
+export async function createChannel(token: string, name: string): Promise<Channel> {
+  const res = await fetch(`${API}/channels`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ name })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as { error?: string }).error ?? "Failed to create channel");
+  return (data as { channel: Channel }).channel;
+}

@@ -118,3 +118,12 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
   .cloud, .bird-path, .bird, .wing { animation: none !important; }
   .bird .down { opacity: 0; }
 }
+
+/* ---------- channels ---------- */
+.section-label { display: flex; align-items: center; justify-content: space-between; }
+.add-ch { background: transparent; border: 0; color: var(--sp-ui-text-muted); font-size: 16px; line-height: 1; cursor: pointer; padding: 0 4px; }
+.add-ch:hover { color: var(--sp-ui-text); }
+.channel { cursor: pointer; }
+.channel:hover { color: var(--sp-ui-text); }
+.add-row { margin: 6px 0 4px; display: grid; gap: 6px; }
+.add-row .input { padding: 7px 10px; font-size: 13px; }

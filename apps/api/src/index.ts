@@ -61,6 +61,18 @@ app.get("/channels", { preHandler: requireAuth }, async () => {
   return { channels: rows };
 });
 
+app.post("/channels", { preHandler: requireAuth }, async (req, reply) => {
+  const { name } = (req.body ?? {}) as Record<string, string>;
+  const clean = (name ?? "").trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
+  if (!clean) return reply.code(400).send({ error: "channel name required" });
+  const [ws] = await db.select().from(workspaces).where(eq(workspaces.slug, "main"));
+  if (!ws) return reply.code(500).send({ error: "no workspace" });
+  const existing = await db.select().from(channels).where(and(eq(channels.workspaceId, ws.id), eq(channels.name, clean)));
+  if (existing.length) return reply.code(409).send({ error: "that channel already exists" });
+  const [chan] = await db.insert(channels).values({ workspaceId: ws.id, name: clean }).returning();
+  return { channel: { id: chan!.id, name: chan!.name, kind: chan!.kind } };
+});
+
 // Ensure a default workspace and #general channel exist so the client has
 // somewhere to post. Idempotent.
 async function bootstrap() {

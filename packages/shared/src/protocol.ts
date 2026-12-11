@@ -13,6 +13,7 @@ export interface ChatMessage {
 // Messages sent from a client up to the gateway.
 export type ClientMessage =
   | { type: "auth"; token: string }
+  | { type: "channel.join"; channelId: string }
   | { type: "message.send"; channelId: string; content: string }
   | { type: "presence.ping" };
 
@@ -20,7 +21,7 @@ export type ClientMessage =
 export type ServerMessage =
   | { type: "auth.ok"; userId: string; displayName: string }
   | { type: "auth.error"; reason: string }
-  | { type: "history"; messages: ChatMessage[] }
+  | { type: "history"; channelId: string; messages: ChatMessage[] }
   | { type: "message.new"; message: ChatMessage }
   | { type: "presence.update"; online: PresenceEntry[] }
   | { type: "error"; reason: string };
@@ -30,10 +31,10 @@ export interface PresenceEntry {
   displayName: string;
 }
 
-export const GATEWAY_PROTOCOL_VERSION = 1;
-
 export interface User {
   id: string;
   email: string;
   displayName: string;
 }
+
+export const GATEWAY_PROTOCOL_VERSION = 1;

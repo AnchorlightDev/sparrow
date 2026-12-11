@@ -1,13 +1,12 @@
 import { WebSocketServer, WebSocket } from "ws";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { db, messages, users } from "@sparrow/db";
 import { verifyToken } from "@sparrow/shared/token";
 import type { ClientMessage, ServerMessage, PresenceEntry, ChatMessage } from "@sparrow/shared";
 
-// Realtime gateway: verify the signed token issued by the API, track presence,
-// persist messages to Postgres, and replay recent history from the database on
-// join. Standalone service behind a clean protocol so it can be re-implemented
-// later without touching the API or clients.
+// Realtime gateway: verify the signed token from the API, track presence and
+// the channel each client is viewing, persist messages to Postgres, and deliver
+// history and live messages per channel.
 
 const PORT = Number(process.env.GATEWAY_PORT ?? 3002);
 const SECRET = process.env.GATEWAY_TOKEN_SECRET ?? "dev-secret";
@@ -17,6 +16,7 @@ interface Session {
   socket: WebSocket;
   userId: string;
   displayName: string;
+  channelId: string | null;
 }
 
 const sessions = new Map<WebSocket, Session>();
@@ -29,15 +29,23 @@ function broadcast(msg: ServerMessage) {
   for (const { socket } of sessions.values()) send(socket, msg);
 }
 
+function broadcastToChannel(channelId: string, msg: ServerMessage) {
+  for (const session of sessions.values()) {
+    if (session.channelId === channelId) send(session.socket, msg);
+  }
+}
+
 function presenceList(): PresenceEntry[] {
-  return [...sessions.values()].map((s) => ({ userId: s.userId, displayName: s.displayName }));
+  const seen = new Map<string, PresenceEntry>();
+  for (const s of sessions.values()) seen.set(s.userId, { userId: s.userId, displayName: s.displayName });
+  return [...seen.values()];
 }
 
 function broadcastPresence() {
   broadcast({ type: "presence.update", online: presenceList() });
 }
 
-async function loadHistory(): Promise<ChatMessage[]> {
+async function loadHistory(channelId: string): Promise<ChatMessage[]> {
   const rows = await db
     .select({
       id: messages.id,
@@ -49,6 +57,7 @@ async function loadHistory(): Promise<ChatMessage[]> {
     })
     .from(messages)
     .innerJoin(users, eq(messages.authorId, users.id))
+    .where(eq(messages.channelId, channelId))
     .orderBy(desc(messages.createdAt))
     .limit(HISTORY_LIMIT);
   return rows.reverse().map((r) => ({
@@ -79,13 +88,8 @@ wss.on("connection", (socket) => {
         send(socket, { type: "auth.error", reason: "invalid or expired token" });
         return;
       }
-      sessions.set(socket, { socket, userId: payload.userId, displayName: payload.displayName });
+      sessions.set(socket, { socket, userId: payload.userId, displayName: payload.displayName, channelId: null });
       send(socket, { type: "auth.ok", userId: payload.userId, displayName: payload.displayName });
-      try {
-        send(socket, { type: "history", messages: await loadHistory() });
-      } catch (err) {
-        console.error("[sparrow] history load failed", err);
-      }
       broadcastPresence();
       return;
     }
@@ -93,6 +97,16 @@ wss.on("connection", (socket) => {
     const session = sessions.get(socket);
     if (!session) {
       send(socket, { type: "error", reason: "not authenticated" });
+      return;
+    }
+
+    if (msg.type === "channel.join") {
+      session.channelId = msg.channelId;
+      try {
+        send(socket, { type: "history", channelId: msg.channelId, messages: await loadHistory(msg.channelId) });
+      } catch (err) {
+        console.error("[sparrow] history load failed", err);
+      }
       return;
     }
 
@@ -108,7 +122,7 @@ wss.on("connection", (socket) => {
           .values({ channelId: msg.channelId, authorId: session.userId, content: msg.content })
           .returning();
         if (!row) return;
-        broadcast({
+        broadcastToChannel(row.channelId, {
           type: "message.new",
           message: {
             id: row.id,

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry } from "@sparrow/shared";
-import { register, login, getChannels } from "./api";
+import { register, login, getChannels, createChannel, type Channel } from "./api";
 
 const GATEWAY_URL = import.meta.env.VITE_GATEWAY_URL ?? "ws://localhost:3002";
 
@@ -64,22 +64,23 @@ export function App() {
 
   const [connected, setConnected] = useState(false);
   const [me, setMe] = useState("");
+  const [channels, setChannels] = useState<Channel[]>([]);
+  const [active, setActive] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [online, setOnline] = useState<PresenceEntry[]>([]);
   const [draft, setDraft] = useState("");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [showAdd, setShowAdd] = useState(false);
+  const [newCh, setNewCh] = useState("");
+  const [addError, setAddError] = useState("");
 
   const socketRef = useRef<WebSocket | null>(null);
-  const channelRef = useRef<string>("");
+  const tokenRef = useRef<string>("");
+  const activeRef = useRef<string>("");
   const endRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
-  }, [theme]);
-
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  useEffect(() => { document.documentElement.setAttribute("data-theme", theme); }, [theme]);
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
 
   function connect(token: string) {
     const socket = new WebSocket(GATEWAY_URL);
@@ -87,10 +88,12 @@ export function App() {
     socket.onopen = () => socket.send(JSON.stringify({ type: "auth", token } satisfies ClientMessage));
     socket.onmessage = (event) => {
       const msg: ServerMessage = JSON.parse(event.data);
-      if (msg.type === "auth.ok") setConnected(true);
-      else if (msg.type === "auth.error") setError(msg.reason);
-      else if (msg.type === "history") setMessages(msg.messages);
-      else if (msg.type === "message.new") setMessages((prev) => [...prev, msg.message]);
+      if (msg.type === "auth.ok") {
+        setConnected(true);
+        socket.send(JSON.stringify({ type: "channel.join", channelId: activeRef.current } satisfies ClientMessage));
+      } else if (msg.type === "auth.error") setError(msg.reason);
+      else if (msg.type === "history") { if (msg.channelId === activeRef.current) setMessages(msg.messages); }
+      else if (msg.type === "message.new") { if (msg.message.channelId === activeRef.current) setMessages((prev) => [...prev, msg.message]); }
       else if (msg.type === "presence.update") setOnline(msg.online);
     };
     socket.onclose = () => setConnected(false);
@@ -104,10 +107,13 @@ export function App() {
       const result = mode === "register"
         ? await register(email.trim(), displayName.trim(), password)
         : await login(email.trim(), password);
-      const channels = await getChannels(result.token);
-      const general = channels.find((c) => c.name === "general") ?? channels[0];
+      const list = await getChannels(result.token);
+      const general = list.find((c) => c.name === "general") ?? list[0];
       if (!general) throw new Error("No channels available");
-      channelRef.current = general.id;
+      tokenRef.current = result.token;
+      activeRef.current = general.id;
+      setChannels(list);
+      setActive(general.id);
       setMe(result.user.displayName);
       connect(result.token);
     } catch (err) {
@@ -117,12 +123,37 @@ export function App() {
     }
   }
 
+  function joinChannel(id: string) {
+    if (id === activeRef.current) return;
+    activeRef.current = id;
+    setActive(id);
+    setMessages([]);
+    socketRef.current?.send(JSON.stringify({ type: "channel.join", channelId: id } satisfies ClientMessage));
+  }
+
+  async function addChannel() {
+    setAddError("");
+    const name = newCh.trim();
+    if (!name) return;
+    try {
+      const channel = await createChannel(tokenRef.current, name);
+      setChannels((prev) => prev.some((c) => c.id === channel.id) ? prev : [...prev, channel]);
+      setShowAdd(false);
+      setNewCh("");
+      joinChannel(channel.id);
+    } catch (err) {
+      setAddError(err instanceof Error ? err.message : "Could not create channel");
+    }
+  }
+
   function sendMessage() {
     const socket = socketRef.current;
-    if (!socket || !draft.trim() || !channelRef.current) return;
-    socket.send(JSON.stringify({ type: "message.send", channelId: channelRef.current, content: draft.trim() } satisfies ClientMessage));
+    if (!socket || !draft.trim() || !activeRef.current) return;
+    socket.send(JSON.stringify({ type: "message.send", channelId: activeRef.current, content: draft.trim() } satisfies ClientMessage));
     setDraft("");
   }
+
+  const activeName = channels.find((c) => c.id === active)?.name ?? "general";
 
   if (!connected) {
     return (
@@ -130,15 +161,15 @@ export function App() {
         <section className="hero">
           <SkyBackground />
           <div className="hero-content">
-          <img className="hero-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
-          <h1 className="hero-title">Every voice matters.</h1>
-          <p className="hero-sub">Your people. Your conversations. Your freedom.</p>
-          <ul className="hero-points">
-            <li><span className="hero-ic">&#9679;</span> Private by design, end to end on the roadmap</li>
-            <li><span className="hero-ic">&#9679;</span> Self-hosted, your data stays on your box</li>
-            <li><span className="hero-ic">&#9679;</span> Built for communities, not engagement metrics</li>
-          </ul>
-          <p className="hero-foot">A self-hosted home for your community.</p>
+            <img className="hero-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
+            <h1 className="hero-title">Every voice matters.</h1>
+            <p className="hero-sub">Your people. Your conversations. Your freedom.</p>
+            <ul className="hero-points">
+              <li><span className="hero-ic">&#9679;</span> Private by design, end to end on the roadmap</li>
+              <li><span className="hero-ic">&#9679;</span> Self-hosted, your data stays on your box</li>
+              <li><span className="hero-ic">&#9679;</span> Built for communities, not engagement metrics</li>
+            </ul>
+            <p className="hero-foot">A self-hosted home for your community.</p>
           </div>
         </section>
         <section className="auth">
@@ -187,9 +218,22 @@ export function App() {
             {theme === "dark" ? "Light" : "Dark"}
           </button>
         </div>
-        <div className="section-label">Text channels</div>
-        <div className="channel active"># general</div>
-        <div className="section-label">Members ({online.length})</div>
+        <div className="section-label">
+          <span>Text channels</span>
+          <button className="add-ch" title="Create channel" onClick={() => { setShowAdd((v) => !v); setAddError(""); }}>+</button>
+        </div>
+        {channels.map((c) => (
+          <div key={c.id} className={c.id === active ? "channel active" : "channel"} onClick={() => joinChannel(c.id)}># {c.name}</div>
+        ))}
+        {showAdd && (
+          <div className="add-row">
+            <input className="input" autoFocus placeholder="new-channel" value={newCh}
+              onChange={(e) => setNewCh(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") addChannel(); if (e.key === "Escape") { setShowAdd(false); setNewCh(""); } }} />
+            {addError && <p className="error small">{addError}</p>}
+          </div>
+        )}
+        <div className="section-label"><span>Members ({online.length})</span></div>
         <ul className="members">
           {online.map((p) => (
             <li key={p.userId}><Avatar name={p.displayName} size={28} /><span className="dot" />{p.displayName}</li>
@@ -202,7 +246,7 @@ export function App() {
       </aside>
       <main className="main">
         <header className="channel-head">
-          <span className="channel-title"># general</span>
+          <span className="channel-title"># {activeName}</span>
           <span className="channel-meta">Self-hosted community</span>
         </header>
         <div className="messages">
@@ -227,7 +271,7 @@ export function App() {
           <div ref={endRef} />
         </div>
         <div className="composer">
-          <input className="input" placeholder="Message #general" value={draft}
+          <input className="input" placeholder={`Message #${activeName}`} value={draft}
             onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && sendMessage()} />
           <button className="button" onClick={sendMessage}>Send</button>
         </div>
