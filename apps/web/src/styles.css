@@ -127,3 +127,10 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 .channel:hover { color: var(--sp-ui-text); }
 .add-row { margin: 6px 0 4px; display: grid; gap: 6px; }
 .add-row .input { padding: 7px 10px; font-size: 13px; }
+
+/* ---------- profile / settings ---------- */
+.me-edit { margin-left: auto; }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); display: grid; place-items: center; z-index: 50; }
+.modal { width: 420px; max-width: 92vw; background: var(--sp-ui-surface); border: 1px solid var(--sp-ui-border); border-radius: var(--sp-radius-lg); padding: 24px; }
+.modal-title { font-family: var(--sp-font-display); font-weight: 800; margin: 0 0 16px; }
+.inline { display: grid; grid-template-columns: 1fr auto; gap: 8px; }

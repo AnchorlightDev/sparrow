@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry } from "@sparrow/shared";
-import { register, login, getChannels, createChannel, type Channel } from "./api";
+import { register, login, getChannels, createChannel, changeUsername, changeDisplayName, type Channel, type AuthUser } from "./api";
 
 const GATEWAY_URL = import.meta.env.VITE_GATEWAY_URL ?? "ws://localhost:3002";
 
@@ -57,6 +57,7 @@ function SkyBackground() {
 export function App() {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -64,6 +65,7 @@ export function App() {
 
   const [connected, setConnected] = useState(false);
   const [me, setMe] = useState("");
+  const [user, setUser] = useState<AuthUser | null>(null);
   const [channels, setChannels] = useState<Channel[]>([]);
   const [active, setActive] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -73,6 +75,12 @@ export function App() {
   const [showAdd, setShowAdd] = useState(false);
   const [newCh, setNewCh] = useState("");
   const [addError, setAddError] = useState("");
+
+  const [showSettings, setShowSettings] = useState(false);
+  const [sDisplay, setSDisplay] = useState("");
+  const [sUsername, setSUsername] = useState("");
+  const [settingsMsg, setSettingsMsg] = useState("");
+  const [settingsErr, setSettingsErr] = useState("");
 
   const socketRef = useRef<WebSocket | null>(null);
   const tokenRef = useRef<string>("");
@@ -101,11 +109,11 @@ export function App() {
 
   async function submitAuth() {
     setError("");
-    if (!email.trim() || !password.trim() || (mode === "register" && !displayName.trim())) return;
+    if (!email.trim() || !password.trim() || (mode === "register" && !username.trim())) return;
     setBusy(true);
     try {
       const result = mode === "register"
-        ? await register(email.trim(), displayName.trim(), password)
+        ? await register(email.trim(), username.trim(), displayName.trim(), password)
         : await login(email.trim(), password);
       const list = await getChannels(result.token);
       const general = list.find((c) => c.name === "general") ?? list[0];
@@ -114,6 +122,7 @@ export function App() {
       activeRef.current = general.id;
       setChannels(list);
       setActive(general.id);
+      setUser(result.user);
       setMe(result.user.displayName);
       connect(result.token);
     } catch (err) {
@@ -121,6 +130,37 @@ export function App() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function applyAuth(result: { token: string; user: AuthUser }, reconnect: boolean) {
+    tokenRef.current = result.token;
+    setUser(result.user);
+    setMe(result.user.displayName);
+    if (reconnect) { socketRef.current?.close(); connect(result.token); }
+  }
+
+  function openSettings() {
+    setSDisplay(user?.displayName ?? "");
+    setSUsername(user?.username ?? "");
+    setSettingsMsg("");
+    setSettingsErr("");
+    setShowSettings(true);
+  }
+
+  async function saveDisplay() {
+    setSettingsMsg(""); setSettingsErr("");
+    try {
+      applyAuth(await changeDisplayName(tokenRef.current, sDisplay.trim()), true);
+      setSettingsMsg("Display name updated.");
+    } catch (err) { setSettingsErr(err instanceof Error ? err.message : "Could not update"); }
+  }
+
+  async function saveUsername() {
+    setSettingsMsg(""); setSettingsErr("");
+    try {
+      applyAuth(await changeUsername(tokenRef.current, sUsername.trim()), false);
+      setSettingsMsg("Username updated.");
+    } catch (err) { setSettingsErr(err instanceof Error ? err.message : "Could not update"); }
   }
 
   function joinChannel(id: string) {
@@ -181,10 +221,16 @@ export function App() {
               <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
             </label>
             {mode === "register" && (
-              <label className="field">
-                <span>Display name</span>
-                <input className="input" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="How others see you" />
-              </label>
+              <>
+                <label className="field">
+                  <span>Username</span>
+                  <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="your unique handle" />
+                </label>
+                <label className="field">
+                  <span>Display name <span className="muted">(optional)</span></span>
+                  <input className="input" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="How others see you" />
+                </label>
+              </>
             )}
             <label className="field">
               <span>Password</span>
@@ -241,7 +287,11 @@ export function App() {
         </ul>
         <div className="me">
           <Avatar name={me} size={32} />
-          <div className="me-info"><span className="me-name">{me}</span><span className="me-sub">Local account</span></div>
+          <div className="me-info">
+            <span className="me-name">{me}</span>
+            <span className="me-sub">{user?.username ? `@${user.username}` : "Local account"}</span>
+          </div>
+          <button className="ghost me-edit" title="Profile" onClick={openSettings}>Edit</button>
         </div>
       </aside>
       <main className="main">
@@ -276,6 +326,32 @@ export function App() {
           <button className="button" onClick={sendMessage}>Send</button>
         </div>
       </main>
+
+      {showSettings && (
+        <div className="modal-backdrop" onClick={() => setShowSettings(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3 className="modal-title">Profile</h3>
+            <label className="field">
+              <span>Display name</span>
+              <div className="inline">
+                <input className="input" value={sDisplay} onChange={(e) => setSDisplay(e.target.value)} />
+                <button className="button" onClick={saveDisplay}>Save</button>
+              </div>
+            </label>
+            <label className="field">
+              <span>Username</span>
+              <div className="inline">
+                <input className="input" value={sUsername} onChange={(e) => setSUsername(e.target.value)} />
+                <button className="button" onClick={saveUsername}>Save</button>
+              </div>
+              <p className="muted small">Changeable once every 30 days. When you change it, your old username is locked for 30 days.</p>
+            </label>
+            {settingsMsg && <p className="small">{settingsMsg}</p>}
+            {settingsErr && <p className="error small">{settingsErr}</p>}
+            <button className="link center" onClick={() => setShowSettings(false)}>Close</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

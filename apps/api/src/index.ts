@@ -1,8 +1,8 @@
 import Fastify from "fastify";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
-import { eq, and } from "drizzle-orm";
-import { db, users, workspaces, channels } from "@sparrow/db";
+import { eq, and, gt } from "drizzle-orm";
+import { db, users, workspaces, channels, usernameLocks } from "@sparrow/db";
 import { signToken, verifyToken, type TokenPayload } from "@sparrow/shared/token";
 import type { User } from "@sparrow/shared";
 import { env } from "./env.js";
@@ -12,13 +12,32 @@ const app = Fastify({ logger: true });
 await app.register(cors, { origin: true });
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;
+const COOLDOWN = 30 * 24 * 60 * 60 * 1000;
+const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
+
+function normalize(u: string): string {
+  return (u ?? "").trim().toLowerCase();
+}
 
 function issue(user: { id: string; displayName: string }): string {
   return signToken({ userId: user.id, displayName: user.displayName, exp: Date.now() + WEEK }, env.TOKEN_SECRET);
 }
 
-function publicUser(u: { id: string; email: string; displayName: string }): User {
-  return { id: u.id, email: u.email, displayName: u.displayName };
+function publicUser(u: { id: string; email: string; username: string | null; displayName: string }): User {
+  return { id: u.id, email: u.email, username: u.username, displayName: u.displayName };
+}
+
+// Is this username free to claim? Format, not held by another user, and (unless an
+// admin override) not locked from a recent release.
+async function availability(uname: string, selfId?: string, adminOverride = false): Promise<{ available: boolean; reason?: string }> {
+  if (!USERNAME_RE.test(uname)) return { available: false, reason: "3-20 characters: lowercase letters, numbers and underscores" };
+  const holders = await db.select({ id: users.id }).from(users).where(eq(users.username, uname));
+  if (holders.some((h) => h.id !== selfId)) return { available: false, reason: "that username is taken" };
+  if (!adminOverride) {
+    const locks = await db.select().from(usernameLocks).where(and(eq(usernameLocks.username, uname), gt(usernameLocks.lockedUntil, new Date())));
+    if (locks.length) return { available: false, reason: "that username was recently released and is locked for 30 days" };
+  }
+  return { available: true };
 }
 
 async function requireAuth(req: FastifyRequest, reply: FastifyReply): Promise<void> {
@@ -34,12 +53,23 @@ async function requireAuth(req: FastifyRequest, reply: FastifyReply): Promise<vo
 
 app.get("/health", async () => ({ ok: true, service: "api" }));
 
+app.get("/username/available", async (req) => {
+  const uname = normalize((req.query as Record<string, string>)?.u ?? "");
+  return availability(uname);
+});
+
 app.post("/auth/register", async (req, reply) => {
-  const { email, displayName, password } = (req.body ?? {}) as Record<string, string>;
-  if (!email || !displayName || !password) return reply.code(400).send({ error: "email, displayName and password are required" });
+  const { email, username, displayName, password } = (req.body ?? {}) as Record<string, string>;
+  if (!email || !username || !password) return reply.code(400).send({ error: "email, username and password are required" });
+  const uname = normalize(username);
+  const avail = await availability(uname);
+  if (!avail.available) return reply.code(409).send({ error: avail.reason });
   const existing = await db.select().from(users).where(eq(users.email, email));
   if (existing.length) return reply.code(409).send({ error: "that email is already registered" });
-  const [user] = await db.insert(users).values({ email, displayName, passwordHash: hashPassword(password) }).returning();
+  const name = (displayName ?? "").trim() || uname;
+  const [user] = await db.insert(users).values({
+    email, username: uname, displayName: name, passwordHash: hashPassword(password), usernameChangedAt: new Date()
+  }).returning();
   return { token: issue(user!), user: publicUser(user!) };
 });
 
@@ -53,7 +83,50 @@ app.post("/auth/login", async (req, reply) => {
 
 app.get("/me", { preHandler: requireAuth }, async (req) => {
   const { user } = req as FastifyRequest & { user: TokenPayload };
-  return { userId: user.userId, displayName: user.displayName };
+  const [row] = await db.select().from(users).where(eq(users.id, user.userId));
+  if (!row) return { userId: user.userId, displayName: user.displayName };
+  const nextChangeAt = row.usernameChangedAt ? row.usernameChangedAt.getTime() + COOLDOWN : 0;
+  return { user: publicUser(row), usernameChangeableAt: nextChangeAt > Date.now() ? new Date(nextChangeAt).toISOString() : null };
+});
+
+app.patch("/me/display-name", { preHandler: requireAuth }, async (req, reply) => {
+  const { user } = req as FastifyRequest & { user: TokenPayload };
+  const name = ((req.body ?? {}) as Record<string, string>).displayName?.trim();
+  if (!name) return reply.code(400).send({ error: "display name required" });
+  const [updated] = await db.update(users).set({ displayName: name }).where(eq(users.id, user.userId)).returning();
+  return { token: issue(updated!), user: publicUser(updated!) };
+});
+
+app.patch("/me/username", { preHandler: requireAuth }, async (req, reply) => {
+  const { user } = req as FastifyRequest & { user: TokenPayload };
+  const uname = normalize(((req.body ?? {}) as Record<string, string>).username ?? "");
+  const [current] = await db.select().from(users).where(eq(users.id, user.userId));
+  if (!current) return reply.code(404).send({ error: "user not found" });
+  if (uname === current.username) return reply.code(400).send({ error: "that is already your username" });
+  const isAdmin = current.role === "admin";
+
+  if (!isAdmin && current.usernameChangedAt) {
+    const elapsed = Date.now() - current.usernameChangedAt.getTime();
+    if (elapsed < COOLDOWN) {
+      const days = Math.ceil((COOLDOWN - elapsed) / (24 * 60 * 60 * 1000));
+      return reply.code(429).send({ error: `You can change your username again in ${days} day${days === 1 ? "" : "s"}` });
+    }
+  }
+
+  const avail = await availability(uname, current.id, isAdmin);
+  if (!avail.available) return reply.code(409).send({ error: avail.reason });
+
+  // Lock the released username for 30 days (for everyone, including this user).
+  if (current.username) {
+    await db.insert(usernameLocks)
+      .values({ username: current.username, lockedUntil: new Date(Date.now() + COOLDOWN), releasedBy: current.id })
+      .onConflictDoUpdate({ target: usernameLocks.username, set: { lockedUntil: new Date(Date.now() + COOLDOWN), releasedBy: current.id } });
+  }
+  // If an admin is claiming a currently-locked name, clear its lock.
+  await db.delete(usernameLocks).where(eq(usernameLocks.username, uname));
+
+  const [updated] = await db.update(users).set({ username: uname, usernameChangedAt: new Date() }).where(eq(users.id, current.id)).returning();
+  return { token: issue(updated!), user: publicUser(updated!) };
 });
 
 app.get("/channels", { preHandler: requireAuth }, async () => {
@@ -73,16 +146,12 @@ app.post("/channels", { preHandler: requireAuth }, async (req, reply) => {
   return { channel: { id: chan!.id, name: chan!.name, kind: chan!.kind } };
 });
 
-// Ensure a default workspace and #general channel exist so the client has
-// somewhere to post. Idempotent.
 async function bootstrap() {
   await db.insert(workspaces).values({ name: "Sparrow", slug: "main" }).onConflictDoNothing();
   const [ws] = await db.select().from(workspaces).where(eq(workspaces.slug, "main"));
   if (!ws) throw new Error("failed to create default workspace");
   const existing = await db.select().from(channels).where(and(eq(channels.workspaceId, ws.id), eq(channels.name, "general")));
-  if (!existing.length) {
-    await db.insert(channels).values({ workspaceId: ws.id, name: "general" });
-  }
+  if (!existing.length) await db.insert(channels).values({ workspaceId: ws.id, name: "general" });
 }
 
 try {

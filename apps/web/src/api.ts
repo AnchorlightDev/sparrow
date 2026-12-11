@@ -1,42 +1,43 @@
 const API = import.meta.env.VITE_API_URL ?? "http://localhost:3001";
 
-export interface AuthUser { id: string; email: string; displayName: string; }
+export interface AuthUser { id: string; email: string; username: string | null; displayName: string; }
 export interface AuthResult { token: string; user: AuthUser; }
 export interface Channel { id: string; name: string; kind: string; }
 
-async function post(path: string, body: unknown): Promise<AuthResult> {
+async function request<T>(path: string, opts: { method?: string; body?: unknown; token?: string } = {}): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+  if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
   const res = await fetch(`${API}${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body)
+    method: opts.method ?? "GET",
+    headers,
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error((data as { error?: string }).error ?? "Request failed");
-  return data as AuthResult;
+  return data as T;
 }
 
-export function register(email: string, displayName: string, password: string): Promise<AuthResult> {
-  return post("/auth/register", { email, displayName, password });
+export function register(email: string, username: string, displayName: string, password: string): Promise<AuthResult> {
+  return request("/auth/register", { method: "POST", body: { email, username, displayName, password } });
 }
 
 export function login(email: string, password: string): Promise<AuthResult> {
-  return post("/auth/login", { email, password });
+  return request("/auth/login", { method: "POST", body: { email, password } });
 }
 
 export async function getChannels(token: string): Promise<Channel[]> {
-  const res = await fetch(`${API}/channels`, { headers: { Authorization: `Bearer ${token}` } });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? "Failed to load channels");
-  return (data as { channels: Channel[] }).channels;
+  return (await request<{ channels: Channel[] }>("/channels", { token })).channels;
 }
 
 export async function createChannel(token: string, name: string): Promise<Channel> {
-  const res = await fetch(`${API}/channels`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ name })
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? "Failed to create channel");
-  return (data as { channel: Channel }).channel;
+  return (await request<{ channel: Channel }>("/channels", { method: "POST", body: { name }, token })).channel;
+}
+
+export function changeUsername(token: string, username: string): Promise<AuthResult> {
+  return request("/me/username", { method: "PATCH", body: { username }, token });
+}
+
+export function changeDisplayName(token: string, displayName: string): Promise<AuthResult> {
+  return request("/me/display-name", { method: "PATCH", body: { displayName }, token });
 }

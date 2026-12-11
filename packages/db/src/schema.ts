@@ -3,9 +3,20 @@ import { pgTable, uuid, text, timestamp, primaryKey } from "drizzle-orm/pg-core"
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
   email: text("email").notNull().unique(),
-  displayName: text("display_name").notNull(),
+  username: text("username").unique(),               // canonical lowercase handle
+  displayName: text("display_name").notNull(),       // free-form, changeable any time
   passwordHash: text("password_hash").notNull(),
+  role: text("role").notNull().default("member"),    // "member" | "admin"
+  usernameChangedAt: timestamp("username_changed_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+// A released username is locked for everyone (including the previous owner) until
+// lockedUntil, to stop churn and impersonation.
+export const usernameLocks = pgTable("username_locks", {
+  username: text("username").primaryKey(),
+  lockedUntil: timestamp("locked_until", { withTimezone: true }).notNull(),
+  releasedBy: uuid("released_by").references(() => users.id, { onDelete: "set null" })
 });
 
 export const workspaces = pgTable("workspaces", {

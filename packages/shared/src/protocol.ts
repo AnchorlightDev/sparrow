@@ -34,6 +34,7 @@ export interface PresenceEntry {
 export interface User {
   id: string;
   email: string;
+  username: string | null;
   displayName: string;
 }
 
