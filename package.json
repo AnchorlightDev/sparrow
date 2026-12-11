@@ -8,9 +8,14 @@
     "node": ">=20"
   },
   "scripts": {
-    "dev": "pnpm -r --parallel dev",
+    "dev": "concurrently -n app,tunnel -c cyan,magenta \"pnpm dev:app\" \"pnpm tunnel\"",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
-    "db:push": "pnpm --filter @sparrow/db push"
+    "db:push": "pnpm --filter @sparrow/db push",
+    "dev:app": "pnpm -r --parallel dev",
+    "tunnel": "cloudflared tunnel --config infra/cloudflared/config.yml run sparrow"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
   }
 }
