@@ -13,6 +13,7 @@
     "@fastify/cors": "^10.0.1",
     "@sparrow/db": "workspace:*",
     "@sparrow/shared": "workspace:*",
+    "drizzle-orm": "^0.36.0",
     "fastify": "^5.1.0"
   },
   "devDependencies": {
