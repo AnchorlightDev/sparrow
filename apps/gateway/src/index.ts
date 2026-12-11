@@ -1,13 +1,15 @@
 import { WebSocketServer, WebSocket } from "ws";
 import { randomUUID } from "node:crypto";
-import type { ClientMessage, ServerMessage, PresenceEntry } from "@sparrow/shared";
+import type { ClientMessage, ServerMessage, PresenceEntry, ChatMessage } from "@sparrow/shared";
 
 // In-memory realtime gateway for the scaffold: authenticate, track presence,
-// and broadcast messages. Persistence and Redis fan-out come next; this is
-// deliberately a standalone service so it can be re-implemented later without
-// touching the API or clients.
+// broadcast messages, and replay a short recent-history buffer to anyone who
+// joins. Durable history (surviving restarts) comes with the Postgres wiring;
+// this is deliberately a standalone service so it can be re-implemented later
+// without touching the API or clients.
 
 const PORT = Number(process.env.GATEWAY_PORT ?? 3002);
+const HISTORY_LIMIT = 50;
 
 interface Session {
   socket: WebSocket;
@@ -16,6 +18,7 @@ interface Session {
 }
 
 const sessions = new Map<WebSocket, Session>();
+const recent: ChatMessage[] = [];
 
 function send(socket: WebSocket, msg: ServerMessage) {
   if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(msg));
@@ -61,6 +64,7 @@ wss.on("connection", (socket) => {
       }
       sessions.set(socket, { socket, ...parsed });
       send(socket, { type: "auth.ok", userId: parsed.userId, displayName: parsed.displayName });
+      send(socket, { type: "history", messages: recent });
       broadcastPresence();
       return;
     }
@@ -77,17 +81,17 @@ wss.on("connection", (socket) => {
     }
 
     if (msg.type === "message.send") {
-      broadcast({
-        type: "message.new",
-        message: {
-          id: randomUUID(),
-          channelId: msg.channelId,
-          authorId: session.userId,
-          authorName: session.displayName,
-          content: msg.content,
-          createdAt: new Date().toISOString()
-        }
-      });
+      const message: ChatMessage = {
+        id: randomUUID(),
+        channelId: msg.channelId,
+        authorId: session.userId,
+        authorName: session.displayName,
+        content: msg.content,
+        createdAt: new Date().toISOString()
+      };
+      recent.push(message);
+      if (recent.length > HISTORY_LIMIT) recent.shift();
+      broadcast({ type: "message.new", message });
     }
   });
 

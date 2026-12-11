@@ -30,6 +30,7 @@ export function App() {
     socket.onmessage = (event) => {
       const msg: ServerMessage = JSON.parse(event.data);
       if (msg.type === "auth.ok") setConnected(true);
+      else if (msg.type === "history") setMessages(msg.messages);
       else if (msg.type === "message.new") setMessages((prev) => [...prev, msg.message]);
       else if (msg.type === "presence.update") setOnline(msg.online);
     };

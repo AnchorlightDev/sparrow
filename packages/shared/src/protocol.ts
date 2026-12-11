@@ -20,6 +20,7 @@ export type ClientMessage =
 export type ServerMessage =
   | { type: "auth.ok"; userId: string; displayName: string }
   | { type: "auth.error"; reason: string }
+  | { type: "history"; messages: ChatMessage[] }
   | { type: "message.new"; message: ChatMessage }
   | { type: "presence.update"; online: PresenceEntry[] }
   | { type: "error"; reason: string };
