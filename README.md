@@ -56,3 +56,21 @@ docker compose up --build
 ## License
 
 TBD.
+
+## Deploying to a domain (sparrowapp.au)
+
+The production overlay adds a Caddy reverse proxy that serves the web app, API and
+gateway on one domain over HTTPS, and builds the web client with the public URLs.
+
+Requirements: the domain resolves to the host, and ports 80 and 443 are reachable
+from the internet so Caddy can obtain a certificate. Set real secrets in `.env`
+(SESSION_SECRET, GATEWAY_TOKEN_SECRET).
+
+```
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
+docker compose exec api pnpm --filter @sparrow/db push
+```
+
+Routing (in infra/Caddyfile): `/` serves the web client, `/api/*` goes to the API
+(prefix stripped), and `/ws` is the gateway WebSocket. To change the domain, edit
+infra/Caddyfile and the VITE_* build args in docker-compose.prod.yml.

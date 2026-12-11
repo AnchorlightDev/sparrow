@@ -1,0 +1,28 @@
+# Production overlay: adds Caddy (HTTPS reverse proxy) and builds the web client
+# with the public domain URLs. Run with:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
+services:
+  web:
+    build:
+      args:
+        VITE_API_URL: "https://sparrowapp.au/api"
+        VITE_GATEWAY_URL: "wss://sparrowapp.au/ws"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+      - api
+      - gateway
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,21 @@
+# Sparrow reverse proxy. Serves the web app, API and gateway on one domain
+# with automatic HTTPS. Requires sparrowapp.au to resolve to this host and
+# ports 80 and 443 reachable from the internet (for the Let's Encrypt challenge).
+sparrowapp.au {
+	encode zstd gzip
+
+	# API: /api/* -> api service, with the /api prefix stripped.
+	handle_path /api/* {
+		reverse_proxy api:3001
+	}
+
+	# Realtime gateway WebSocket.
+	handle /ws* {
+		reverse_proxy gateway:3002
+	}
+
+	# Everything else: the web client.
+	handle {
+		reverse_proxy web:80
+	}
+}

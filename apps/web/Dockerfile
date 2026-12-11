@@ -3,6 +3,10 @@ RUN corepack enable
 WORKDIR /app
 COPY . .
 RUN pnpm install --no-frozen-lockfile
+ARG VITE_API_URL
+ARG VITE_GATEWAY_URL
+ENV VITE_API_URL=$VITE_API_URL
+ENV VITE_GATEWAY_URL=$VITE_GATEWAY_URL
 RUN pnpm --filter @sparrow/web build
 FROM nginx:alpine
 COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
