@@ -4,6 +4,31 @@ import { register, login, getChannels } from "./api";
 
 const GATEWAY_URL = import.meta.env.VITE_GATEWAY_URL ?? "ws://localhost:3002";
 
+const AVATAR_COLORS = ["#6D43E7", "#3B82F6", "#22D3EE", "#8B5CF6", "#BD79FF", "#2DD4BF", "#F472B6", "#FBBF24"];
+
+function colorFor(name: string): string {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  return AVATAR_COLORS[hash % AVATAR_COLORS.length]!;
+}
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  return (parts[0]?.[0] ?? "?").toUpperCase() + (parts[1]?.[0]?.toUpperCase() ?? "");
+}
+
+function Avatar({ name, size = 40 }: { name: string; size?: number }) {
+  return (
+    <span className="avatar" style={{ width: size, height: size, background: colorFor(name), fontSize: size * 0.4 }}>
+      {initials(name)}
+    </span>
+  );
+}
+
+function timeOf(iso: string): string {
+  return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
 export function App() {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
@@ -13,6 +38,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
 
   const [connected, setConnected] = useState(false);
+  const [me, setMe] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [online, setOnline] = useState<PresenceEntry[]>([]);
   const [draft, setDraft] = useState("");
@@ -20,20 +46,20 @@ export function App() {
 
   const socketRef = useRef<WebSocket | null>(null);
   const channelRef = useRef<string>("");
+  const endRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
 
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
   function connect(token: string) {
     const socket = new WebSocket(GATEWAY_URL);
     socketRef.current = socket;
-
-    socket.onopen = () => {
-      const auth: ClientMessage = { type: "auth", token };
-      socket.send(JSON.stringify(auth));
-    };
-
+    socket.onopen = () => socket.send(JSON.stringify({ type: "auth", token } satisfies ClientMessage));
     socket.onmessage = (event) => {
       const msg: ServerMessage = JSON.parse(event.data);
       if (msg.type === "auth.ok") setConnected(true);
@@ -42,7 +68,6 @@ export function App() {
       else if (msg.type === "message.new") setMessages((prev) => [...prev, msg.message]);
       else if (msg.type === "presence.update") setOnline(msg.online);
     };
-
     socket.onclose = () => setConnected(false);
   }
 
@@ -58,6 +83,7 @@ export function App() {
       const general = channels.find((c) => c.name === "general") ?? channels[0];
       if (!general) throw new Error("No channels available");
       channelRef.current = general.id;
+      setMe(result.user.displayName);
       connect(result.token);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
@@ -69,63 +95,108 @@ export function App() {
   function sendMessage() {
     const socket = socketRef.current;
     if (!socket || !draft.trim() || !channelRef.current) return;
-    const msg: ClientMessage = { type: "message.send", channelId: channelRef.current, content: draft.trim() };
-    socket.send(JSON.stringify(msg));
+    socket.send(JSON.stringify({ type: "message.send", channelId: channelRef.current, content: draft.trim() } satisfies ClientMessage));
     setDraft("");
   }
 
   if (!connected) {
     return (
-      <div className="gate">
-        <div className="gate-card">
-          <h1 className="brand">Sparrow</h1>
-          <p className="tagline">Every voice matters.</p>
-          <input className="input" placeholder="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-          {mode === "register" && (
-            <input className="input" placeholder="Display name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
-          )}
-          <input className="input" placeholder="Password" type="password" value={password}
-            onChange={(e) => setPassword(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submitAuth()} />
-          <button className="button" onClick={submitAuth} disabled={busy}>
-            {busy ? "..." : mode === "register" ? "Create account" : "Log in"}
-          </button>
-          {error && <p className="error small">{error}</p>}
-          <button className="link" onClick={() => { setMode(mode === "register" ? "login" : "register"); setError(""); }}>
-            {mode === "register" ? "Already have an account? Log in" : "New here? Create an account"}
-          </button>
-        </div>
+      <div className="landing">
+        <section className="hero">
+          <img className="hero-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
+          <h1 className="hero-title">Every voice matters.</h1>
+          <p className="hero-sub">Your people. Your conversations. Your freedom.</p>
+          <ul className="hero-points">
+            <li><span className="hero-ic">&#9679;</span> Private by design, end to end on the roadmap</li>
+            <li><span className="hero-ic">&#9679;</span> Self-hosted, your data stays on your box</li>
+            <li><span className="hero-ic">&#9679;</span> Built for communities, not engagement metrics</li>
+          </ul>
+          <p className="hero-foot">A self-hosted home for your community.</p>
+        </section>
+        <section className="auth">
+          <div className="auth-card">
+            <h2 className="auth-title">{mode === "register" ? "Create your account" : "Welcome back"}</h2>
+            <p className="auth-lede">{mode === "register" ? "Join your community on Sparrow." : "Log in to your community."}</p>
+            <label className="field">
+              <span>Email</span>
+              <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+            </label>
+            {mode === "register" && (
+              <label className="field">
+                <span>Display name</span>
+                <input className="input" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="How others see you" />
+              </label>
+            )}
+            <label className="field">
+              <span>Password</span>
+              <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && submitAuth()} placeholder="Your password" />
+            </label>
+            <button className="button block" onClick={submitAuth} disabled={busy}>
+              {busy ? "Please wait..." : mode === "register" ? "Create account" : "Log in"}
+            </button>
+            {error && <p className="error small">{error}</p>}
+            <button className="link center" onClick={() => { setMode(mode === "register" ? "login" : "register"); setError(""); }}>
+              {mode === "register" ? "Already have an account? Log in" : "New here? Create an account"}
+            </button>
+          </div>
+        </section>
       </div>
     );
   }
 
   return (
     <div className="app">
+      <nav className="rail">
+        <img className="rail-logo" src="/sparrow-symbol.svg" alt="Sparrow" />
+        <button className="rail-ws active" title="Sparrow">S</button>
+        <button className="rail-add" title="Add a space">+</button>
+      </nav>
       <aside className="sidebar">
         <div className="sidebar-head">
-          <span className="brand small">Sparrow</span>
+          <span className="ws-name">Sparrow</span>
           <button className="ghost" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
             {theme === "dark" ? "Light" : "Dark"}
           </button>
         </div>
+        <div className="section-label">Text channels</div>
+        <div className="channel active"># general</div>
         <div className="section-label">Members ({online.length})</div>
         <ul className="members">
           {online.map((p) => (
-            <li key={p.userId}><span className="dot" />{p.displayName}</li>
+            <li key={p.userId}><Avatar name={p.displayName} size={28} /><span className="dot" />{p.displayName}</li>
           ))}
         </ul>
+        <div className="me">
+          <Avatar name={me} size={32} />
+          <div className="me-info"><span className="me-name">{me}</span><span className="me-sub">Local account</span></div>
+        </div>
       </aside>
       <main className="main">
-        <header className="channel-head"># general</header>
+        <header className="channel-head">
+          <span className="channel-title"># general</span>
+          <span className="channel-meta">Self-hosted community</span>
+        </header>
         <div className="messages">
           {messages.map((m, i) => {
-            const grouped = i > 0 && messages[i - 1]?.authorId === m.authorId;
+            const prev = messages[i - 1];
+            const grouped = i > 0 && prev?.authorId === m.authorId;
             return (
-              <div className={grouped ? "message grouped" : "message"} key={m.id}>
-                {!grouped && <span className="author">{m.authorName}</span>}
-                <span className="content">{m.content}</span>
+              <div className={grouped ? "msg grouped" : "msg"} key={m.id}>
+                {grouped ? <div className="msg-gutter" /> : <Avatar name={m.authorName} />}
+                <div className="msg-body">
+                  {!grouped && (
+                    <div className="msg-head">
+                      <span className="author">{m.authorName}</span>
+                      <span className="time">{timeOf(m.createdAt)}</span>
+                    </div>
+                  )}
+                  <div className="content">{m.content}</div>
+                </div>
               </div>
             );
           })}
+          <div ref={endRef} />
         </div>
         <div className="composer">
           <input className="input" placeholder="Message #general" value={draft}
