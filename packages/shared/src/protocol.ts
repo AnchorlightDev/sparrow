@@ -31,3 +31,9 @@ export interface PresenceEntry {
 }
 
 export const GATEWAY_PROTOCOL_VERSION = 1;
+
+export interface User {
+  id: string;
+  email: string;
+  displayName: string;
+}

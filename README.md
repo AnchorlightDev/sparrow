@@ -44,7 +44,7 @@ pnpm --filter @sparrow/db push
 pnpm dev
 ```
 
-Then open the web client (default http://localhost:5173). The client connects to the gateway, and messages broadcast live with presence, even before the database routes are wired in.
+Then open the web client (default http://localhost:5173), create an account, and start chatting. Messages are saved to Postgres and history loads on join. Presence is live.
 
 ## Full stack with Docker
 
