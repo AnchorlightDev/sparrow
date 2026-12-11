@@ -29,6 +29,31 @@ function timeOf(iso: string): string {
   return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+function Bird({ top, duration, delay, scale }: { top: number; duration: number; delay: number; scale: number }) {
+  return (
+    <div className="bird-path" style={{ top: `${top}%`, animationDuration: `${duration}s`, animationDelay: `${delay}s` }}>
+      <svg className="bird" width={40 * scale} height={20 * scale} viewBox="0 0 40 20" aria-hidden="true">
+        <path className="wing up" d="M4 12 Q12 4 20 11 Q28 4 36 12" />
+        <path className="wing down" d="M4 8 Q12 14 20 9 Q28 14 36 8" />
+      </svg>
+    </div>
+  );
+}
+
+function SkyBackground() {
+  return (
+    <div className="sky" aria-hidden="true">
+      <div className="cloud c1" />
+      <div className="cloud c2" />
+      <div className="cloud c3" />
+      <Bird top={20} duration={26} delay={0} scale={1} />
+      <Bird top={36} duration={34} delay={6} scale={0.7} />
+      <Bird top={14} duration={30} delay={13} scale={0.5} />
+      <Bird top={54} duration={40} delay={3} scale={0.85} />
+    </div>
+  );
+}
+
 export function App() {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
@@ -103,6 +128,8 @@ export function App() {
     return (
       <div className="landing">
         <section className="hero">
+          <SkyBackground />
+          <div className="hero-content">
           <img className="hero-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
           <h1 className="hero-title">Every voice matters.</h1>
           <p className="hero-sub">Your people. Your conversations. Your freedom.</p>
@@ -112,6 +139,7 @@ export function App() {
             <li><span className="hero-ic">&#9679;</span> Built for communities, not engagement metrics</li>
           </ul>
           <p className="hero-foot">A self-hosted home for your community.</p>
+          </div>
         </section>
         <section className="auth">
           <div className="auth-card">
