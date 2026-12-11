@@ -1,6 +1,6 @@
 {
   "name": "@sparrow/tokens",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
@@ -10,6 +10,10 @@
     "./tokens.css": "./src/tokens.css",
     "./tokens.json": "./tokens.json"
   },
-  "scripts": { "typecheck": "tsc --noEmit" },
-  "devDependencies": { "typescript": "^5.6.2" }
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.2"
+  }
 }
