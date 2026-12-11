@@ -85,12 +85,15 @@ export function App() {
       <main className="main">
         <header className="channel-head"># general</header>
         <div className="messages">
-          {messages.map((m) => (
-            <div className="message" key={m.id}>
-              <span className="author">{m.authorName}</span>
-              <span className="content">{m.content}</span>
-            </div>
-          ))}
+          {messages.map((m, i) => {
+            const grouped = i > 0 && messages[i - 1]?.authorId === m.authorId;
+            return (
+              <div className={grouped ? "message grouped" : "message"} key={m.id}>
+                {!grouped && <span className="author">{m.authorName}</span>}
+                <span className="content">{m.content}</span>
+              </div>
+            );
+          })}
         </div>
         <div className="composer">
           <input
