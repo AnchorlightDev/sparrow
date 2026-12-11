@@ -51,6 +51,7 @@ function Bird({ top, duration, delay, scale }: { top: number; duration: number; 
 function SkyBackground() {
   return (
     <div className="sky" aria-hidden="true">
+      <div className="sky-glow" />
       <div className="cloud c1" />
       <div className="cloud c2" />
       <div className="cloud c3" />
@@ -222,6 +223,7 @@ export function App() {
         </section>
         <section className="auth">
           <div className="auth-card">
+            <img className="auth-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
             <h2 className="auth-title">{mode === "register" ? "Create your account" : "Welcome back"}</h2>
             <p className="auth-lede">{mode === "register" ? "Join your community on Sparrow." : "Log in to your community."}</p>
             <label className="field">

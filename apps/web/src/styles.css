@@ -134,3 +134,14 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 .modal { width: 420px; max-width: 92vw; background: var(--sp-ui-surface); border: 1px solid var(--sp-ui-border); border-radius: var(--sp-radius-lg); padding: 24px; }
 .modal-title { font-family: var(--sp-font-display); font-weight: 800; margin: 0 0 16px; }
 .inline { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+
+/* ---------- landing polish ---------- */
+.auth { position: relative; background: radial-gradient(circle at 72% 38%, rgba(109, 67, 231, 0.20), transparent 60%), var(--sp-ui-bg); }
+.auth-card { position: relative; z-index: 1; background: var(--sp-ui-surface-raised); border: 1px solid var(--sp-ui-border); border-radius: var(--sp-radius-lg); padding: 36px 32px; box-shadow: 0 24px 70px rgba(0, 0, 0, 0.35); }
+.auth-logo { height: 30px; width: auto; display: block; margin-bottom: 22px; }
+.hero-content { max-width: 600px; }
+.sky-glow { position: absolute; width: 540px; height: 540px; right: -60px; top: -150px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, 0.22), transparent 65%); }
+.wing { stroke-width: 2.6; }
+@media (max-width: 900px) {
+  .auth-card { width: 100%; }
+}
