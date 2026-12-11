@@ -1,0 +1,16 @@
+# Cloudflare Tunnel config for Sparrow, running from BR-dev.
+# Replace <TUNNEL_ID> with the id printed by: cloudflared tunnel create sparrow
+tunnel: <TUNNEL_ID>
+credentials-file: C:/Users/Ben/.cloudflared/<TUNNEL_ID>.json
+
+# Subdomains map to the three local dev services. Most specific first.
+ingress:
+  - hostname: api.sparrowapp.au
+    service: http://localhost:3001
+  - hostname: ws.sparrowapp.au
+    service: http://localhost:3002
+  - hostname: sparrowapp.au
+    service: http://localhost:5173
+  - hostname: www.sparrowapp.au
+    service: http://localhost:5173
+  - service: http_status:404

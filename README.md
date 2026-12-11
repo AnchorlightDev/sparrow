@@ -74,3 +74,34 @@ docker compose exec api pnpm --filter @sparrow/db push
 Routing (in infra/Caddyfile): `/` serves the web client, `/api/*` goes to the API
 (prefix stripped), and `/ws` is the gateway WebSocket. To change the domain, edit
 infra/Caddyfile and the VITE_* build args in docker-compose.prod.yml.
+
+## Expose it on sparrowapp.au with a Cloudflare Tunnel (dev from your own machine)
+
+The web client auto-detects its host: on localhost it talks to localhost, on
+sparrowapp.au it talks to api.sparrowapp.au and ws.sparrowapp.au. So you can run
+the normal dev stack and tunnel it, no rebuild.
+
+One-time setup:
+
+1. Add sparrowapp.au to Cloudflare and switch its nameservers at your registrar to
+   the pair Cloudflare gives you. Wait until the domain shows Active.
+2. Install cloudflared: `winget install Cloudflare.cloudflared`
+3. `cloudflared tunnel login` (pick sparrowapp.au in the browser)
+4. `cloudflared tunnel create sparrow` (note the tunnel id)
+5. Put the id and credentials path into `infra/cloudflared/config.yml`.
+6. Point the hostnames at the tunnel:
+   ```
+   cloudflared tunnel route dns sparrow sparrowapp.au
+   cloudflared tunnel route dns sparrow www.sparrowapp.au
+   cloudflared tunnel route dns sparrow api.sparrowapp.au
+   cloudflared tunnel route dns sparrow ws.sparrowapp.au
+   ```
+
+Run it (with `pnpm dev` already running):
+
+```
+cloudflared tunnel --config infra/cloudflared/config.yml run sparrow
+```
+
+Then https://sparrowapp.au serves the app, with Cloudflare providing HTTPS. No port
+forwarding needed.

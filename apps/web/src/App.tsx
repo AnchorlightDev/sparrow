@@ -2,7 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry } from "@sparrow/shared";
 import { register, login, getChannels, createChannel, changeUsername, changeDisplayName, type Channel, type AuthUser } from "./api";
 
-const GATEWAY_URL = import.meta.env.VITE_GATEWAY_URL ?? "ws://localhost:3002";
+function resolveGateway(): string {
+  if (import.meta.env.VITE_GATEWAY_URL) return import.meta.env.VITE_GATEWAY_URL;
+  const { protocol, hostname } = window.location;
+  const local = hostname === "localhost" || hostname === "127.0.0.1" || /^[0-9.]+$/.test(hostname);
+  if (local) return "ws://localhost:3002";
+  return `${protocol === "https:" ? "wss:" : "ws:"}//ws.${hostname}`;
+}
+
+const GATEWAY_URL = resolveGateway();
 
 const AVATAR_COLORS = ["#6D43E7", "#3B82F6", "#22D3EE", "#8B5CF6", "#BD79FF", "#2DD4BF", "#F472B6", "#FBBF24"];
 

@@ -1,4 +1,11 @@
-const API = import.meta.env.VITE_API_URL ?? "http://localhost:3001";
+function resolveApi(): string {
+  if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
+  const { protocol, hostname } = window.location;
+  const local = hostname === "localhost" || hostname === "127.0.0.1" || /^[0-9.]+$/.test(hostname);
+  return local ? "http://localhost:3001" : `${protocol}//api.${hostname}`;
+}
+
+const API = resolveApi();
 
 export interface AuthUser { id: string; email: string; username: string | null; displayName: string; }
 export interface AuthResult { token: string; user: AuthUser; }
