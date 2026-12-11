@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig, searchForWorkspaceRoot } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import { VitePWA } from "vite-plugin-pwa";
 
@@ -6,7 +6,8 @@ export default defineConfig({
   server: {
     port: 5173,
     host: true,
-    allowedHosts: ["sparrowapp.au", ".sparrowapp.au", "localhost"]
+    allowedHosts: ["sparrowapp.au", ".sparrowapp.au", "localhost"],
+    fs: { allow: [searchForWorkspaceRoot(process.cwd())] }
   },
   plugins: [
     react(),
