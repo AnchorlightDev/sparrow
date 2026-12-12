@@ -142,6 +142,7 @@ export function App() {
   const [draft, setDraft] = useState("");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [showAdd, setShowAdd] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
   const [newCh, setNewCh] = useState("");
   const [addError, setAddError] = useState("");
 
@@ -255,6 +256,7 @@ export function App() {
   }
 
   function joinChannel(id: string) {
+    setNavOpen(false);
     if (id === activeRef.current) return;
     activeRef.current = id;
     setActive(id);
@@ -381,7 +383,7 @@ export function App() {
         <button className="rail-ws active" title="Sparrow">S</button>
         <button className="rail-add" title="Add a space">+</button>
       </nav>
-      <aside className="sidebar">
+      <aside className={navOpen ? "sidebar open" : "sidebar"}>
         <div className="sidebar-head">
           <span className="ws-name">Sparrow</span>
           <button className="ghost" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
@@ -418,9 +420,13 @@ export function App() {
           <button className="ghost me-edit" title="Profile" onClick={openSettings}>Edit</button>
         </div>
       </aside>
+      {navOpen && <div className="nav-backdrop" onClick={() => setNavOpen(false)} />}
       <main className="main">
         <header className="channel-head">
-          <span className="channel-title"># {activeName}</span>
+          <div className="channel-head-left">
+            <button className="nav-toggle" aria-label="Menu" onClick={() => setNavOpen(true)}>&#9776;</button>
+            <span className="channel-title"># {activeName}</span>
+          </div>
           <span className="channel-meta">Self-hosted community</span>
         </header>
         {user && user.emailVerified === false && (
