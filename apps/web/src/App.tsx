@@ -202,6 +202,36 @@ function MfaFlow({ stage, mfaToken, email, onComplete, onBack }: {
   );
 }
 
+function VerifyWall({ email, onCheck, onResend, onLogout }: {
+  email: string;
+  onCheck: () => void;
+  onResend: () => void;
+  onLogout: () => void;
+}) {
+  return (
+    <div className="landing">
+      <section className="hero">
+        <SkyBackground />
+        <div className="hero-content">
+          <img className="hero-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
+          <h1 className="hero-title">Every voice matters.</h1>
+          <p className="hero-sub">Your people. Your conversations. Your freedom.</p>
+        </div>
+      </section>
+      <section className="auth">
+        <div className="auth-card">
+          <img className="auth-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
+          <h2 className="auth-title">Verify your email</h2>
+          <p className="auth-lede">We sent a confirmation link to {email}. Click it, then come back here. You cannot use Sparrow until your email is verified.</p>
+          <button className="button block" onClick={onCheck}>I have verified, continue</button>
+          <button className="link center" onClick={onResend}>Resend the email</button>
+          <button className="link center" onClick={onLogout}>Log out</button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 function Splash() {
   return (
     <div className="splash">
@@ -559,15 +589,16 @@ export function App() {
   async function restoreSession(token: string) {
     try {
       const { user: who } = await getMe(token);
+      tokenRef.current = token;
+      setUser(who);
+      setMe(who.displayName);
+      if (!who.emailVerified) { setBooting(false); return; }
       const list = await getChannels(token);
       const general = list.find((c) => c.name === "general") ?? list[0];
       if (!general) throw new Error("no channels");
-      tokenRef.current = token;
       activeRef.current = general.id;
       setChannels(list);
       setActive(general.id);
-      setUser(who);
-      setMe(who.displayName);
       connect(token);
     } catch {
       localStorage.removeItem("sparrow.token");
@@ -576,17 +607,19 @@ export function App() {
   }
 
   async function enterApp(token: string, who: AuthUser) {
-    const list = await getChannels(token);
-    const general = list.find((c) => c.name === "general") ?? list[0];
-    if (!general) throw new Error("No channels available");
     tokenRef.current = token;
     localStorage.setItem("sparrow.token", token);
-    activeRef.current = general.id;
-    setChannels(list);
-    setActive(general.id);
     setUser(who);
     setMe(who.displayName);
     setAuthStage("form");
+    setBooting(false);
+    if (!who.emailVerified) return;
+    const list = await getChannels(token);
+    const general = list.find((c) => c.name === "general") ?? list[0];
+    if (!general) throw new Error("No channels available");
+    activeRef.current = general.id;
+    setChannels(list);
+    setActive(general.id);
     connect(token);
   }
 
@@ -753,6 +786,12 @@ export function App() {
   }
 
   if (booting && !connected) return <Splash />;
+  if (user && !user.emailVerified) {
+    return <VerifyWall email={user.email}
+      onCheck={async () => { try { const { user: fresh } = await getMe(tokenRef.current); if (fresh.emailVerified) { await enterApp(tokenRef.current, fresh); } else { setToast("Not verified yet. Check your inbox and spam."); } } catch { setToast("Could not check right now."); } }}
+      onResend={async () => { try { await resendVerification(user.email); setToast("Verification email sent."); } catch { setToast("Could not send right now."); } }}
+      onLogout={() => { localStorage.removeItem("sparrow.token"); setUser(null); navigate("/login"); }} />;
+  }
   if (!connected && path !== "/login") return <MarketingLanding onLogin={() => navigate("/login")} />;
 
   if (!connected) {

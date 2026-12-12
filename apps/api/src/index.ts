@@ -104,6 +104,14 @@ async function maybePromote(user: { id: string; email: string; role: string }): 
   }
 }
 
+async function requireVerified(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+  await requireAuth(req, reply);
+  if (reply.sent) return;
+  const { user } = req as FastifyRequest & { user: TokenPayload };
+  const [row] = await db.select({ v: users.emailVerified }).from(users).where(eq(users.id, user.userId));
+  if (!row?.v) { await reply.code(403).send({ error: "please verify your email first" }); }
+}
+
 app.get("/health", async () => ({ ok: true, service: "api" }));
 
 app.get("/username/available", async (req) => {
@@ -243,7 +251,7 @@ app.get("/me", { preHandler: requireAuth }, async (req) => {
   return { user: publicUser(row), usernameChangeableAt: nextChangeAt > Date.now() ? new Date(nextChangeAt).toISOString() : null };
 });
 
-app.patch("/me/display-name", { preHandler: requireAuth }, async (req, reply) => {
+app.patch("/me/display-name", { preHandler: requireVerified }, async (req, reply) => {
   const { user } = req as FastifyRequest & { user: TokenPayload };
   const name = ((req.body ?? {}) as Record<string, string>).displayName?.trim();
   if (!name) return reply.code(400).send({ error: "display name required" });
@@ -251,7 +259,7 @@ app.patch("/me/display-name", { preHandler: requireAuth }, async (req, reply) =>
   return { token: issue(updated!), user: publicUser(updated!) };
 });
 
-app.patch("/me/username", { preHandler: requireAuth }, async (req, reply) => {
+app.patch("/me/username", { preHandler: requireVerified }, async (req, reply) => {
   const { user } = req as FastifyRequest & { user: TokenPayload };
   const uname = normalize(((req.body ?? {}) as Record<string, string>).username ?? "");
   const [current] = await db.select().from(users).where(eq(users.id, user.userId));
@@ -288,7 +296,7 @@ app.get("/channels", { preHandler: requireAuth }, async () => {
   return { channels: rows };
 });
 
-app.post("/channels", { preHandler: requireAuth }, async (req, reply) => {
+app.post("/channels", { preHandler: requireVerified }, async (req, reply) => {
   const { name } = (req.body ?? {}) as Record<string, string>;
   const clean = (name ?? "").trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
   if (!clean) return reply.code(400).send({ error: "channel name required" });
@@ -300,7 +308,7 @@ app.post("/channels", { preHandler: requireAuth }, async (req, reply) => {
   return { channel: { id: chan!.id, name: chan!.name, kind: chan!.kind } };
 });
 
-app.post("/reports", { preHandler: requireAuth }, async (req, reply) => {
+app.post("/reports", { preHandler: requireVerified }, async (req, reply) => {
   const { user } = req as FastifyRequest & { user: TokenPayload };
   const { messageId, reportedUserId, reason } = (req.body ?? {}) as Record<string, string>;
   if (!reason || !reason.trim()) return reply.code(400).send({ error: "please say what is wrong" });
