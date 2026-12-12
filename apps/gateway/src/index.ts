@@ -1,5 +1,5 @@
 import { WebSocketServer, WebSocket } from "ws";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { db, messages, users } from "@sparrow/db";
 import { verifyToken } from "@sparrow/shared/token";
 import type { ClientMessage, ServerMessage, PresenceEntry, ChatMessage } from "@sparrow/shared";
@@ -16,6 +16,7 @@ interface Session {
   socket: WebSocket;
   userId: string;
   displayName: string;
+  role: string;
   channelId: string | null;
 }
 
@@ -57,7 +58,7 @@ async function loadHistory(channelId: string): Promise<ChatMessage[]> {
     })
     .from(messages)
     .innerJoin(users, eq(messages.authorId, users.id))
-    .where(eq(messages.channelId, channelId))
+    .where(and(eq(messages.channelId, channelId), isNull(messages.deletedAt)))
     .orderBy(desc(messages.createdAt))
     .limit(HISTORY_LIMIT);
   return rows.reverse().map((r) => ({
@@ -88,8 +89,11 @@ wss.on("connection", (socket) => {
         send(socket, { type: "auth.error", reason: "invalid or expired token" });
         return;
       }
-      sessions.set(socket, { socket, userId: payload.userId, displayName: payload.displayName, channelId: null });
-      send(socket, { type: "auth.ok", userId: payload.userId, displayName: payload.displayName });
+      const [u] = await db.select({ displayName: users.displayName, role: users.role, banned: users.banned }).from(users).where(eq(users.id, payload.userId));
+      if (!u) { send(socket, { type: "auth.error", reason: "account not found" }); return; }
+      if (u.banned) { send(socket, { type: "auth.error", reason: "this account has been suspended" }); return; }
+      sessions.set(socket, { socket, userId: payload.userId, displayName: u.displayName, role: u.role, channelId: null });
+      send(socket, { type: "auth.ok", userId: payload.userId, displayName: u.displayName });
       broadcastPresence();
       return;
     }
@@ -115,7 +119,21 @@ wss.on("connection", (socket) => {
       return;
     }
 
+    if (msg.type === "message.delete") {
+      if (session.role !== "admin") { send(socket, { type: "error", reason: "only staff can delete messages" }); return; }
+      try {
+        await db.update(messages).set({ deletedAt: new Date() }).where(eq(messages.id, msg.messageId));
+        broadcastToChannel(msg.channelId, { type: "message.deleted", channelId: msg.channelId, messageId: msg.messageId });
+      } catch (err) {
+        console.error("[sparrow] failed to delete message", err);
+      }
+      return;
+    }
+
     if (msg.type === "message.send") {
+      const [u] = await db.select({ banned: users.banned, mutedUntil: users.mutedUntil }).from(users).where(eq(users.id, session.userId));
+      if (u?.banned) { send(socket, { type: "error", reason: "your account has been suspended" }); socket.close(); return; }
+      if (u?.mutedUntil && u.mutedUntil.getTime() > Date.now()) { send(socket, { type: "error", reason: "you are currently muted and cannot send messages" }); return; }
       try {
         const [row] = await db
           .insert(messages)
@@ -133,6 +151,9 @@ wss.on("connection", (socket) => {
             createdAt: row.createdAt.toISOString()
           }
         });
+        for (const other of sessions.values()) {
+          if (other.channelId !== row.channelId) send(other.socket, { type: "channel.activity", channelId: row.channelId });
+        }
       } catch (err) {
         console.error("[sparrow] failed to save message", err);
         send(socket, { type: "error", reason: "could not send message" });

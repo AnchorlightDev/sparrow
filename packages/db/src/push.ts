@@ -79,6 +79,20 @@ const statements = [
     expires_at timestamptz NOT NULL,
     used_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS banned boolean NOT NULL DEFAULT false`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS muted_until timestamptz`,
+  `ALTER TABLE messages ADD COLUMN IF NOT EXISTS deleted_at timestamptz`,
+  `CREATE TABLE IF NOT EXISTS reports (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    message_id uuid REFERENCES messages(id) ON DELETE SET NULL,
+    reported_user_id uuid REFERENCES users(id) ON DELETE SET NULL,
+    reporter_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    reason text NOT NULL,
+    status text NOT NULL DEFAULT 'open',
+    handled_by uuid REFERENCES users(id) ON DELETE SET NULL,
+    handled_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now()
   )`
 ];
 

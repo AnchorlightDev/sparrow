@@ -1,8 +1,8 @@
 import Fastify from "fastify";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
-import { eq, and, gt } from "drizzle-orm";
-import { db, users, workspaces, channels, usernameLocks, emailTokens, mfaRecoveryCodes, mfaEmailCodes } from "@sparrow/db";
+import { eq, and, gt, desc, sql } from "drizzle-orm";
+import { db, users, messages, workspaces, channels, usernameLocks, emailTokens, mfaRecoveryCodes, mfaEmailCodes, reports } from "@sparrow/db";
 import { signToken, verifyToken, type TokenPayload } from "@sparrow/shared/token";
 import type { User } from "@sparrow/shared";
 import { env } from "./env.js";
@@ -26,12 +26,12 @@ function normalize(u: string): string {
   return (u ?? "").trim().toLowerCase();
 }
 
-function issue(user: { id: string; displayName: string }): string {
-  return signToken({ userId: user.id, displayName: user.displayName, exp: Date.now() + WEEK }, env.TOKEN_SECRET);
+function issue(user: { id: string; displayName: string; role?: string }): string {
+  return signToken({ userId: user.id, displayName: user.displayName, role: user.role ?? "member", exp: Date.now() + WEEK }, env.TOKEN_SECRET);
 }
 
-function publicUser(u: { id: string; email: string; username: string | null; displayName: string; emailVerified?: boolean }): User {
-  return { id: u.id, email: u.email, username: u.username, displayName: u.displayName, emailVerified: !!u.emailVerified };
+function publicUser(u: { id: string; email: string; username: string | null; displayName: string; emailVerified?: boolean; role?: string }): User {
+  return { id: u.id, email: u.email, username: u.username, displayName: u.displayName, emailVerified: !!u.emailVerified, role: u.role ?? "member" };
 }
 
 // Is this username free to claim? Format, not held by another user, and (unless an
@@ -88,6 +88,22 @@ async function requireAuth(req: FastifyRequest, reply: FastifyReply): Promise<vo
   (req as FastifyRequest & { user: TokenPayload }).user = payload;
 }
 
+
+async function requireAdmin(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+  const header = req.headers.authorization;
+  const token = header?.startsWith("Bearer ") ? header.slice(7) : null;
+  const payload = token ? verifyToken(token, env.TOKEN_SECRET) : null;
+  if (!payload || payload.scope === "mfa") { await reply.code(401).send({ error: "unauthorized" }); return; }
+  if (payload.role !== "admin") { await reply.code(403).send({ error: "admins only" }); return; }
+  (req as FastifyRequest & { user: TokenPayload }).user = payload;
+}
+
+async function maybePromote(user: { id: string; email: string; role: string }): Promise<void> {
+  if (env.ADMIN_EMAILS.includes(user.email.toLowerCase()) && user.role !== "admin") {
+    await db.update(users).set({ role: "admin" }).where(eq(users.id, user.id));
+  }
+}
+
 app.get("/health", async () => ({ ok: true, service: "api" }));
 
 app.get("/username/available", async (req) => {
@@ -117,6 +133,8 @@ app.post("/auth/login", async (req, reply) => {
   if (!email || !password) return reply.code(400).send({ error: "email and password are required" });
   const [user] = await db.select().from(users).where(eq(users.email, email));
   if (!user || !verifyPassword(password, user.passwordHash)) return reply.code(401).send({ error: "invalid email or password" });
+  if (user.banned) return reply.code(403).send({ error: "this account has been suspended" });
+  await maybePromote(user);
   const mfaToken = signMfaToken(user);
   if (user.mfaEnabled) return { mfaRequired: true, mfaToken, methods: ["totp", "email", "recovery"] };
   return { enrollRequired: true, mfaToken };
@@ -280,6 +298,124 @@ app.post("/channels", { preHandler: requireAuth }, async (req, reply) => {
   if (existing.length) return reply.code(409).send({ error: "that channel already exists" });
   const [chan] = await db.insert(channels).values({ workspaceId: ws.id, name: clean }).returning();
   return { channel: { id: chan!.id, name: chan!.name, kind: chan!.kind } };
+});
+
+app.post("/reports", { preHandler: requireAuth }, async (req, reply) => {
+  const { user } = req as FastifyRequest & { user: TokenPayload };
+  const { messageId, reportedUserId, reason } = (req.body ?? {}) as Record<string, string>;
+  if (!reason || !reason.trim()) return reply.code(400).send({ error: "please say what is wrong" });
+  let reported: string | null = reportedUserId ?? null;
+  if (messageId && !reported) {
+    const [m] = await db.select({ authorId: messages.authorId }).from(messages).where(eq(messages.id, messageId));
+    reported = m?.authorId ?? null;
+  }
+  await db.insert(reports).values({ messageId: messageId ?? null, reportedUserId: reported, reporterId: user.userId, reason: reason.trim() });
+  return { ok: true };
+});
+
+app.get("/admin/reports", { preHandler: requireAdmin }, async () => {
+  const rows = await db.select().from(reports).where(eq(reports.status, "open")).orderBy(desc(reports.createdAt));
+  const out = [];
+  for (const r of rows) {
+    let reportedName: string | null = null, content: string | null = null, channelId: string | null = null;
+    const [rep] = await db.select({ displayName: users.displayName, username: users.username }).from(users).where(eq(users.id, r.reporterId));
+    const reporterName = rep ? (rep.username ?? rep.displayName) : null;
+    if (r.reportedUserId) {
+      const [u] = await db.select({ displayName: users.displayName, username: users.username }).from(users).where(eq(users.id, r.reportedUserId));
+      reportedName = u ? (u.username ?? u.displayName) : null;
+    }
+    if (r.messageId) {
+      const [m] = await db.select({ content: messages.content, channelId: messages.channelId, deletedAt: messages.deletedAt }).from(messages).where(eq(messages.id, r.messageId));
+      if (m) { content = m.deletedAt ? "(deleted)" : m.content; channelId = m.channelId; }
+    }
+    out.push({ id: r.id, reason: r.reason, createdAt: r.createdAt.toISOString(), reportedUserId: r.reportedUserId, reportedName, reporterName, messageId: r.messageId, messageContent: content, channelId });
+  }
+  return { reports: out };
+});
+
+app.post("/admin/reports/:id/resolve", { preHandler: requireAdmin }, async (req) => {
+  const { user } = req as FastifyRequest & { user: TokenPayload };
+  const id = (req.params as Record<string, string>).id;
+  await db.update(reports).set({ status: "resolved", handledBy: user.userId, handledAt: new Date() }).where(eq(reports.id, id));
+  return { ok: true };
+});
+
+app.get("/admin/members", { preHandler: requireAdmin }, async () => {
+  const rows = await db.select({ id: users.id, username: users.username, displayName: users.displayName, role: users.role, banned: users.banned, mutedUntil: users.mutedUntil, createdAt: users.createdAt }).from(users).orderBy(desc(users.createdAt));
+  return { members: rows.map((r) => ({ ...r, mutedUntil: r.mutedUntil ? r.mutedUntil.toISOString() : null, createdAt: r.createdAt.toISOString() })) };
+});
+
+async function guardTarget(id: string, reply: FastifyReply): Promise<boolean> {
+  const [t] = await db.select({ role: users.role }).from(users).where(eq(users.id, id));
+  if (!t) { await reply.code(404).send({ error: "no such member" }); return false; }
+  if (t.role === "admin") { await reply.code(400).send({ error: "you cannot moderate an admin" }); return false; }
+  return true;
+}
+
+app.post("/admin/members/:id/mute", { preHandler: requireAdmin }, async (req, reply) => {
+  const id = (req.params as Record<string, string>).id;
+  if (!(await guardTarget(id, reply))) return;
+  const minutes = Math.max(1, Number(((req.body ?? {}) as Record<string, unknown>).minutes ?? 60));
+  const until = new Date(Date.now() + minutes * 60 * 1000);
+  await db.update(users).set({ mutedUntil: until }).where(eq(users.id, id));
+  return { ok: true, mutedUntil: until.toISOString() };
+});
+
+app.post("/admin/members/:id/unmute", { preHandler: requireAdmin }, async (req) => {
+  const id = (req.params as Record<string, string>).id;
+  await db.update(users).set({ mutedUntil: null }).where(eq(users.id, id));
+  return { ok: true };
+});
+
+app.post("/admin/members/:id/ban", { preHandler: requireAdmin }, async (req, reply) => {
+  const id = (req.params as Record<string, string>).id;
+  if (!(await guardTarget(id, reply))) return;
+  await db.update(users).set({ banned: true }).where(eq(users.id, id));
+  return { ok: true };
+});
+
+app.post("/admin/members/:id/unban", { preHandler: requireAdmin }, async (req) => {
+  const id = (req.params as Record<string, string>).id;
+  await db.update(users).set({ banned: false }).where(eq(users.id, id));
+  return { ok: true };
+});
+
+app.patch("/channels/:id", { preHandler: requireAdmin }, async (req, reply) => {
+  const id = (req.params as Record<string, string>).id;
+  const raw = ((req.body ?? {}) as Record<string, string>).name ?? "";
+  const clean = raw.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
+  if (!clean) return reply.code(400).send({ error: "channel name required" });
+  const [updated] = await db.update(channels).set({ name: clean }).where(eq(channels.id, id)).returning();
+  if (!updated) return reply.code(404).send({ error: "no such channel" });
+  return { channel: { id: updated.id, name: updated.name, kind: updated.kind } };
+});
+
+app.delete("/channels/:id", { preHandler: requireAdmin }, async (req, reply) => {
+  const id = (req.params as Record<string, string>).id;
+  const [ch] = await db.select().from(channels).where(eq(channels.id, id));
+  if (!ch) return reply.code(404).send({ error: "no such channel" });
+  if (ch.name === "general") return reply.code(400).send({ error: "the general channel cannot be deleted" });
+  await db.delete(channels).where(eq(channels.id, id));
+  return { ok: true };
+});
+
+app.get("/admin/stats", { preHandler: requireAdmin }, async () => {
+  const members = (await db.execute(sql`select count(*)::int as c from users`)) as unknown as Array<{ c: number }>;
+  const msgs = (await db.execute(sql`select count(*)::int as c from messages where deleted_at is null`)) as unknown as Array<{ c: number }>;
+  const chans = (await db.execute(sql`select count(*)::int as c from channels`)) as unknown as Array<{ c: number }>;
+  const bannedRows = (await db.execute(sql`select count(*)::int as c from users where banned = true`)) as unknown as Array<{ c: number }>;
+  const perChannel = (await db.execute(sql`select c.name as name, count(m.id)::int as count from channels c left join messages m on m.channel_id = c.id and m.deleted_at is null group by c.id, c.name order by count desc`)) as unknown as Array<{ name: string; count: number }>;
+  const perDay = (await db.execute(sql`select to_char(date_trunc('day', created_at), 'YYYY-MM-DD') as day, count(*)::int as count from messages where deleted_at is null and created_at >= current_date - interval '13 day' group by 1 order by 1`)) as unknown as Array<{ day: string; count: number }>;
+  const joins = (await db.execute(sql`select to_char(date_trunc('day', created_at), 'YYYY-MM-DD') as day, count(*)::int as count from users where created_at >= current_date - interval '13 day' group by 1 order by 1`)) as unknown as Array<{ day: string; count: number }>;
+  return {
+    members: Number(members[0]?.c ?? 0),
+    messages: Number(msgs[0]?.c ?? 0),
+    channels: Number(chans[0]?.c ?? 0),
+    banned: Number(bannedRows[0]?.c ?? 0),
+    perChannel: perChannel.map((r) => ({ name: r.name, count: Number(r.count) })),
+    messagesPerDay: perDay.map((r) => ({ day: r.day, count: Number(r.count) })),
+    joinsPerDay: joins.map((r) => ({ day: r.day, count: Number(r.count) }))
+  };
 });
 
 async function bootstrap() {

@@ -15,6 +15,7 @@ export type ClientMessage =
   | { type: "auth"; token: string }
   | { type: "channel.join"; channelId: string }
   | { type: "message.send"; channelId: string; content: string }
+  | { type: "message.delete"; channelId: string; messageId: string }
   | { type: "presence.ping" };
 
 // Messages sent from the gateway down to clients.
@@ -23,6 +24,8 @@ export type ServerMessage =
   | { type: "auth.error"; reason: string }
   | { type: "history"; channelId: string; messages: ChatMessage[] }
   | { type: "message.new"; message: ChatMessage }
+  | { type: "message.deleted"; channelId: string; messageId: string }
+  | { type: "channel.activity"; channelId: string }
   | { type: "presence.update"; online: PresenceEntry[] }
   | { type: "error"; reason: string };
 
@@ -37,6 +40,7 @@ export interface User {
   username: string | null;
   displayName: string;
   emailVerified?: boolean;
+  role?: string;
 }
 
 export const GATEWAY_PROTOCOL_VERSION = 1;

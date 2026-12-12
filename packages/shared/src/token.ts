@@ -7,6 +7,7 @@ export interface TokenPayload {
   userId: string;
   displayName: string;
   exp: number; // epoch millis
+  role?: string; // "member" | "admin"
   scope?: string; // undefined = full session; "mfa" = pre-2FA challenge token
 }
 
