@@ -232,10 +232,54 @@ function VerifyWall({ email, onCheck, onResend, onLogout }: {
   );
 }
 
-function Splash() {
+const LOADING_QUIPS = [
+  "Not one sparrow falls without the Father knowing. (Matthew 10:29)",
+  "You are worth more than many sparrows. (Matthew 10:31)",
+  "Even the sparrow finds a home near His altar. (Psalm 84:3)",
+  "How good it is when God's people dwell together. (Psalm 133:1)",
+  "Where two or three gather, He is there. (Matthew 18:20)",
+  "Carry each other's burdens. (Galatians 6:2)",
+  "A friend loves at all times. (Proverbs 17:17)",
+  "Spur one another on toward love and good deeds. (Hebrews 10:24)",
+  "As iron sharpens iron, so one friend sharpens another. (Proverbs 27:17)",
+  "Encourage one another and build each other up. (1 Thessalonians 5:11)",
+  "Pip is gathering your flock...",
+  "Pip is warming up the nest...",
+  "Pip is dusting off the perches...",
+  "Pip is tuning the chirps...",
+  "Every voice matters.",
+  "Your people. Your conversations. Your freedom.",
+  "No ads. No tracking. Just your community.",
+  "Fly safe. Pip has got you."
+];
+
+function LoadingScreen() {
+  const [quip, setQuip] = useState(() => LOADING_QUIPS[Math.floor(Math.random() * LOADING_QUIPS.length)]!);
+  useEffect(() => {
+    const id = setInterval(() => {
+      setQuip((cur) => {
+        let next = cur;
+        while (next === cur) next = LOADING_QUIPS[Math.floor(Math.random() * LOADING_QUIPS.length)]!;
+        return next;
+      });
+    }, 2800);
+    return () => clearInterval(id);
+  }, []);
   return (
-    <div className="splash">
-      <img src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
+    <div className="loading">
+      <div className="loading-sky" aria-hidden="true">
+        <div className="cloud c1" />
+        <div className="cloud c2" />
+        <div className="cloud c3" />
+        <div className="pip-flight">
+          <svg className="bird pip" width="60" height="30" viewBox="0 0 40 20" aria-hidden="true">
+            <path className="wing up" d="M4 12 Q12 4 20 11 Q28 4 36 12" />
+            <path className="wing down" d="M4 8 Q12 14 20 9 Q28 14 36 8" />
+          </svg>
+        </div>
+      </div>
+      <img className="loading-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
+      <p className="loading-quip" key={quip}>{quip}</p>
     </div>
   );
 }
@@ -785,13 +829,14 @@ export function App() {
     );
   }
 
-  if (booting && !connected) return <Splash />;
+  if (booting && !connected) return <LoadingScreen />;
   if (user && !user.emailVerified) {
     return <VerifyWall email={user.email}
       onCheck={async () => { try { const { user: fresh } = await getMe(tokenRef.current); if (fresh.emailVerified) { await enterApp(tokenRef.current, fresh); } else { setToast("Not verified yet. Check your inbox and spam."); } } catch { setToast("Could not check right now."); } }}
       onResend={async () => { try { await resendVerification(user.email); setToast("Verification email sent."); } catch { setToast("Could not send right now."); } }}
       onLogout={() => { localStorage.removeItem("sparrow.token"); setUser(null); navigate("/login"); }} />;
   }
+  if (user && !connected) return <LoadingScreen />;
   if (!connected && path !== "/login") return <MarketingLanding onLogin={() => navigate("/login")} />;
 
   if (!connected) {
