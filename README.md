@@ -34,27 +34,57 @@ A living list. Order within each group is rough, not a commitment. Deferred item
 - Message formatting: markdown, links, emoji
 - Image and file attachments (self-hosted storage, no third-party CDN)
 - Reactions and typing indicators
-- Web push notifications (mentions, replies)
+- Web push notifications (mentions, replies) with per-channel notification preferences
 - Richer roles and per-channel permissions (a moderator role between member and admin)
 - Channel categories and private or staff-only channels
 - Message search and pinned messages
-- User profiles: avatar upload and short bio
+- User profiles: avatar and banner upload, short bio, optional pronouns and timezone
+
+### Community and events
+
+- Events and calendar with RSVPs and reminders
+- Announcements channels (read-only, staff post, optional @everyone and @here)
+- Polls inside channels
+- Reaction roles (members self-assign roles by reacting)
+- Cosmetic role badges and coloured names
+- Rules and onboarding channel with an agree-to-the-rules gate before posting
+
+### Safety and moderation
+
+- Configurable word and profanity filter
+- Slow mode per channel
+- Auto-moderation: link filtering, spam and caps detection
+- New-member approval or age gate before access
+- Timeouts (lighter than a ban) and staff alerts when a report comes in
+- Block or ignore a member (hide their messages in your own view)
+- Image and attachment safe-mode
+- Staff audit log, anti-spam and rate limiting
+
+### Owner and self-hosting
+
+- Server settings UI: name, logo, theme and rules, in-app instead of .env
+- Per-instance branding, so other communities can run their own Sparrow
+- A setup wizard and self-hosting docs for new owners
+- Data export and automated backups
+
+### Account and security
+
+- Account settings page: active sessions, log out other devices, login history
+- Passkeys or WebAuthn as an MFA option, with trusted devices
 
 ### Later
 
-- Voice channels (LiveKit), then screen sharing, then video — in that order
+- Voice channels (LiveKit), then screen sharing, then video, in that order
 - Threaded replies
 - Invites and a guided join flow
-- Staff audit log and anti-spam and rate limiting
 - Bot API and webhooks for community automation
 - End-to-end encryption for sensitive channels
-- Parental and safety controls: word filters, slow mode, approval of new members
 
 ### Deferred for now (by decision)
 
-- Direct messages (private one-to-one DMs) — not planned for the current phase
-- Video chat — deferred until after voice
-- Screen sharing — deferred until after voice
+- Direct messages (private one-to-one DMs): not planned for the current phase
+- Video chat: deferred until after voice
+- Screen sharing: deferred until after voice
 
 ## Privacy and data
 
