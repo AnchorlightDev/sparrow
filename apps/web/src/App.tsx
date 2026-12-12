@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry } from "@sparrow/shared";
-import { register, login, getMe, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, type Channel, type AuthUser } from "./api";
+import { register, login, getMe, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, renameChannel, deleteChannel, adminStats, type Channel, type AuthUser, type AdminReport, type Member, type Stats } from "./api";
 import QRCode from "qrcode";
 
 function resolveGateway(): string {
@@ -259,6 +259,150 @@ function ResetScreen({ token }: { token: string }) {
   );
 }
 
+function renderContent(content: string, myUsername: string | null): ReactNode {
+  const parts = content.split(/(@[a-z0-9_]{3,20})/gi);
+  return parts.map((part, i) => {
+    if (/^@[a-z0-9_]{3,20}$/i.test(part)) {
+      const mine = !!myUsername && part.slice(1).toLowerCase() === myUsername.toLowerCase();
+      return <span key={i} className={mine ? "mention me" : "mention"}>{part}</span>;
+    }
+    return <span key={i}>{part}</span>;
+  });
+}
+
+function mentionsMe(content: string, myUsername: string | null): boolean {
+  if (!myUsername) return false;
+  return new RegExp(`@${myUsername}(?![a-z0-9_])`, "i").test(content);
+}
+
+function barPct(n: number, all: { count: number }[]): number {
+  const max = Math.max(1, ...all.map((a) => a.count));
+  return Math.round((n / max) * 100);
+}
+
+function Spark({ data }: { data: { day: string; count: number }[] }) {
+  if (data.length === 0) return <p className="muted small">No activity yet.</p>;
+  const max = Math.max(1, ...data.map((d) => d.count));
+  return (
+    <div className="spark">
+      {data.map((d) => (
+        <div key={d.day} className="spark-col" title={`${d.day}: ${d.count}`}>
+          <div className="spark-bar" style={{ height: `${Math.max(3, (d.count / max) * 100)}%` }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function AdminPanel({ token, onClose }: { token: string; onClose: () => void }) {
+  const [tab, setTab] = useState<"reports" | "members" | "stats">("reports");
+  const [reports, setReports] = useState<AdminReport[]>([]);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [msg, setMsg] = useState("");
+
+  async function loadReports() { try { setReports(await adminReports(token)); } catch { /* ignore */ } }
+  async function loadMembers() { try { setMembers(await adminMembers(token)); } catch { /* ignore */ } }
+  async function loadStats() { try { setStats(await adminStats(token)); } catch { /* ignore */ } }
+
+  useEffect(() => {
+    if (tab === "reports") loadReports();
+    else if (tab === "members") loadMembers();
+    else loadStats();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+
+  const muted = (m: Member) => !!m.mutedUntil && new Date(m.mutedUntil) > new Date();
+
+  async function resolve(id: string) { await resolveReport(token, id); loadReports(); }
+  async function mute(m: Member) {
+    const mins = Number(window.prompt(`Mute ${m.username ?? m.displayName} for how many minutes?`, "60"));
+    if (!mins || mins < 1) return;
+    await muteMember(token, m.id, mins); setMsg(`Muted ${m.username ?? m.displayName}`); loadMembers();
+  }
+  async function unmute(m: Member) { await unmuteMember(token, m.id); loadMembers(); }
+  async function ban(m: Member) { if (!window.confirm(`Ban ${m.username ?? m.displayName}? They will be signed out and blocked.`)) return; await banMember(token, m.id); setMsg("Member banned"); loadMembers(); }
+  async function unban(m: Member) { await unbanMember(token, m.id); loadMembers(); }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal admin" onClick={(e) => e.stopPropagation()}>
+        <div className="admin-tabs">
+          <button className={tab === "reports" ? "active" : ""} onClick={() => setTab("reports")}>Reports</button>
+          <button className={tab === "members" ? "active" : ""} onClick={() => setTab("members")}>Members</button>
+          <button className={tab === "stats" ? "active" : ""} onClick={() => setTab("stats")}>Analytics</button>
+        </div>
+        {msg && <p className="small">{msg}</p>}
+        {tab === "reports" && (reports.length === 0 ? <p className="muted small">No open reports.</p> : (
+          <ul className="admin-list">
+            {reports.map((r) => (
+              <li key={r.id}>
+                <div className="admin-row-main">
+                  <span className="admin-row-title">{r.reportedName ?? "a member"} <span className="muted">reported by {r.reporterName ?? "someone"}</span></span>
+                  <p className="muted small">{r.reason}</p>
+                  {r.messageContent && <p className="quote">{r.messageContent}</p>}
+                </div>
+                <button className="button sm" onClick={() => resolve(r.id)}>Resolve</button>
+              </li>
+            ))}
+          </ul>
+        ))}
+        {tab === "members" && (
+          <ul className="admin-list">
+            {members.map((m) => (
+              <li key={m.id}>
+                <div className="admin-row-main">
+                  <span className="admin-row-title">
+                    {m.username ? `@${m.username}` : m.displayName}
+                    {m.role === "admin" && <span className="tag">admin</span>}
+                    {m.banned && <span className="tag danger">banned</span>}
+                    {muted(m) && <span className="tag">muted</span>}
+                  </span>
+                  <p className="muted small">{m.displayName}</p>
+                </div>
+                {m.role !== "admin" && (
+                  <div className="admin-actions">
+                    {muted(m)
+                      ? <button className="button sm" onClick={() => unmute(m)}>Unmute</button>
+                      : <button className="button sm" onClick={() => mute(m)}>Mute</button>}
+                    {m.banned
+                      ? <button className="button sm" onClick={() => unban(m)}>Unban</button>
+                      : <button className="button sm danger" onClick={() => ban(m)}>Ban</button>}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {tab === "stats" && stats && (
+          <div className="stats">
+            <div className="stat-tiles">
+              <div className="tile"><span className="tile-n">{stats.members}</span><span className="tile-l">Members</span></div>
+              <div className="tile"><span className="tile-n">{stats.messages}</span><span className="tile-l">Messages</span></div>
+              <div className="tile"><span className="tile-n">{stats.channels}</span><span className="tile-l">Channels</span></div>
+              <div className="tile"><span className="tile-n">{stats.banned}</span><span className="tile-l">Banned</span></div>
+            </div>
+            <h4 className="stats-h">Messages, last 14 days</h4>
+            <Spark data={stats.messagesPerDay} />
+            <h4 className="stats-h">Messages per channel</h4>
+            <ul className="bar-list">
+              {stats.perChannel.map((c) => (
+                <li key={c.name}>
+                  <span className="bar-label"># {c.name}</span>
+                  <span className="bar"><span className="bar-fill" style={{ width: `${barPct(c.count, stats.perChannel)}%` }} /></span>
+                  <span className="bar-n">{c.count}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="muted small">First-party, aggregate counts from your own database. No third-party tracking.</p>
+          </div>
+        )}
+        <button className="link center" onClick={onClose}>Close</button>
+      </div>
+    </div>
+  );
+}
+
 export function App() {
   const [mode, setMode] = useState<"login" | "register" | "forgot">("login");
   const [email, setEmail] = useState("");
@@ -285,6 +429,9 @@ export function App() {
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [showAdd, setShowAdd] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
+  const [unread, setUnread] = useState<Record<string, number>>({});
+  const [showAdmin, setShowAdmin] = useState(false);
+  const [toast, setToast] = useState("");
   const [newCh, setNewCh] = useState("");
   const [addError, setAddError] = useState("");
 
@@ -313,6 +460,11 @@ export function App() {
     if (saved) void restoreSession(saved);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(""), 3500);
+    return () => clearTimeout(t);
+  }, [toast]);
 
   function connect(token: string) {
     const socket = new WebSocket(GATEWAY_URL);
@@ -327,6 +479,9 @@ export function App() {
       else if (msg.type === "history") { if (msg.channelId === activeRef.current) setMessages(msg.messages); }
       else if (msg.type === "message.new") { if (msg.message.channelId === activeRef.current) setMessages((prev) => [...prev, msg.message]); }
       else if (msg.type === "presence.update") setOnline(msg.online);
+      else if (msg.type === "message.deleted") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.filter((m) => m.id !== msg.messageId)); }
+      else if (msg.type === "channel.activity") { if (msg.channelId !== activeRef.current) setUnread((u) => ({ ...u, [msg.channelId]: (u[msg.channelId] ?? 0) + 1 })); }
+      else if (msg.type === "error") setToast(msg.reason);
     };
     socket.onclose = () => setConnected(false);
   }
@@ -439,6 +594,7 @@ export function App() {
     activeRef.current = id;
     setActive(id);
     setMessages([]);
+    setUnread((u) => ({ ...u, [id]: 0 }));
     socketRef.current?.send(JSON.stringify({ type: "channel.join", channelId: id } satisfies ClientMessage));
   }
 
@@ -455,6 +611,41 @@ export function App() {
     } catch (err) {
       setAddError(err instanceof Error ? err.message : "Could not create channel");
     }
+  }
+
+  async function reportMessage(m: ChatMessage) {
+    const reason = window.prompt(`Report this message from ${m.authorName}? Tell staff what is wrong:`);
+    if (!reason || !reason.trim()) return;
+    try { await reportContent(tokenRef.current, { messageId: m.id, reason: reason.trim() }); setToast("Thanks, staff have been notified."); }
+    catch { setToast("Could not send the report."); }
+  }
+
+  function deleteMsg(m: ChatMessage) {
+    if (!window.confirm("Delete this message for everyone?")) return;
+    socketRef.current?.send(JSON.stringify({ type: "message.delete", channelId: m.channelId, messageId: m.id } satisfies ClientMessage));
+  }
+
+  async function manageChannel() {
+    const input = window.prompt(`Manage #${activeName}. Type a new name to rename it, or type DELETE to remove it:`, activeName);
+    if (input === null) return;
+    if (input.trim().toUpperCase() === "DELETE") {
+      if (!window.confirm(`Delete #${activeName} and all its messages? This cannot be undone.`)) return;
+      try {
+        await deleteChannel(tokenRef.current, active);
+        const remaining = channels.filter((c) => c.id !== active);
+        setChannels(remaining);
+        if (remaining[0]) joinChannel(remaining[0].id);
+        setToast("Channel deleted.");
+      } catch (e) { setToast(e instanceof Error ? e.message : "Could not delete channel."); }
+      return;
+    }
+    const name = input.trim();
+    if (!name || name === activeName) return;
+    try {
+      const { channel } = await renameChannel(tokenRef.current, active, name);
+      setChannels((prev) => prev.map((c) => (c.id === channel.id ? channel : c)));
+      setToast("Channel renamed.");
+    } catch (e) { setToast(e instanceof Error ? e.message : "Could not rename channel."); }
   }
 
   function sendMessage() {
@@ -572,16 +763,22 @@ export function App() {
       <aside className={navOpen ? "sidebar open" : "sidebar"}>
         <div className="sidebar-head">
           <span className="ws-name">Sparrow</span>
-          <button className="ghost" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
-            {theme === "dark" ? "Light" : "Dark"}
-          </button>
+          <div className="head-actions">
+            {user?.role === "admin" && <button className="ghost" onClick={() => setShowAdmin(true)}>Staff</button>}
+            <button className="ghost" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
+              {theme === "dark" ? "Light" : "Dark"}
+            </button>
+          </div>
         </div>
         <div className="section-label">
           <span>Text channels</span>
           <button className="add-ch" title="Create channel" onClick={() => { setShowAdd((v) => !v); setAddError(""); }}>+</button>
         </div>
         {channels.map((c) => (
-          <div key={c.id} className={c.id === active ? "channel active" : "channel"} onClick={() => joinChannel(c.id)}># {c.name}</div>
+          <div key={c.id} className={c.id === active ? "channel active" : "channel"} onClick={() => joinChannel(c.id)}>
+            <span className="ch-name"># {c.name}</span>
+            {unread[c.id] ? <span className="badge">{unread[c.id]}</span> : null}
+          </div>
         ))}
         {showAdd && (
           <div className="add-row">
@@ -613,7 +810,10 @@ export function App() {
             <button className="nav-toggle" aria-label="Menu" onClick={() => setNavOpen(true)}>&#9776;</button>
             <span className="channel-title"># {activeName}</span>
           </div>
-          <span className="channel-meta">Self-hosted community</span>
+          <div className="channel-head-right">
+            {user?.role === "admin" && <button className="ghost" onClick={manageChannel}>Manage</button>}
+            <span className="channel-meta">Self-hosted community</span>
+          </div>
         </header>
         {user && user.emailVerified === false && (
           <div className="verify-banner">
@@ -627,7 +827,7 @@ export function App() {
             const prev = messages[i - 1];
             const grouped = i > 0 && prev?.authorId === m.authorId;
             return (
-              <div className={grouped ? "msg grouped" : "msg"} key={m.id}>
+              <div className={`${grouped ? "msg grouped" : "msg"}${mentionsMe(m.content, user?.username ?? null) ? " mention-hit" : ""}`} key={m.id}>
                 {grouped ? <div className="msg-gutter" /> : <Avatar name={m.authorName} />}
                 <div className="msg-body">
                   {!grouped && (
@@ -636,7 +836,11 @@ export function App() {
                       <span className="time">{timeOf(m.createdAt)}</span>
                     </div>
                   )}
-                  <div className="content">{m.content}</div>
+                  <div className="content">{renderContent(m.content, user?.username ?? null)}</div>
+                </div>
+                <div className="msg-actions">
+                  <button className="msg-act" title="Report" onClick={() => reportMessage(m)}>Report</button>
+                  {user?.role === "admin" && <button className="msg-act danger" title="Delete" onClick={() => deleteMsg(m)}>Delete</button>}
                 </div>
               </div>
             );
@@ -649,6 +853,9 @@ export function App() {
           <button className="button" onClick={sendMessage}>Send</button>
         </div>
       </main>
+
+      {toast && <div className="toast">{toast}</div>}
+      {showAdmin && user && <AdminPanel token={tokenRef.current} onClose={() => setShowAdmin(false)} />}
 
       {showSettings && (
         <div className="modal-backdrop" onClick={() => setShowSettings(false)}>

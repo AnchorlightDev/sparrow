@@ -83,3 +83,55 @@ export function mfaVerify(mfaToken: string, method: string, code: string): Promi
 export function mfaEmailCode(mfaToken: string): Promise<{ ok: boolean }> {
   return request("/auth/mfa/email-code", { method: "POST", body: { mfaToken } });
 }
+
+// --- moderation, channel admin, analytics ---
+export interface ReportInput { messageId?: string; reportedUserId?: string; reason: string; }
+export function reportContent(token: string, input: ReportInput): Promise<{ ok: boolean }> {
+  return request("/reports", { method: "POST", body: input, token });
+}
+
+export interface AdminReport {
+  id: string; reason: string; createdAt: string;
+  reportedUserId: string | null; reportedName: string | null; reporterName: string | null;
+  messageId: string | null; messageContent: string | null; channelId: string | null;
+}
+export async function adminReports(token: string): Promise<AdminReport[]> {
+  return (await request<{ reports: AdminReport[] }>("/admin/reports", { token })).reports;
+}
+export function resolveReport(token: string, id: string): Promise<{ ok: boolean }> {
+  return request(`/admin/reports/${id}/resolve`, { method: "POST", token });
+}
+
+export interface Member { id: string; username: string | null; displayName: string; role: string; banned: boolean; mutedUntil: string | null; createdAt: string; }
+export async function adminMembers(token: string): Promise<Member[]> {
+  return (await request<{ members: Member[] }>("/admin/members", { token })).members;
+}
+export function muteMember(token: string, id: string, minutes: number): Promise<{ ok: boolean }> {
+  return request(`/admin/members/${id}/mute`, { method: "POST", body: { minutes }, token });
+}
+export function unmuteMember(token: string, id: string): Promise<{ ok: boolean }> {
+  return request(`/admin/members/${id}/unmute`, { method: "POST", token });
+}
+export function banMember(token: string, id: string): Promise<{ ok: boolean }> {
+  return request(`/admin/members/${id}/ban`, { method: "POST", token });
+}
+export function unbanMember(token: string, id: string): Promise<{ ok: boolean }> {
+  return request(`/admin/members/${id}/unban`, { method: "POST", token });
+}
+
+export function renameChannel(token: string, id: string, name: string): Promise<{ channel: Channel }> {
+  return request(`/channels/${id}`, { method: "PATCH", body: { name }, token });
+}
+export function deleteChannel(token: string, id: string): Promise<{ ok: boolean }> {
+  return request(`/channels/${id}`, { method: "DELETE", token });
+}
+
+export interface Stats {
+  members: number; messages: number; channels: number; banned: number;
+  perChannel: { name: string; count: number }[];
+  messagesPerDay: { day: string; count: number }[];
+  joinsPerDay: { day: string; count: number }[];
+}
+export function adminStats(token: string): Promise<Stats> {
+  return request("/admin/stats", { token });
+}
