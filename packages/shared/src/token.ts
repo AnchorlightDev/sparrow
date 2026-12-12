@@ -7,6 +7,7 @@ export interface TokenPayload {
   userId: string;
   displayName: string;
   exp: number; // epoch millis
+  scope?: string; // undefined = full session; "mfa" = pre-2FA challenge token
 }
 
 function b64url(input: string): string {

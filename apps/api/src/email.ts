@@ -64,3 +64,13 @@ export function resetEmail(link: string): { subject: string; html: string } {
     ], { href: link, label: "Reset password" })
   };
 }
+
+export function mfaCodeEmail(code: string): { subject: string; html: string } {
+  return {
+    subject: `Your Sparrow sign-in code: ${code}`,
+    html: shell("Your sign-in code", [
+      `Use this code to finish signing in: <strong style="font-size:22px;letter-spacing:3px;color:#0b1220">${code}</strong>`,
+      "It expires in 10 minutes. If you did not try to sign in, you can ignore this email and consider changing your password."
+    ], { href: "https://sparrowapp.au", label: "Open Sparrow" })
+  };
+}

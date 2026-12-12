@@ -2,13 +2,14 @@ import Fastify from "fastify";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import { eq, and, gt } from "drizzle-orm";
-import { db, users, workspaces, channels, usernameLocks, emailTokens } from "@sparrow/db";
+import { db, users, workspaces, channels, usernameLocks, emailTokens, mfaRecoveryCodes, mfaEmailCodes } from "@sparrow/db";
 import { signToken, verifyToken, type TokenPayload } from "@sparrow/shared/token";
 import type { User } from "@sparrow/shared";
 import { env } from "./env.js";
 import { hashPassword, verifyPassword } from "./auth.js";
 import { randomBytes } from "node:crypto";
-import { sendMail, verificationEmail, resetEmail } from "./email.js";
+import { sendMail, verificationEmail, resetEmail, mfaCodeEmail } from "./email.js";
+import { generateSecret, verifyTotp, otpauthURL, sha256, recoveryCode, emailCode } from "./totp.js";
 
 const app = Fastify({ logger: true });
 await app.register(cors, { origin: true });
@@ -18,6 +19,8 @@ const COOLDOWN = 30 * 24 * 60 * 60 * 1000;
 const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
 const VERIFY_TTL = 24 * 60 * 60 * 1000;
 const RESET_TTL = 60 * 60 * 1000;
+const MFA_TTL = 10 * 60 * 1000;
+const EMAIL_CODE_TTL = 10 * 60 * 1000;
 
 function normalize(u: string): string {
   return (u ?? "").trim().toLowerCase();
@@ -62,11 +65,23 @@ async function sendReset(user: { id: string; email: string }): Promise<void> {
   await sendMail({ to: user.email, subject, html });
 }
 
+
+function signMfaToken(user: { id: string; displayName: string }): string {
+  return signToken({ userId: user.id, displayName: user.displayName, exp: Date.now() + MFA_TTL, scope: "mfa" }, env.TOKEN_SECRET);
+}
+
+async function userFromMfa(token: string) {
+  const payload = verifyToken(token ?? "", env.TOKEN_SECRET);
+  if (!payload || payload.scope !== "mfa") return null;
+  const [u] = await db.select().from(users).where(eq(users.id, payload.userId));
+  return u ?? null;
+}
+
 async function requireAuth(req: FastifyRequest, reply: FastifyReply): Promise<void> {
   const header = req.headers.authorization;
   const token = header?.startsWith("Bearer ") ? header.slice(7) : null;
   const payload = token ? verifyToken(token, env.TOKEN_SECRET) : null;
-  if (!payload) {
+  if (!payload || payload.scope === "mfa") {
     await reply.code(401).send({ error: "unauthorized" });
     return;
   }
@@ -94,7 +109,7 @@ app.post("/auth/register", async (req, reply) => {
     email, username: uname, displayName: name, passwordHash: hashPassword(password), usernameChangedAt: new Date()
   }).returning();
   void sendVerification(user!).catch((e) => app.log.error(e));
-  return { token: issue(user!), user: publicUser(user!) };
+  return { enrollRequired: true, mfaToken: signMfaToken(user!), user: publicUser(user!) };
 });
 
 app.post("/auth/login", async (req, reply) => {
@@ -102,7 +117,9 @@ app.post("/auth/login", async (req, reply) => {
   if (!email || !password) return reply.code(400).send({ error: "email and password are required" });
   const [user] = await db.select().from(users).where(eq(users.email, email));
   if (!user || !verifyPassword(password, user.passwordHash)) return reply.code(401).send({ error: "invalid email or password" });
-  return { token: issue(user), user: publicUser(user) };
+  const mfaToken = signMfaToken(user);
+  if (user.mfaEnabled) return { mfaRequired: true, mfaToken, methods: ["totp", "email", "recovery"] };
+  return { enrollRequired: true, mfaToken };
 });
 
 app.get("/auth/verify", async (req, reply) => {
@@ -139,6 +156,65 @@ app.post("/auth/reset-password", async (req, reply) => {
   await db.update(users).set({ passwordHash: hashPassword(password), emailVerified: true }).where(eq(users.id, row.userId));
   await db.update(emailTokens).set({ usedAt: new Date() }).where(eq(emailTokens.token, token));
   return { ok: true };
+});
+
+app.post("/auth/mfa/setup", async (req, reply) => {
+  const { mfaToken } = (req.body ?? {}) as Record<string, string>;
+  const user = await userFromMfa(mfaToken);
+  if (!user) return reply.code(401).send({ error: "your session expired, please sign in again" });
+  if (user.mfaEnabled) return reply.code(400).send({ error: "two-factor is already set up" });
+  const secret = generateSecret();
+  await db.update(users).set({ mfaSecret: secret }).where(eq(users.id, user.id));
+  return { secret, otpauth: otpauthURL(user.email, secret) };
+});
+
+app.post("/auth/mfa/enable", async (req, reply) => {
+  const { mfaToken, code } = (req.body ?? {}) as Record<string, string>;
+  const user = await userFromMfa(mfaToken);
+  if (!user) return reply.code(401).send({ error: "your session expired, please sign in again" });
+  if (!user.mfaSecret) return reply.code(400).send({ error: "start setup first" });
+  if (!verifyTotp(user.mfaSecret, code ?? "")) return reply.code(400).send({ error: "that code did not match, check your app and try again" });
+  await db.update(users).set({ mfaEnabled: true, mfaEnrolledAt: new Date() }).where(eq(users.id, user.id));
+  await db.delete(mfaRecoveryCodes).where(eq(mfaRecoveryCodes.userId, user.id));
+  const codes = Array.from({ length: 10 }, () => recoveryCode());
+  await db.insert(mfaRecoveryCodes).values(codes.map((c) => ({ userId: user.id, codeHash: sha256(c) })));
+  return { token: issue(user), user: publicUser({ ...user, mfaEnabled: true }), recoveryCodes: codes };
+});
+
+app.post("/auth/mfa/email-code", async (req, reply) => {
+  const { mfaToken } = (req.body ?? {}) as Record<string, string>;
+  const user = await userFromMfa(mfaToken);
+  if (!user) return reply.code(401).send({ error: "your session expired, please sign in again" });
+  await db.delete(mfaEmailCodes).where(eq(mfaEmailCodes.userId, user.id));
+  const code = emailCode();
+  await db.insert(mfaEmailCodes).values({ userId: user.id, codeHash: sha256(code), expiresAt: new Date(Date.now() + EMAIL_CODE_TTL) });
+  const { subject, html } = mfaCodeEmail(code);
+  void sendMail({ to: user.email, subject, html }).catch((e) => app.log.error(e));
+  return { ok: true };
+});
+
+app.post("/auth/mfa/verify", async (req, reply) => {
+  const { mfaToken, method, code } = (req.body ?? {}) as Record<string, string>;
+  const user = await userFromMfa(mfaToken);
+  if (!user) return reply.code(401).send({ error: "your session expired, please sign in again" });
+  if (!user.mfaEnabled || !user.mfaSecret) return reply.code(400).send({ error: "two-factor is not set up" });
+  const value = (code ?? "").trim();
+  let ok = false;
+  if (method === "email") {
+    const [row] = await db.select().from(mfaEmailCodes)
+      .where(and(eq(mfaEmailCodes.userId, user.id), eq(mfaEmailCodes.codeHash, sha256(value.replace(/\D/g, "")))));
+    ok = !!row && !row.usedAt && row.expiresAt.getTime() > Date.now();
+    if (ok) await db.update(mfaEmailCodes).set({ usedAt: new Date() }).where(eq(mfaEmailCodes.id, row!.id));
+  } else if (method === "recovery") {
+    const [row] = await db.select().from(mfaRecoveryCodes)
+      .where(and(eq(mfaRecoveryCodes.userId, user.id), eq(mfaRecoveryCodes.codeHash, sha256(value.toUpperCase()))));
+    ok = !!row && !row.usedAt;
+    if (ok) await db.update(mfaRecoveryCodes).set({ usedAt: new Date() }).where(eq(mfaRecoveryCodes.id, row!.id));
+  } else {
+    ok = verifyTotp(user.mfaSecret, value);
+  }
+  if (!ok) return reply.code(400).send({ error: "that code did not match" });
+  return { token: issue(user), user: publicUser(user) };
 });
 
 app.get("/me", { preHandler: requireAuth }, async (req) => {
