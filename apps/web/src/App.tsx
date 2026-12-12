@@ -387,6 +387,72 @@ function ResetScreen({ token }: { token: string }) {
   );
 }
 
+function inlineRender(text: string, myUsername: string | null, offset = 0, depth = 0): ReactNode[] {
+  if (!text) return [];
+  if (depth > 8) return [text];
+  const specs: [string, RegExp][] = [
+    ["code", /`([^`\n]+)`/],
+    ["bold", /\*\*([^\n]+?)\*\*/],
+    ["strike", /~~([^\n]+?)~~/],
+    ["em", /\*([^*\n]+?)\*/],
+    ["emu", /_([^_\n]+?)_/],
+    ["link", /(https?:\/\/[^\s]+)/],
+    ["mention", /@([a-zA-Z0-9_]{3,20})/]
+  ];
+  let best: { type: string; m: RegExpExecArray } | null = null;
+  for (const [type, re] of specs) {
+    const m = re.exec(text);
+    if (m && (!best || m.index < best.m.index)) best = { type, m };
+  }
+  if (!best) return [text];
+  const { type, m } = best;
+  const abs = offset + m.index;
+  const before = text.slice(0, m.index);
+  const after = text.slice(m.index + m[0].length);
+  let el: ReactNode;
+  if (type === "code") el = <code className="inline-code">{m[1]}</code>;
+  else if (type === "bold") el = <strong>{inlineRender(m[1]!, myUsername, abs + 2, depth + 1)}</strong>;
+  else if (type === "strike") el = <s>{inlineRender(m[1]!, myUsername, abs + 2, depth + 1)}</s>;
+  else if (type === "em" || type === "emu") el = <em>{inlineRender(m[1]!, myUsername, abs + 1, depth + 1)}</em>;
+  else if (type === "link") el = <a className="msg-link" href={m[1]} target="_blank" rel="noopener noreferrer">{m[1]}</a>;
+  else {
+    const mine = !!myUsername && m[1]!.toLowerCase() === myUsername.toLowerCase();
+    el = <span className={mine ? "mention me" : "mention"}>@{m[1]}</span>;
+  }
+  const parts: ReactNode[] = [];
+  if (before) parts.push(before);
+  parts.push(<span key={"k" + abs}>{el}</span>);
+  for (const r of inlineRender(after, myUsername, offset + m.index + m[0].length, depth)) parts.push(r);
+  return parts;
+}
+
+function renderRich(content: string, myUsername: string | null): ReactNode {
+  const lines = content.split("\n");
+  const blocks: ReactNode[] = [];
+  let i = 0, key = 0;
+  while (i < lines.length) {
+    const line = lines[i]!;
+    if (line.trim().startsWith("```")) {
+      const buf: string[] = [];
+      i++;
+      while (i < lines.length && !lines[i]!.trim().startsWith("```")) { buf.push(lines[i]!); i++; }
+      i++;
+      blocks.push(<pre className="code-block" key={key++}><code>{buf.join("\n")}</code></pre>);
+      continue;
+    }
+    if (line.startsWith("> ")) {
+      const buf: string[] = [];
+      while (i < lines.length && lines[i]!.startsWith("> ")) { buf.push(lines[i]!.slice(2)); i++; }
+      blocks.push(<blockquote className="quote-block" key={key++}>{buf.map((b, j) => <div key={j}>{inlineRender(b, myUsername)}</div>)}</blockquote>);
+      continue;
+    }
+    const buf: string[] = [];
+    while (i < lines.length && !lines[i]!.trim().startsWith("```") && !lines[i]!.startsWith("> ")) { buf.push(lines[i]!); i++; }
+    blocks.push(<div className="rich-p" key={key++}>{buf.map((b, j) => <span key={j}>{j > 0 && <br />}{inlineRender(b, myUsername)}</span>)}</div>);
+  }
+  return blocks;
+}
+
 function renderContent(content: string, myUsername: string | null): ReactNode {
   const parts = content.split(/(@[a-z0-9_]{3,20})/gi);
   return parts.map((part, i) => {
@@ -1016,7 +1082,7 @@ export function App() {
                       </div>
                     </div>
                   ) : (
-                    <div className="content">{renderContent(m.content, user?.username ?? null)}{m.editedAt && <span className="edited"> (edited)</span>}</div>
+                    <div className="content">{renderRich(m.content, user?.username ?? null)}{m.editedAt && <span className="edited"> (edited)</span>}</div>
                   )}
                 </div>
                 <div className="msg-actions">
