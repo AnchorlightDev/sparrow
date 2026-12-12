@@ -27,6 +27,8 @@ services:
     build:
       context: .
       dockerfile: apps/api/Dockerfile
+      args:
+        CACHEBUST: ${CACHEBUST:-dev}
     command: sh -c "pnpm --filter @sparrow/db push && pnpm --filter @sparrow/api start"
     env_file: .env
     environment:
@@ -45,6 +47,8 @@ services:
     build:
       context: .
       dockerfile: apps/gateway/Dockerfile
+      args:
+        CACHEBUST: ${CACHEBUST:-dev}
     env_file: .env
     environment:
       DATABASE_URL: postgres://sparrow:sparrow@postgres:5432/sparrow
@@ -62,6 +66,8 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+      args:
+        CACHEBUST: ${CACHEBUST:-dev}
     ports:
       - "5173:80"
     depends_on:

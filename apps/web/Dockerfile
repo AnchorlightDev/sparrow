@@ -1,6 +1,7 @@
 FROM node:20-alpine AS build
 RUN corepack enable
 WORKDIR /app
+ARG CACHEBUST=dev
 COPY . .
 RUN pnpm install --no-frozen-lockfile
 ARG VITE_API_URL
