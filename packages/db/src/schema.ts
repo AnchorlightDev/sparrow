@@ -52,6 +52,7 @@ export const messages = pgTable("messages", {
   authorId: uuid("author_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   content: text("content").notNull(),
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  editedAt: timestamp("edited_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 

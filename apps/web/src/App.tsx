@@ -486,6 +486,8 @@ export function App() {
   const [unread, setUnread] = useState<Record<string, number>>({});
   const [showAdmin, setShowAdmin] = useState(false);
   const [toast, setToast] = useState("");
+  const [editingId, setEditingId] = useState("");
+  const [editDraft, setEditDraft] = useState("");
   const [path, setPath] = useState(window.location.pathname);
   const [booting, setBooting] = useState(() => {
     try { return !window.location.pathname.startsWith("/reset") && !!localStorage.getItem("sparrow.token"); } catch { return false; }
@@ -547,6 +549,7 @@ export function App() {
       else if (msg.type === "message.new") { if (msg.message.channelId === activeRef.current) setMessages((prev) => [...prev, msg.message]); }
       else if (msg.type === "presence.update") setOnline(msg.online);
       else if (msg.type === "message.deleted") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.filter((m) => m.id !== msg.messageId)); }
+      else if (msg.type === "message.edited") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, content: msg.content, editedAt: msg.editedAt } : m))); }
       else if (msg.type === "channel.activity") { if (msg.channelId !== activeRef.current) setUnread((u) => ({ ...u, [msg.channelId]: (u[msg.channelId] ?? 0) + 1 })); }
       else if (msg.type === "error") setToast(msg.reason);
     };
@@ -686,6 +689,16 @@ export function App() {
     if (!reason || !reason.trim()) return;
     try { await reportContent(tokenRef.current, { messageId: m.id, reason: reason.trim() }); setToast("Thanks, staff have been notified."); }
     catch { setToast("Could not send the report."); }
+  }
+
+  function startEdit(m: ChatMessage) { setEditingId(m.id); setEditDraft(m.content); }
+
+  function saveEdit(m: ChatMessage) {
+    const content = editDraft.trim();
+    if (content && content !== m.content) {
+      socketRef.current?.send(JSON.stringify({ type: "message.edit", channelId: m.channelId, messageId: m.id, content } satisfies ClientMessage));
+    }
+    setEditingId("");
   }
 
   function deleteMsg(m: ChatMessage) {
@@ -907,11 +920,25 @@ export function App() {
                       <span className="time">{timeOf(m.createdAt)}</span>
                     </div>
                   )}
-                  <div className="content">{renderContent(m.content, user?.username ?? null)}</div>
+                  {editingId === m.id ? (
+                    <div className="edit-box">
+                      <input className="input" autoFocus value={editDraft}
+                        onChange={(e) => setEditDraft(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === "Enter") saveEdit(m); if (e.key === "Escape") setEditingId(""); }} />
+                      <div className="edit-actions">
+                        <button className="msg-act" onClick={() => saveEdit(m)}>Save</button>
+                        <button className="msg-act" onClick={() => setEditingId("")}>Cancel</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="content">{renderContent(m.content, user?.username ?? null)}{m.editedAt && <span className="edited"> (edited)</span>}</div>
+                  )}
                 </div>
                 <div className="msg-actions">
-                  <button className="msg-act" title="Report" onClick={() => reportMessage(m)}>Report</button>
-                  {user?.role === "admin" && <button className="msg-act danger" title="Delete" onClick={() => deleteMsg(m)}>Delete</button>}
+                  {m.authorId === user?.id
+                    ? <button className="msg-act" title="Edit" onClick={() => startEdit(m)}>Edit</button>
+                    : <button className="msg-act" title="Report" onClick={() => reportMessage(m)}>Report</button>}
+                  {(m.authorId === user?.id || user?.role === "admin") && <button className="msg-act danger" title="Delete" onClick={() => deleteMsg(m)}>Delete</button>}
                 </div>
               </div>
             );

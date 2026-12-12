@@ -263,3 +263,8 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
   .mk-features { grid-template-columns: 1fr; padding: 48px 20px; }
   .mk-hero { min-height: 76dvh; }
 }
+
+/* ---------- message edit ---------- */
+.edited { color: var(--sp-ui-text-muted); font-size: 11px; }
+.edit-box { display: flex; flex-direction: column; gap: 6px; }
+.edit-actions { display: flex; gap: 6px; }

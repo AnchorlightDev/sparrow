@@ -54,6 +54,7 @@ async function loadHistory(channelId: string): Promise<ChatMessage[]> {
       authorId: messages.authorId,
       content: messages.content,
       createdAt: messages.createdAt,
+      editedAt: messages.editedAt,
       authorName: users.displayName
     })
     .from(messages)
@@ -67,7 +68,8 @@ async function loadHistory(channelId: string): Promise<ChatMessage[]> {
     authorId: r.authorId,
     authorName: r.authorName,
     content: r.content,
-    createdAt: r.createdAt.toISOString()
+    createdAt: r.createdAt.toISOString(),
+    editedAt: r.editedAt ? r.editedAt.toISOString() : null
   }));
 }
 
@@ -120,12 +122,30 @@ wss.on("connection", (socket) => {
     }
 
     if (msg.type === "message.delete") {
-      if (session.role !== "admin") { send(socket, { type: "error", reason: "only staff can delete messages" }); return; }
       try {
+        const [m] = await db.select({ authorId: messages.authorId }).from(messages).where(eq(messages.id, msg.messageId));
+        if (!m) return;
+        if (session.role !== "admin" && m.authorId !== session.userId) { send(socket, { type: "error", reason: "you can only delete your own messages" }); return; }
         await db.update(messages).set({ deletedAt: new Date() }).where(eq(messages.id, msg.messageId));
         broadcastToChannel(msg.channelId, { type: "message.deleted", channelId: msg.channelId, messageId: msg.messageId });
       } catch (err) {
         console.error("[sparrow] failed to delete message", err);
+      }
+      return;
+    }
+
+    if (msg.type === "message.edit") {
+      const content = (msg.content ?? "").trim();
+      if (!content) return;
+      try {
+        const [m] = await db.select({ authorId: messages.authorId, deletedAt: messages.deletedAt }).from(messages).where(eq(messages.id, msg.messageId));
+        if (!m || m.deletedAt) return;
+        if (m.authorId !== session.userId) { send(socket, { type: "error", reason: "you can only edit your own messages" }); return; }
+        const editedAt = new Date();
+        await db.update(messages).set({ content, editedAt }).where(eq(messages.id, msg.messageId));
+        broadcastToChannel(msg.channelId, { type: "message.edited", channelId: msg.channelId, messageId: msg.messageId, content, editedAt: editedAt.toISOString() });
+      } catch (err) {
+        console.error("[sparrow] failed to edit message", err);
       }
       return;
     }
