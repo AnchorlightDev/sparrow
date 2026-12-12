@@ -10,6 +10,22 @@ This is a monorepo. See the architecture and MVP spec for the full design.
 
 Early scaffold. v1 is text-first. Voice, end-to-end encryption and native clients are later roadmap items and are not implemented yet. Do not claim E2EE, voice, anonymity or audited security until those features exist and are verified.
 
+## Privacy and data
+
+Sparrow is built to be a safe space for communities, including families and young people. The rules below are not optional extras; they are how the product is built, and a change that breaks one is a bug.
+
+- First-party only. Every metric and feature is computed on the owner's own server from data already in Postgres. Nothing about members leaves the box.
+- No third-party trackers. No analytics SDKs, no advertising pixels, no fingerprinting, no device IDs, no error reporting that ships user data off-box, no fonts or scripts that phone home. The web client makes outbound calls only to Sparrow's own services. Transactional email is the single deliberate exception: recipient addresses pass through the mail provider the owner configures, and nothing else.
+- No ads, ever. Sparrow does not sell ads and does not sell or broker data.
+- Owner analytics are aggregate, not surveillance. Server owners can see counts and trends (active members, messages per channel, voice minutes, peak concurrency, new joins), never per-member behaviour profiles.
+- Owner-scoped. Because each install is single-tenant and self-hosted, the only person who ever sees stats is that server's owner. There is no central Sparrow service collecting anything across installs.
+
+## Security
+
+- Accounts use scrypt-hashed passwords (8 characters minimum) and HMAC-signed session tokens.
+- Email verification on signup and self-service password reset, sent via the owner's configured mail provider.
+- Mandatory multi-factor authentication for every account: an authenticator app (TOTP), with emailed one-time codes and single-use recovery codes as fallbacks. Login is two-step and never issues a session token on a password alone.
+
 ## Stack
 
 - Node and TypeScript end to end
