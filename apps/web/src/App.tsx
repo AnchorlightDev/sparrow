@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry } from "@sparrow/shared";
-import { register, login, getMe, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, type Channel, type AuthUser } from "./api";
+import { register, login, getMe, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, type Channel, type AuthUser } from "./api";
+import QRCode from "qrcode";
 
 function resolveGateway(): string {
   if (import.meta.env.VITE_GATEWAY_URL) return import.meta.env.VITE_GATEWAY_URL;
@@ -60,6 +61,144 @@ function SkyBackground() {
       <Bird top={14} duration={30} delay={13} scale={0.5} />
       <Bird top={54} duration={40} delay={3} scale={0.85} />
     </div>
+  );
+}
+
+function MfaFlow({ stage, mfaToken, email, onComplete, onBack }: {
+  stage: "mfa" | "enroll";
+  mfaToken: string;
+  email: string;
+  onComplete: (token: string, who: AuthUser) => Promise<void> | void;
+  onBack: () => void;
+}) {
+  const [setup, setSetup] = useState<{ secret: string; otpauth: string } | null>(null);
+  const [qr, setQr] = useState("");
+  const [code, setCode] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [method, setMethod] = useState<"totp" | "email" | "recovery">("totp");
+  const [emailSent, setEmailSent] = useState(false);
+  const [recovery, setRecovery] = useState<string[] | null>(null);
+  const [saved, setSaved] = useState<{ token: string; who: AuthUser } | null>(null);
+
+  useEffect(() => {
+    if (stage !== "enroll") return;
+    let alive = true;
+    (async () => {
+      try {
+        const s = await mfaSetup(mfaToken);
+        if (!alive) return;
+        setSetup(s);
+        setQr(await QRCode.toDataURL(s.otpauth, { margin: 1, width: 216 }));
+      } catch (e) { if (alive) setErr(e instanceof Error ? e.message : "Could not start setup"); }
+    })();
+    return () => { alive = false; };
+  }, [stage, mfaToken]);
+
+  async function enable() {
+    setErr("");
+    if (code.replace(/\D/g, "").length !== 6) { setErr("Enter the 6-digit code from your app"); return; }
+    setBusy(true);
+    try {
+      const res = await mfaEnable(mfaToken, code.trim());
+      setRecovery(res.recoveryCodes);
+      setSaved({ token: res.token, who: res.user });
+    } catch (e) { setErr(e instanceof Error ? e.message : "That code did not match"); }
+    finally { setBusy(false); }
+  }
+
+  async function verify() {
+    setErr("");
+    if (!code.trim()) { setErr("Enter your code"); return; }
+    setBusy(true);
+    try {
+      const res = await mfaVerify(mfaToken, method, code.trim());
+      await onComplete(res.token, res.user);
+    } catch (e) { setErr(e instanceof Error ? e.message : "That code did not match"); }
+    finally { setBusy(false); }
+  }
+
+  async function sendEmail() {
+    setErr("");
+    try { await mfaEmailCode(mfaToken); setEmailSent(true); setMethod("email"); setCode(""); }
+    catch { setErr("Could not send an email code right now"); }
+  }
+
+  function Frame({ children }: { children: ReactNode }) {
+    return (
+      <div className="landing">
+        <section className="hero">
+          <SkyBackground />
+          <div className="hero-content">
+            <img className="hero-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
+            <h1 className="hero-title">Every voice matters.</h1>
+            <p className="hero-sub">Your people. Your conversations. Your freedom.</p>
+          </div>
+        </section>
+        <section className="auth">
+          <div className="auth-card">
+            <img className="auth-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
+            {children}
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  if (recovery && saved) {
+    return (
+      <Frame>
+        <h2 className="auth-title">Save your recovery codes</h2>
+        <p className="auth-lede">Keep these somewhere safe. Each one works once if you ever lose your authenticator app.</p>
+        <div className="recovery-grid">
+          {recovery.map((c) => <code key={c} className="recovery-code">{c}</code>)}
+        </div>
+        <button className="button block" onClick={() => onComplete(saved.token, saved.who)}>I have saved them, continue</button>
+      </Frame>
+    );
+  }
+
+  if (stage === "enroll") {
+    return (
+      <Frame>
+        <h2 className="auth-title">Set up two-factor</h2>
+        <p className="auth-lede">Sparrow requires an authenticator app. Scan this with Google Authenticator, Aegis, 1Password or similar.</p>
+        {qr ? <img className="mfa-qr" src={qr} alt="Authenticator QR code" /> : <p className="muted small">Preparing your code...</p>}
+        {setup && <p className="muted small">Or enter this key manually: <code className="mono">{setup.secret}</code></p>}
+        <label className="field">
+          <span>6-digit code from your app</span>
+          <input className="input" inputMode="numeric" autoComplete="one-time-code" value={code}
+            onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === "Enter" && enable()} placeholder="123456" />
+        </label>
+        <button className="button block" onClick={enable} disabled={busy || !setup}>{busy ? "Please wait..." : "Verify and finish"}</button>
+        {err && <p className="error small">{err}</p>}
+        <button className="link center" onClick={onBack}>Back</button>
+      </Frame>
+    );
+  }
+
+  return (
+    <Frame>
+      <h2 className="auth-title">Two-factor check</h2>
+      <p className="auth-lede">
+        {method === "email" ? "Enter the code we emailed you." : method === "recovery" ? "Enter one of your recovery codes." : "Enter the 6-digit code from your authenticator app."}
+      </p>
+      <label className="field">
+        <span>{method === "recovery" ? "Recovery code" : "Code"}</span>
+        <input className="input" inputMode={method === "recovery" ? "text" : "numeric"} autoComplete="one-time-code" value={code}
+          onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === "Enter" && verify()}
+          placeholder={method === "recovery" ? "ABCDE-FGHIJ" : "123456"} />
+      </label>
+      <button className="button block" onClick={verify} disabled={busy}>{busy ? "Please wait..." : "Verify"}</button>
+      {err && <p className="error small">{err}</p>}
+      {emailSent && method === "email" && <p className="small">Code sent. Check your email.</p>}
+      <div className="mfa-alt">
+        {method !== "totp" && <button className="link" onClick={() => { setMethod("totp"); setCode(""); setErr(""); }}>Use authenticator app</button>}
+        {method !== "email" && <button className="link" onClick={sendEmail}>Email me a code</button>}
+        {method !== "recovery" && <button className="link" onClick={() => { setMethod("recovery"); setCode(""); setErr(""); }}>Use a recovery code</button>}
+      </div>
+      <button className="link center" onClick={onBack}>Back to login</button>
+    </Frame>
   );
 }
 
@@ -131,6 +270,9 @@ export function App() {
   const [notice, setNotice] = useState("");
   const [forgotSent, setForgotSent] = useState(false);
   const [verifyMsg, setVerifyMsg] = useState("");
+  const [authStage, setAuthStage] = useState<"form" | "mfa" | "enroll">("form");
+  const [mfaToken, setMfaToken] = useState("");
+  const [mfaEmail, setMfaEmail] = useState("");
 
   const [connected, setConnected] = useState(false);
   const [me, setMe] = useState("");
@@ -207,6 +349,21 @@ export function App() {
     }
   }
 
+  async function enterApp(token: string, who: AuthUser) {
+    const list = await getChannels(token);
+    const general = list.find((c) => c.name === "general") ?? list[0];
+    if (!general) throw new Error("No channels available");
+    tokenRef.current = token;
+    localStorage.setItem("sparrow.token", token);
+    activeRef.current = general.id;
+    setChannels(list);
+    setActive(general.id);
+    setUser(who);
+    setMe(who.displayName);
+    setAuthStage("form");
+    connect(token);
+  }
+
   async function submitAuth() {
     setError("");
     if (!email.trim() || !password.trim() || (mode === "register" && !username.trim())) return;
@@ -215,17 +372,12 @@ export function App() {
       const result = mode === "register"
         ? await register(email.trim(), username.trim(), displayName.trim(), password)
         : await login(email.trim(), password);
-      const list = await getChannels(result.token);
-      const general = list.find((c) => c.name === "general") ?? list[0];
-      if (!general) throw new Error("No channels available");
-      tokenRef.current = result.token;
-      localStorage.setItem("sparrow.token", result.token);
-      activeRef.current = general.id;
-      setChannels(list);
-      setActive(general.id);
-      setUser(result.user);
-      setMe(result.user.displayName);
-      connect(result.token);
+      if (result.token && result.user) { await enterApp(result.token, result.user); return; }
+      if (result.mfaToken) {
+        setMfaToken(result.mfaToken);
+        setMfaEmail(email.trim());
+        setAuthStage(result.enrollRequired ? "enroll" : "mfa");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
@@ -318,6 +470,14 @@ export function App() {
     ? new URLSearchParams(window.location.search).get("token")
     : null;
   if (resetToken) return <ResetScreen token={resetToken} />;
+
+  if (authStage !== "form" && !connected) {
+    return (
+      <MfaFlow stage={authStage} mfaToken={mfaToken} email={mfaEmail}
+        onComplete={enterApp}
+        onBack={() => { setAuthStage("form"); setMfaToken(""); setError(""); }} />
+    );
+  }
 
   if (!connected) {
     return (

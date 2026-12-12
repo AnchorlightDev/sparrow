@@ -9,6 +9,8 @@ const API = resolveApi();
 
 export interface AuthUser { id: string; email: string; username: string | null; displayName: string; emailVerified?: boolean; }
 export interface AuthResult { token: string; user: AuthUser; }
+export interface AuthChallenge { mfaRequired?: boolean; enrollRequired?: boolean; mfaToken?: string; token?: string; user?: AuthUser; methods?: string[]; }
+export interface EnableResult { token: string; user: AuthUser; recoveryCodes: string[]; }
 export interface Channel { id: string; name: string; kind: string; }
 
 async function request<T>(path: string, opts: { method?: string; body?: unknown; token?: string } = {}): Promise<T> {
@@ -25,11 +27,11 @@ async function request<T>(path: string, opts: { method?: string; body?: unknown;
   return data as T;
 }
 
-export function register(email: string, username: string, displayName: string, password: string): Promise<AuthResult> {
+export function register(email: string, username: string, displayName: string, password: string): Promise<AuthChallenge> {
   return request("/auth/register", { method: "POST", body: { email, username, displayName, password } });
 }
 
-export function login(email: string, password: string): Promise<AuthResult> {
+export function login(email: string, password: string): Promise<AuthChallenge> {
   return request("/auth/login", { method: "POST", body: { email, password } });
 }
 
@@ -64,4 +66,20 @@ export function resetPassword(token: string, password: string): Promise<{ ok: bo
 
 export function resendVerification(email: string): Promise<{ ok: boolean }> {
   return request("/auth/resend-verification", { method: "POST", body: { email } });
+}
+
+export function mfaSetup(mfaToken: string): Promise<{ secret: string; otpauth: string }> {
+  return request("/auth/mfa/setup", { method: "POST", body: { mfaToken } });
+}
+
+export function mfaEnable(mfaToken: string, code: string): Promise<EnableResult> {
+  return request("/auth/mfa/enable", { method: "POST", body: { mfaToken, code } });
+}
+
+export function mfaVerify(mfaToken: string, method: string, code: string): Promise<AuthResult> {
+  return request("/auth/mfa/verify", { method: "POST", body: { mfaToken, method, code } });
+}
+
+export function mfaEmailCode(mfaToken: string): Promise<{ ok: boolean }> {
+  return request("/auth/mfa/email-code", { method: "POST", body: { mfaToken } });
 }

@@ -166,3 +166,11 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 .verify-banner { display: flex; align-items: center; gap: 10px; padding: 10px 16px; font-size: 14px; background: rgba(251, 191, 36, 0.14); color: #92650a; border-bottom: 1px solid rgba(251, 191, 36, 0.3); }
 [data-theme="dark"] .verify-banner { color: #fcd34d; }
 .verify-banner .link { color: inherit; text-decoration: underline; }
+
+/* ---------- MFA ---------- */
+.mfa-qr { display: block; width: 216px; height: 216px; margin: 4px auto 14px; border-radius: 12px; background: #fff; padding: 8px; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--sp-ui-surface); padding: 2px 6px; border-radius: 6px; word-break: break-all; }
+.recovery-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 18px; }
+.recovery-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; letter-spacing: 1px; background: var(--sp-ui-surface); border: 1px solid var(--sp-ui-border); border-radius: 8px; padding: 8px 10px; text-align: center; }
+.mfa-alt { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin: 12px 0 4px; }
+.mfa-alt .link { font-size: 13px; }
