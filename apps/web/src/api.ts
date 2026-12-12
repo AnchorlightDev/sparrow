@@ -33,6 +33,11 @@ export function login(email: string, password: string): Promise<AuthResult> {
   return request("/auth/login", { method: "POST", body: { email, password } });
 }
 
+export interface MeResult { user: AuthUser; usernameChangeableAt: string | null; }
+export function getMe(token: string): Promise<MeResult> {
+  return request("/me", { token });
+}
+
 export async function getChannels(token: string): Promise<Channel[]> {
   return (await request<{ channels: Channel[] }>("/channels", { token })).channels;
 }

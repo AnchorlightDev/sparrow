@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry } from "@sparrow/shared";
-import { register, login, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, type Channel, type AuthUser } from "./api";
+import { register, login, getMe, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, type Channel, type AuthUser } from "./api";
 
 function resolveGateway(): string {
   if (import.meta.env.VITE_GATEWAY_URL) return import.meta.env.VITE_GATEWAY_URL;
@@ -165,6 +165,12 @@ export function App() {
     else if (params.get("verify") === "failed") setNotice("That verification link is invalid or has expired. Log in and resend it.");
     if (params.has("verified") || params.has("verify")) window.history.replaceState({}, "", "/");
   }, []);
+  useEffect(() => {
+    if (window.location.pathname.startsWith("/reset")) return;
+    const saved = localStorage.getItem("sparrow.token");
+    if (saved) void restoreSession(saved);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function connect(token: string) {
     const socket = new WebSocket(GATEWAY_URL);
@@ -175,12 +181,30 @@ export function App() {
       if (msg.type === "auth.ok") {
         setConnected(true);
         socket.send(JSON.stringify({ type: "channel.join", channelId: activeRef.current } satisfies ClientMessage));
-      } else if (msg.type === "auth.error") setError(msg.reason);
+      } else if (msg.type === "auth.error") { setError(msg.reason); localStorage.removeItem("sparrow.token"); }
       else if (msg.type === "history") { if (msg.channelId === activeRef.current) setMessages(msg.messages); }
       else if (msg.type === "message.new") { if (msg.message.channelId === activeRef.current) setMessages((prev) => [...prev, msg.message]); }
       else if (msg.type === "presence.update") setOnline(msg.online);
     };
     socket.onclose = () => setConnected(false);
+  }
+
+  async function restoreSession(token: string) {
+    try {
+      const { user: who } = await getMe(token);
+      const list = await getChannels(token);
+      const general = list.find((c) => c.name === "general") ?? list[0];
+      if (!general) throw new Error("no channels");
+      tokenRef.current = token;
+      activeRef.current = general.id;
+      setChannels(list);
+      setActive(general.id);
+      setUser(who);
+      setMe(who.displayName);
+      connect(token);
+    } catch {
+      localStorage.removeItem("sparrow.token");
+    }
   }
 
   async function submitAuth() {
@@ -195,6 +219,7 @@ export function App() {
       const general = list.find((c) => c.name === "general") ?? list[0];
       if (!general) throw new Error("No channels available");
       tokenRef.current = result.token;
+      localStorage.setItem("sparrow.token", result.token);
       activeRef.current = general.id;
       setChannels(list);
       setActive(general.id);
@@ -226,6 +251,7 @@ export function App() {
 
   function applyAuth(result: { token: string; user: AuthUser }, reconnect: boolean) {
     tokenRef.current = result.token;
+    localStorage.setItem("sparrow.token", result.token);
     setUser(result.user);
     setMe(result.user.displayName);
     if (reconnect) { socketRef.current?.close(); connect(result.token); }
