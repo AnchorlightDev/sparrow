@@ -8,7 +8,53 @@ This is a monorepo. See the architecture and MVP spec for the full design.
 
 ## Status
 
-Early scaffold. v1 is text-first. Voice, end-to-end encryption and native clients are later roadmap items and are not implemented yet. Do not claim E2EE, voice, anonymity or audited security until those features exist and are verified.
+Sparrow is at 0.1: text chat is live and in day-to-day use by Crafting For Christ. It runs self-hosted via Docker with real accounts, mandatory MFA, channels, moderation and owner analytics. Voice, video, screen sharing, end-to-end encryption and native clients are not implemented yet. Do not claim E2EE, voice, anonymity or audited security until those features exist and are verified.
+
+## Roadmap
+
+A living list. Order within each group is rough, not a commitment. Deferred items are deliberate scope decisions, not oversights.
+
+### Shipped (0.1)
+
+- Accounts: register and login, email verification, self-service password reset
+- Mandatory multi-factor auth: authenticator app (TOTP), emailed codes, single-use recovery codes
+- Usernames (unique, case-insensitive, 30-day change lock) and free-form display names
+- Realtime text channels with persisted history and message grouping
+- Channels: create, switch, admin rename and delete (general protected)
+- Live presence (who is online)
+- Moderation and safety: report a message, mute, ban, delete message, staff panel
+- Owner analytics: aggregate members, messages, per-channel and 14-day activity
+- Unread badges per channel and @username mentions
+- Public marketing homepage, with login at /login
+- Self-hosted Docker stack, Cloudflare tunnel, installable PWA
+
+### Building next
+
+- Message editing and author deletion
+- Message formatting: markdown, links, emoji
+- Image and file attachments (self-hosted storage, no third-party CDN)
+- Reactions and typing indicators
+- Web push notifications (mentions, replies)
+- Richer roles and per-channel permissions (a moderator role between member and admin)
+- Channel categories and private or staff-only channels
+- Message search and pinned messages
+- User profiles: avatar upload and short bio
+
+### Later
+
+- Voice channels (LiveKit), then screen sharing, then video — in that order
+- Threaded replies
+- Invites and a guided join flow
+- Staff audit log and anti-spam and rate limiting
+- Bot API and webhooks for community automation
+- End-to-end encryption for sensitive channels
+- Parental and safety controls: word filters, slow mode, approval of new members
+
+### Deferred for now (by decision)
+
+- Direct messages (private one-to-one DMs) — not planned for the current phase
+- Video chat — deferred until after voice
+- Screen sharing — deferred until after voice
 
 ## Privacy and data
 
