@@ -202,6 +202,60 @@ function MfaFlow({ stage, mfaToken, email, onComplete, onBack }: {
   );
 }
 
+function Splash() {
+  return (
+    <div className="splash">
+      <img src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
+    </div>
+  );
+}
+
+function MarketingLanding({ onLogin }: { onLogin: () => void }) {
+  const features = [
+    { t: "Private by design", d: "End-to-end encryption is on the roadmap. Your data stays on your own box, never ours." },
+    { t: "No ads, no tracking", d: "No pixels, no fingerprinting, no analytics SDKs. Nothing about your members is sold or shipped off-box." },
+    { t: "Built for communities", d: "Channels, roles, real moderation and voice (coming), designed for people, not engagement metrics." },
+    { t: "Yours to run", d: "Self-hosted and single-tenant. One install, one community, one owner. You hold the keys." }
+  ];
+  return (
+    <div className="mk">
+      <nav className="mk-nav">
+        <img className="mk-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
+        <button className="button mk-login" onClick={onLogin}>Log in</button>
+      </nav>
+      <header className="mk-hero">
+        <SkyBackground />
+        <div className="mk-hero-inner">
+          <h1 className="mk-title">Every voice matters.</h1>
+          <p className="mk-sub">A private, self-hosted home for your community. Your people, your conversations, your freedom.</p>
+          <div className="mk-cta">
+            <button className="button mk-primary" onClick={onLogin}>Open Sparrow</button>
+            <a className="button mk-ghost" href="#features">See what is different</a>
+          </div>
+          <p className="mk-note">No ads. No trackers. Nothing leaves your server.</p>
+        </div>
+      </header>
+      <section className="mk-features" id="features">
+        {features.map((f) => (
+          <div className="mk-feature" key={f.t}>
+            <h3>{f.t}</h3>
+            <p>{f.d}</p>
+          </div>
+        ))}
+      </section>
+      <section className="mk-band">
+        <h2>Made to be a safe space</h2>
+        <p>Mandatory two-factor sign-in, email verification and staff moderation tools come built in, with a privacy stance that treats the safety of families, children and teenagers as the default, not an afterthought.</p>
+        <button className="button mk-primary" onClick={onLogin}>Get started</button>
+      </section>
+      <footer className="mk-footer">
+        <img className="mk-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
+        <span>Your people. Your conversations. Your freedom.</span>
+      </footer>
+    </div>
+  );
+}
+
 function ResetScreen({ token }: { token: string }) {
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
@@ -432,6 +486,11 @@ export function App() {
   const [unread, setUnread] = useState<Record<string, number>>({});
   const [showAdmin, setShowAdmin] = useState(false);
   const [toast, setToast] = useState("");
+  const [path, setPath] = useState(window.location.pathname);
+  const [booting, setBooting] = useState(() => {
+    try { return !window.location.pathname.startsWith("/reset") && !!localStorage.getItem("sparrow.token"); } catch { return false; }
+  });
+  function navigate(to: string) { window.history.pushState({}, "", to); setPath(to); }
   const [newCh, setNewCh] = useState("");
   const [addError, setAddError] = useState("");
 
@@ -457,7 +516,9 @@ export function App() {
   useEffect(() => {
     if (window.location.pathname.startsWith("/reset")) return;
     const saved = localStorage.getItem("sparrow.token");
-    if (saved) void restoreSession(saved);
+    if (saved) void restoreSession(saved); else setBooting(false);
+    const timer = setTimeout(() => setBooting(false), 4000);
+    return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
@@ -465,6 +526,12 @@ export function App() {
     const t = setTimeout(() => setToast(""), 3500);
     return () => clearTimeout(t);
   }, [toast]);
+  useEffect(() => {
+    const onPop = () => setPath(window.location.pathname);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  useEffect(() => { if (connected) setBooting(false); }, [connected]);
 
   function connect(token: string) {
     const socket = new WebSocket(GATEWAY_URL);
@@ -501,6 +568,7 @@ export function App() {
       connect(token);
     } catch {
       localStorage.removeItem("sparrow.token");
+      setBooting(false);
     }
   }
 
@@ -669,6 +737,9 @@ export function App() {
         onBack={() => { setAuthStage("form"); setMfaToken(""); setError(""); }} />
     );
   }
+
+  if (booting && !connected) return <Splash />;
+  if (!connected && path !== "/login") return <MarketingLanding onLogin={() => navigate("/login")} />;
 
   if (!connected) {
     return (

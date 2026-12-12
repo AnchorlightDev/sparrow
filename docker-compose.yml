@@ -47,8 +47,11 @@ services:
       dockerfile: apps/gateway/Dockerfile
     env_file: .env
     environment:
+      DATABASE_URL: postgres://sparrow:sparrow@postgres:5432/sparrow
       REDIS_URL: redis://redis:6379
     depends_on:
+      postgres:
+        condition: service_healthy
       redis:
         condition: service_started
     ports:
