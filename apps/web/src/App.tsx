@@ -731,6 +731,7 @@ export function App() {
 
   function sendMessage() {
     const socket = socketRef.current;
+    if (!user?.emailVerified) { setToast("Verify your email to start chatting."); return; }
     if (!socket || !draft.trim() || !activeRef.current) return;
     socket.send(JSON.stringify({ type: "message.send", channelId: activeRef.current, content: draft.trim() } satisfies ClientMessage));
     setDraft("");
@@ -946,9 +947,10 @@ export function App() {
           <div ref={endRef} />
         </div>
         <div className="composer">
-          <input className="input" placeholder={`Message #${activeName}`} value={draft}
+          <input className="input" disabled={!user?.emailVerified}
+            placeholder={user?.emailVerified ? `Message #${activeName}` : "Verify your email to start chatting"} value={draft}
             onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && sendMessage()} />
-          <button className="button" onClick={sendMessage}>Send</button>
+          <button className="button" onClick={sendMessage} disabled={!user?.emailVerified}>Send</button>
         </div>
       </main>
 

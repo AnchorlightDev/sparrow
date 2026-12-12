@@ -151,8 +151,9 @@ wss.on("connection", (socket) => {
     }
 
     if (msg.type === "message.send") {
-      const [u] = await db.select({ banned: users.banned, mutedUntil: users.mutedUntil }).from(users).where(eq(users.id, session.userId));
+      const [u] = await db.select({ banned: users.banned, mutedUntil: users.mutedUntil, emailVerified: users.emailVerified }).from(users).where(eq(users.id, session.userId));
       if (u?.banned) { send(socket, { type: "error", reason: "your account has been suspended" }); socket.close(); return; }
+      if (!u?.emailVerified) { send(socket, { type: "error", reason: "please verify your email before sending messages" }); return; }
       if (u?.mutedUntil && u.mutedUntil.getTime() > Date.now()) { send(socket, { type: "error", reason: "you are currently muted and cannot send messages" }); return; }
       try {
         const [row] = await db
