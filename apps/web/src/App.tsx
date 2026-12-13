@@ -1069,7 +1069,6 @@ export function App() {
       onLogout={() => { localStorage.removeItem("sparrow.token"); setUser(null); everConnectedRef.current = false; navigate("/login"); }} />;
   }
   if (user && !connected && !everConnectedRef.current) return <LoadingScreen />;
-  if (!connected && !everConnectedRef.current && path !== "/login") return <MarketingLanding onLogin={() => navigate("/login")} onTerms={() => navigate("/terms")} onPrivacy={() => navigate("/privacy")} />;
 
   if (!connected && !everConnectedRef.current) {
     return (
