@@ -136,14 +136,14 @@ function MfaFlow({ stage, mfaToken, email, onComplete, onBack }: {
         <section className="hero">
           <SkyBackground />
           <div className="hero-content">
-            <img className="hero-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
+            <img className="hero-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
             <h1 className="hero-title">Every voice matters.</h1>
             <p className="hero-sub">Your people. Your conversations. Your freedom.</p>
           </div>
         </section>
         <section className="auth">
           <div className="auth-card">
-            <img className="auth-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
+            <img className="auth-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
             {children}
           </div>
         </section>
@@ -219,14 +219,14 @@ function VerifyWall({ email, onCheck, onResend, onLogout }: {
       <section className="hero">
         <SkyBackground />
         <div className="hero-content">
-          <img className="hero-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
+          <img className="hero-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
           <h1 className="hero-title">Every voice matters.</h1>
           <p className="hero-sub">Your people. Your conversations. Your freedom.</p>
         </div>
       </section>
       <section className="auth">
         <div className="auth-card">
-          <img className="auth-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
+          <img className="auth-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
           <h2 className="auth-title">Verify your email</h2>
           <p className="auth-lede">We sent a confirmation link to {email}. Click it, then come back here. You cannot use Sparrow until your email is verified.</p>
           <button className="button block" onClick={onCheck}>I have verified, continue</button>
@@ -284,7 +284,7 @@ function LoadingScreen() {
           </svg>
         </div>
       </div>
-      <img className="loading-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
+      <img className="loading-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
       <p className="loading-quip" key={quip}>{quip}</p>
     </div>
   );
@@ -294,7 +294,7 @@ function LegalPage({ doc, onHome, onLogin }: { doc: LegalDoc; onHome: () => void
   return (
     <div className="legal">
       <nav className="mk-nav">
-        <img className="mk-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" style={{ cursor: "pointer" }} onClick={onHome} />
+        <img className="mk-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" style={{ cursor: "pointer" }} onClick={onHome} />
         <button className="button mk-login" onClick={onLogin}>Log in</button>
       </nav>
       <div className="legal-body">
@@ -323,7 +323,7 @@ function MarketingLanding({ onLogin, onTerms, onPrivacy }: { onLogin: () => void
   return (
     <div className="mk">
       <nav className="mk-nav">
-        <img className="mk-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
+        <img className="mk-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
         <button className="button mk-login" onClick={onLogin}>Log in</button>
       </nav>
       <header className="mk-hero">
@@ -352,7 +352,7 @@ function MarketingLanding({ onLogin, onTerms, onPrivacy }: { onLogin: () => void
         <button className="button mk-primary" onClick={onLogin}>Get started</button>
       </section>
       <footer className="mk-footer">
-        <img className="mk-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
+        <img className="mk-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
         <span className="mk-foot-tag">Your people. Your conversations. Your freedom.</span>
         <span className="mk-foot-links">
           <button className="link" onClick={onTerms}>Terms</button>
@@ -384,14 +384,14 @@ function ResetScreen({ token }: { token: string }) {
       <section className="hero">
         <SkyBackground />
         <div className="hero-content">
-          <img className="hero-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
+          <img className="hero-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
           <h1 className="hero-title">Every voice matters.</h1>
           <p className="hero-sub">Your people. Your conversations. Your freedom.</p>
         </div>
       </section>
       <section className="auth">
         <div className="auth-card">
-          <img className="auth-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
+          <img className="auth-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
           {done ? (
             <>
               <h2 className="auth-title">Password updated</h2>
@@ -1077,7 +1077,7 @@ export function App() {
         <section className="hero">
           <SkyBackground />
           <div className="hero-content">
-            <img className="hero-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
+            <img className="hero-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
             <h1 className="hero-title">Every voice matters.</h1>
             <p className="hero-sub">Your people. Your conversations. Your freedom.</p>
             <ul className="hero-points">
@@ -1090,7 +1090,7 @@ export function App() {
         </section>
         <section className="auth">
           <div className="auth-card">
-            <img className="auth-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
+            <img className="auth-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
             {notice && <p className="notice small">{notice}</p>}
             {mode === "forgot" ? (
               <>
@@ -1158,7 +1158,7 @@ export function App() {
     <div className="app">
       {!connected && <div className="reconnect-bar">Reconnecting to Sparrow...</div>}
       <nav className="rail">
-        <img className="rail-logo" src="/sparrow-symbol.svg" alt="Sparrow" />
+        <img className="rail-logo" src={`/sparrow-symbol.svg?v=${APP_COMMIT}`} alt="Sparrow" />
         <button className="rail-ws active" title="Sparrow">S</button>
         <button className="rail-add" title="Add a space">+</button>
       </nav>
