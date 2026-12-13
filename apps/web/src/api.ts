@@ -11,7 +11,7 @@ export interface AuthUser { id: string; email: string; username: string | null; 
 export interface AuthResult { token: string; user: AuthUser; }
 export interface AuthChallenge { mfaRequired?: boolean; enrollRequired?: boolean; mfaToken?: string; token?: string; user?: AuthUser; methods?: string[]; }
 export interface EnableResult { token: string; user: AuthUser; recoveryCodes: string[]; }
-export interface Channel { id: string; name: string; kind: string; slowMode?: number; }
+export interface Channel { id: string; name: string; kind: string; slowMode?: number; category?: string | null; visibility?: string; }
 
 async function request<T>(path: string, opts: { method?: string; body?: unknown; token?: string } = {}): Promise<T> {
   const headers: Record<string, string> = {};
@@ -44,8 +44,8 @@ export async function getChannels(token: string): Promise<Channel[]> {
   return (await request<{ channels: Channel[] }>("/channels", { token })).channels;
 }
 
-export async function createChannel(token: string, name: string): Promise<Channel> {
-  return (await request<{ channel: Channel }>("/channels", { method: "POST", body: { name }, token })).channel;
+export async function createChannel(token: string, name: string, opts: { category?: string | null; visibility?: string } = {}): Promise<Channel> {
+  return (await request<{ channel: Channel }>("/channels", { method: "POST", body: { name, category: opts.category ?? null, visibility: opts.visibility ?? "public" }, token })).channel;
 }
 
 export function changeUsername(token: string, username: string): Promise<AuthResult> {
@@ -142,6 +142,14 @@ export function setChannelKind(token: string, id: string, kind: string): Promise
 
 export function setChannelSlow(token: string, id: string, slowModeSeconds: number): Promise<{ channel: Channel }> {
   return request(`/channels/${id}`, { method: "PATCH", body: { slowModeSeconds }, token });
+}
+
+export function setChannelCategory(token: string, id: string, category: string | null): Promise<{ channel: Channel }> {
+  return request(`/channels/${id}`, { method: "PATCH", body: { category }, token });
+}
+
+export function setChannelVisibility(token: string, id: string, visibility: string): Promise<{ channel: Channel }> {
+  return request(`/channels/${id}`, { method: "PATCH", body: { visibility }, token });
 }
 
 export interface BlockedWord { id: string; word: string; }

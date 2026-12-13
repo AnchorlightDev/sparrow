@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry } from "@sparrow/shared";
-import { register, login, getMe, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, renameChannel, deleteChannel, adminStats, setChannelSlow, setChannelKind, adminWords, addWord, removeWord, channelPins, searchMessages, listMembers, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type PinnedMessage, type SearchResult, type RosterMember } from "./api";
+import { register, login, getMe, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, renameChannel, deleteChannel, adminStats, setChannelSlow, setChannelKind, setChannelCategory, setChannelVisibility, adminWords, addWord, removeWord, channelPins, searchMessages, listMembers, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type PinnedMessage, type SearchResult, type RosterMember } from "./api";
 import QRCode from "qrcode";
 import { TERMS, PRIVACY, type LegalDoc } from "./legal";
 
@@ -721,7 +721,10 @@ export function App() {
   });
   function navigate(to: string) { window.history.pushState({}, "", to); setPath(to); }
   const [newCh, setNewCh] = useState("");
+  const [newChCat, setNewChCat] = useState("");
+  const [newChStaff, setNewChStaff] = useState(false);
   const [addError, setAddError] = useState("");
+  const [collapsedCats, setCollapsedCats] = useState<Record<string, boolean>>({});
 
   const [showSettings, setShowSettings] = useState(false);
   const [sDisplay, setSDisplay] = useState("");
@@ -930,10 +933,12 @@ export function App() {
     const name = newCh.trim();
     if (!name) return;
     try {
-      const channel = await createChannel(tokenRef.current, name);
+      const channel = await createChannel(tokenRef.current, name, { category: newChCat.trim() || null, visibility: newChStaff ? "staff" : "public" });
       setChannels((prev) => prev.some((c) => c.id === channel.id) ? prev : [...prev, channel]);
       setShowAdd(false);
       setNewCh("");
+      setNewChCat("");
+      setNewChStaff(false);
       joinChannel(channel.id);
     } catch (err) {
       setAddError(err instanceof Error ? err.message : "Could not create channel");
@@ -986,9 +991,11 @@ export function App() {
   }
 
   async function manageChannel() {
-    const input = window.prompt(`Manage #${activeName}. Type a new name to rename it, or type DELETE to remove it:`, activeName);
+    const input = window.prompt(`Manage #${activeName}:\n- a new name to rename it\n- DELETE to remove it\n- STAFF or PUBLIC to change who can see it\n- CAT: name to group it (CAT: alone clears the category)`, activeName);
     if (input === null) return;
-    if (input.trim().toUpperCase() === "DELETE") {
+    const trimmed = input.trim();
+    const upper = trimmed.toUpperCase();
+    if (upper === "DELETE") {
       if (!window.confirm(`Delete #${activeName} and all its messages? This cannot be undone.`)) return;
       try {
         await deleteChannel(tokenRef.current, active);
@@ -999,7 +1006,25 @@ export function App() {
       } catch (e) { setToast(e instanceof Error ? e.message : "Could not delete channel."); }
       return;
     }
-    const name = input.trim();
+    if (upper === "STAFF" || upper === "PUBLIC") {
+      const visibility = upper === "STAFF" ? "staff" : "public";
+      try {
+        const { channel } = await setChannelVisibility(tokenRef.current, active, visibility);
+        setChannels((prev) => prev.map((c) => (c.id === channel.id ? channel : c)));
+        setToast(visibility === "staff" ? "Channel is now staff only." : "Channel is now public.");
+      } catch (e) { setToast(e instanceof Error ? e.message : "Could not update channel."); }
+      return;
+    }
+    if (upper.startsWith("CAT:")) {
+      const cat = trimmed.slice(4).trim() || null;
+      try {
+        const { channel } = await setChannelCategory(tokenRef.current, active, cat);
+        setChannels((prev) => prev.map((c) => (c.id === channel.id ? channel : c)));
+        setToast(cat ? `Moved to ${cat}.` : "Removed from its category.");
+      } catch (e) { setToast(e instanceof Error ? e.message : "Could not update channel."); }
+      return;
+    }
+    const name = trimmed;
     if (!name || name === activeName) return;
     try {
       const { channel } = await renameChannel(tokenRef.current, active, name);
@@ -1174,17 +1199,43 @@ export function App() {
           <span>Text channels</span>
           <button className="add-ch" title="Create channel" onClick={() => { setShowAdd((v) => !v); setAddError(""); }}>+</button>
         </div>
-        {channels.map((c) => (
-          <div key={c.id} className={c.id === active ? "channel active" : "channel"} onClick={() => joinChannel(c.id)}>
-            <span className="ch-name">{c.kind === "announcement" ? "\u{1F4E3}" : "#"} {c.name}</span>
-            {unread[c.id] ? <span className="badge">{unread[c.id]}</span> : null}
-          </div>
-        ))}
+        {(() => {
+          const renderCh = (c: Channel) => (
+            <div key={c.id} className={c.id === active ? "channel active" : "channel"} onClick={() => joinChannel(c.id)}>
+              <span className="ch-name">{c.kind === "announcement" ? "\u{1F4E3}" : "#"} {c.name}</span>
+              {c.visibility === "staff" && <span className="ch-lock" title="Staff only">🔒</span>}
+              {unread[c.id] ? <span className="badge">{unread[c.id]}</span> : null}
+            </div>
+          );
+          const ungrouped = channels.filter((c) => !((c.category ?? "").trim()));
+          const cats = Array.from(new Set(channels.map((c) => (c.category ?? "").trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+          return (
+            <>
+              {ungrouped.map(renderCh)}
+              {cats.map((cat) => (
+                <div key={cat} className="cat-group">
+                  <button className="cat-head" onClick={() => setCollapsedCats((m) => ({ ...m, [cat]: !m[cat] }))}>
+                    <span className={collapsedCats[cat] ? "cat-caret collapsed" : "cat-caret"}>›</span>
+                    <span>{cat}</span>
+                  </button>
+                  {!collapsedCats[cat] && channels.filter((c) => (c.category ?? "").trim() === cat).map(renderCh)}
+                </div>
+              ))}
+            </>
+          );
+        })()}
         {showAdd && (
           <div className="add-row">
             <input className="input" autoFocus placeholder="new-channel" value={newCh}
               onChange={(e) => setNewCh(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") addChannel(); if (e.key === "Escape") { setShowAdd(false); setNewCh(""); } }} />
+            <input className="input" placeholder="category (optional)" value={newChCat}
+              onChange={(e) => setNewChCat(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") addChannel(); if (e.key === "Escape") { setShowAdd(false); } }} />
+            {user?.role === "admin" && (
+              <label className="staff-toggle"><input type="checkbox" checked={newChStaff} onChange={(e) => setNewChStaff(e.target.checked)} /> Staff only</label>
+            )}
+            <div className="add-actions"><button className="button small" onClick={addChannel}>Create</button></div>
             {addError && <p className="error small">{addError}</p>}
           </div>
         )}

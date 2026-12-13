@@ -139,8 +139,13 @@ wss.on("connection", (socket) => {
     }
 
     if (msg.type === "channel.join") {
-      session.channelId = msg.channelId;
       try {
+        const [ch] = await db.select({ visibility: channels.visibility }).from(channels).where(eq(channels.id, msg.channelId));
+        if (ch && ch.visibility === "staff" && session.role !== "admin") {
+          send(socket, { type: "error", reason: "this channel is staff only" });
+          return;
+        }
+        session.channelId = msg.channelId;
         send(socket, { type: "history", channelId: msg.channelId, messages: await loadHistory(msg.channelId) });
       } catch (err) {
         console.error("[sparrow] history load failed", err);

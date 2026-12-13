@@ -103,6 +103,8 @@ const statements = [
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS message_reactions_unique ON message_reactions (message_id, user_id, emoji)`,
   `ALTER TABLE channels ADD COLUMN IF NOT EXISTS slow_mode_seconds integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE channels ADD COLUMN IF NOT EXISTS category text`,
+  `ALTER TABLE channels ADD COLUMN IF NOT EXISTS visibility text NOT NULL DEFAULT 'public'`,
   `ALTER TABLE messages ADD COLUMN IF NOT EXISTS pinned_at timestamptz`,
   `CREATE TABLE IF NOT EXISTS blocked_words (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

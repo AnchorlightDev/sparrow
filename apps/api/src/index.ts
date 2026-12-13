@@ -291,21 +291,27 @@ app.patch("/me/username", { preHandler: requireVerified }, async (req, reply) =>
   return { token: issue(updated!), user: publicUser(updated!) };
 });
 
-app.get("/channels", { preHandler: requireAuth }, async () => {
-  const rows = await db.select({ id: channels.id, name: channels.name, kind: channels.kind, slowModeSeconds: channels.slowModeSeconds }).from(channels);
-  return { channels: rows.map((r) => ({ id: r.id, name: r.name, kind: r.kind, slowMode: r.slowModeSeconds })) };
+app.get("/channels", { preHandler: requireAuth }, async (req) => {
+  const user = (req as FastifyRequest & { user?: TokenPayload }).user;
+  const rows = await db.select({ id: channels.id, name: channels.name, kind: channels.kind, slowModeSeconds: channels.slowModeSeconds, category: channels.category, visibility: channels.visibility }).from(channels);
+  const visible = rows.filter((r) => r.visibility !== "staff" || user?.role === "admin");
+  return { channels: visible.map((r) => ({ id: r.id, name: r.name, kind: r.kind, slowMode: r.slowModeSeconds, category: r.category ?? null, visibility: r.visibility })) };
 });
 
 app.post("/channels", { preHandler: requireVerified }, async (req, reply) => {
-  const { name } = (req.body ?? {}) as Record<string, string>;
+  const body = (req.body ?? {}) as Record<string, string>;
+  const name = body.name;
   const clean = (name ?? "").trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
   if (!clean) return reply.code(400).send({ error: "channel name required" });
+  const user = (req as FastifyRequest & { user?: TokenPayload }).user;
+  const vis = body.visibility === "staff" && user?.role === "admin" ? "staff" : "public";
+  const cat = typeof body.category === "string" && body.category.trim() ? body.category.trim().slice(0, 40) : null;
   const [ws] = await db.select().from(workspaces).where(eq(workspaces.slug, "main"));
   if (!ws) return reply.code(500).send({ error: "no workspace" });
   const existing = await db.select().from(channels).where(and(eq(channels.workspaceId, ws.id), eq(channels.name, clean)));
   if (existing.length) return reply.code(409).send({ error: "that channel already exists" });
-  const [chan] = await db.insert(channels).values({ workspaceId: ws.id, name: clean }).returning();
-  return { channel: { id: chan!.id, name: chan!.name, kind: chan!.kind, slowMode: 0 } };
+  const [chan] = await db.insert(channels).values({ workspaceId: ws.id, name: clean, category: cat, visibility: vis }).returning();
+  return { channel: { id: chan!.id, name: chan!.name, kind: chan!.kind, slowMode: 0, category: chan!.category ?? null, visibility: chan!.visibility } };
 });
 
 app.post("/reports", { preHandler: requireVerified }, async (req, reply) => {
@@ -391,7 +397,7 @@ app.post("/admin/members/:id/unban", { preHandler: requireAdmin }, async (req) =
 app.patch("/channels/:id", { preHandler: requireAdmin }, async (req, reply) => {
   const id = (req.params as Record<string, string>).id;
   const body = (req.body ?? {}) as Record<string, unknown>;
-  const set: { name?: string; slowModeSeconds?: number; kind?: string } = {};
+  const set: { name?: string; slowModeSeconds?: number; kind?: string; category?: string | null; visibility?: string } = {};
   if (typeof body.name === "string" && body.name.trim()) {
     const clean = body.name.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
     if (!clean) return reply.code(400).send({ error: "channel name required" });
@@ -399,10 +405,12 @@ app.patch("/channels/:id", { preHandler: requireAdmin }, async (req, reply) => {
   }
   if (body.slowModeSeconds !== undefined) set.slowModeSeconds = Math.max(0, Math.floor(Number(body.slowModeSeconds) || 0));
   if (body.kind === "text" || body.kind === "announcement") set.kind = body.kind;
+  if ("category" in body) set.category = (typeof body.category === "string" && body.category.trim()) ? body.category.trim().slice(0, 40) : null;
+  if (body.visibility === "public" || body.visibility === "staff") set.visibility = body.visibility;
   if (Object.keys(set).length === 0) return reply.code(400).send({ error: "nothing to update" });
   const [updated] = await db.update(channels).set(set).where(eq(channels.id, id)).returning();
   if (!updated) return reply.code(404).send({ error: "no such channel" });
-  return { channel: { id: updated.id, name: updated.name, kind: updated.kind, slowMode: updated.slowModeSeconds } };
+  return { channel: { id: updated.id, name: updated.name, kind: updated.kind, slowMode: updated.slowModeSeconds, category: updated.category ?? null, visibility: updated.visibility } };
 });
 
 app.get("/members", { preHandler: requireVerified }, async () => {

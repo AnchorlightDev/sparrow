@@ -44,6 +44,8 @@ export const channels = pgTable("channels", {
   name: text("name").notNull(),
   kind: text("kind").notNull().default("text"),
   slowModeSeconds: integer("slow_mode_seconds").notNull().default(0),
+  category: text("category"),
+  visibility: text("visibility").notNull().default("public"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 
