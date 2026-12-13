@@ -369,3 +369,9 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 .staff-toggle input { accent-color: var(--sp-ui-primary); }
 .add-actions { display: flex; }
 .button.small { padding: 7px 14px; font-size: 13px; }
+
+/* Pip mascot placements */
+.pip-flight .pip-fly { display: block; }
+.hero-pip { position: absolute; right: 44px; bottom: 40px; width: 136px; height: auto; opacity: 0.97; pointer-events: none; }
+.auth-pip { display: block; width: 76px; height: 76px; margin: 2px 0 12px; }
+@media (max-width: 760px) { .hero-pip { width: 96px; right: 20px; bottom: 20px; } }

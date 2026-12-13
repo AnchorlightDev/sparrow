@@ -227,6 +227,7 @@ function VerifyWall({ email, onCheck, onResend, onLogout }: {
       <section className="auth">
         <div className="auth-card">
           <img className="auth-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
+          <img className="auth-pip" src="/sparrow/pip/svg/pip-message.svg" alt="" aria-hidden="true" />
           <h2 className="auth-title">Verify your email</h2>
           <p className="auth-lede">We sent a confirmation link to {email}. Click it, then come back here. You cannot use Sparrow until your email is verified.</p>
           <button className="button block" onClick={onCheck}>I have verified, continue</button>
@@ -278,10 +279,7 @@ function LoadingScreen() {
         <div className="cloud c2" />
         <div className="cloud c3" />
         <div className="pip-flight">
-          <svg className="bird pip" width="60" height="30" viewBox="0 0 40 20" aria-hidden="true">
-            <path className="wing up" d="M4 12 Q12 4 20 11 Q28 4 36 12" />
-            <path className="wing down" d="M4 8 Q12 14 20 9 Q28 14 36 8" />
-          </svg>
+          <img className="pip-fly" src="/sparrow/pip/svg/pip-loading.svg" width="66" height="66" alt="" aria-hidden="true" />
         </div>
       </div>
       <img className="loading-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
@@ -1110,6 +1108,7 @@ export function App() {
               <li><span className="hero-ic">&#9679;</span> Built for communities, not engagement metrics</li>
             </ul>
             <p className="hero-foot">A self-hosted home for your community.</p>
+            <img className="hero-pip" src="/sparrow/pip/svg/pip-welcome.svg" alt="" aria-hidden="true" />
           </div>
         </section>
         <section className="auth">
