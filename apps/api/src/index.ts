@@ -98,6 +98,16 @@ async function requireAdmin(req: FastifyRequest, reply: FastifyReply): Promise<v
   (req as FastifyRequest & { user: TokenPayload }).user = payload;
 }
 
+async function requireStaff(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+  await requireAuth(req, reply);
+  if (reply.sent) return;
+  const { user } = req as FastifyRequest & { user: TokenPayload };
+  const [row] = await db.select({ role: users.role }).from(users).where(eq(users.id, user.userId));
+  const role = row?.role ?? "member";
+  if (role !== "admin" && role !== "moderator") { await reply.code(403).send({ error: "staff only" }); return; }
+  (req as FastifyRequest & { user: TokenPayload }).user = { ...user, role };
+}
+
 async function maybePromote(user: { id: string; email: string; role: string }): Promise<void> {
   if (env.ADMIN_EMAILS.includes(user.email.toLowerCase()) && user.role !== "admin") {
     await db.update(users).set({ role: "admin" }).where(eq(users.id, user.id));
@@ -327,7 +337,7 @@ app.post("/reports", { preHandler: requireVerified }, async (req, reply) => {
   return { ok: true };
 });
 
-app.get("/admin/reports", { preHandler: requireAdmin }, async () => {
+app.get("/admin/reports", { preHandler: requireStaff }, async () => {
   const rows = await db.select().from(reports).where(eq(reports.status, "open")).orderBy(desc(reports.createdAt));
   const out = [];
   for (const r of rows) {
@@ -347,51 +357,65 @@ app.get("/admin/reports", { preHandler: requireAdmin }, async () => {
   return { reports: out };
 });
 
-app.post("/admin/reports/:id/resolve", { preHandler: requireAdmin }, async (req) => {
+app.post("/admin/reports/:id/resolve", { preHandler: requireStaff }, async (req) => {
   const { user } = req as FastifyRequest & { user: TokenPayload };
   const id = (req.params as Record<string, string>).id;
   await db.update(reports).set({ status: "resolved", handledBy: user.userId, handledAt: new Date() }).where(eq(reports.id, id));
   return { ok: true };
 });
 
-app.get("/admin/members", { preHandler: requireAdmin }, async () => {
+app.get("/admin/members", { preHandler: requireStaff }, async () => {
   const rows = await db.select({ id: users.id, username: users.username, displayName: users.displayName, role: users.role, banned: users.banned, mutedUntil: users.mutedUntil, createdAt: users.createdAt }).from(users).orderBy(desc(users.createdAt));
   return { members: rows.map((r) => ({ ...r, mutedUntil: r.mutedUntil ? r.mutedUntil.toISOString() : null, createdAt: r.createdAt.toISOString() })) };
 });
 
-async function guardTarget(id: string, reply: FastifyReply): Promise<boolean> {
+async function guardTarget(id: string, reply: FastifyReply, actorRole: string): Promise<boolean> {
   const [t] = await db.select({ role: users.role }).from(users).where(eq(users.id, id));
   if (!t) { await reply.code(404).send({ error: "no such member" }); return false; }
   if (t.role === "admin") { await reply.code(400).send({ error: "you cannot moderate an admin" }); return false; }
+  if (t.role === "moderator" && actorRole !== "admin") { await reply.code(400).send({ error: "only an admin can moderate a moderator" }); return false; }
   return true;
 }
 
-app.post("/admin/members/:id/mute", { preHandler: requireAdmin }, async (req, reply) => {
+app.post("/admin/members/:id/mute", { preHandler: requireStaff }, async (req, reply) => {
   const id = (req.params as Record<string, string>).id;
-  if (!(await guardTarget(id, reply))) return;
+  const actor = (req as FastifyRequest & { user: TokenPayload }).user;
+  if (!(await guardTarget(id, reply, actor.role ?? "member"))) return;
   const minutes = Math.max(1, Number(((req.body ?? {}) as Record<string, unknown>).minutes ?? 60));
   const until = new Date(Date.now() + minutes * 60 * 1000);
   await db.update(users).set({ mutedUntil: until }).where(eq(users.id, id));
   return { ok: true, mutedUntil: until.toISOString() };
 });
 
-app.post("/admin/members/:id/unmute", { preHandler: requireAdmin }, async (req) => {
+app.post("/admin/members/:id/unmute", { preHandler: requireStaff }, async (req) => {
   const id = (req.params as Record<string, string>).id;
   await db.update(users).set({ mutedUntil: null }).where(eq(users.id, id));
   return { ok: true };
 });
 
-app.post("/admin/members/:id/ban", { preHandler: requireAdmin }, async (req, reply) => {
+app.post("/admin/members/:id/ban", { preHandler: requireStaff }, async (req, reply) => {
   const id = (req.params as Record<string, string>).id;
-  if (!(await guardTarget(id, reply))) return;
+  const actor = (req as FastifyRequest & { user: TokenPayload }).user;
+  if (!(await guardTarget(id, reply, actor.role ?? "member"))) return;
   await db.update(users).set({ banned: true }).where(eq(users.id, id));
   return { ok: true };
 });
 
-app.post("/admin/members/:id/unban", { preHandler: requireAdmin }, async (req) => {
+app.post("/admin/members/:id/unban", { preHandler: requireStaff }, async (req) => {
   const id = (req.params as Record<string, string>).id;
   await db.update(users).set({ banned: false }).where(eq(users.id, id));
   return { ok: true };
+});
+
+app.post("/admin/members/:id/role", { preHandler: requireAdmin }, async (req, reply) => {
+  const id = (req.params as Record<string, string>).id;
+  const role = (((req.body ?? {}) as Record<string, string>).role ?? "").toLowerCase();
+  if (role !== "member" && role !== "moderator") return reply.code(400).send({ error: "role must be member or moderator" });
+  const [t] = await db.select({ role: users.role }).from(users).where(eq(users.id, id));
+  if (!t) return reply.code(404).send({ error: "no such member" });
+  if (t.role === "admin") return reply.code(400).send({ error: "you cannot change an admin's role" });
+  await db.update(users).set({ role }).where(eq(users.id, id));
+  return { ok: true, role };
 });
 
 app.patch("/channels/:id", { preHandler: requireAdmin }, async (req, reply) => {

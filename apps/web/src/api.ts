@@ -119,6 +119,10 @@ export function unbanMember(token: string, id: string): Promise<{ ok: boolean }>
   return request(`/admin/members/${id}/unban`, { method: "POST", token });
 }
 
+export function setMemberRole(token: string, id: string, role: string): Promise<{ ok: boolean; role: string }> {
+  return request(`/admin/members/${id}/role`, { method: "POST", body: { role }, token });
+}
+
 export function renameChannel(token: string, id: string, name: string): Promise<{ channel: Channel }> {
   return request(`/channels/${id}`, { method: "PATCH", body: { name }, token });
 }

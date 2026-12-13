@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry } from "@sparrow/shared";
-import { register, login, getMe, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, renameChannel, deleteChannel, adminStats, setChannelSlow, setChannelKind, setChannelCategory, setChannelVisibility, adminWords, addWord, removeWord, channelPins, searchMessages, listMembers, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type PinnedMessage, type SearchResult, type RosterMember } from "./api";
+import { register, login, getMe, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, setMemberRole, renameChannel, deleteChannel, adminStats, setChannelSlow, setChannelKind, setChannelCategory, setChannelVisibility, adminWords, addWord, removeWord, channelPins, searchMessages, listMembers, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type PinnedMessage, type SearchResult, type RosterMember } from "./api";
 import QRCode from "qrcode";
 import { TERMS, PRIVACY, type LegalDoc } from "./legal";
 
@@ -545,7 +545,8 @@ function Spark({ data }: { data: { day: string; count: number }[] }) {
   );
 }
 
-function AdminPanel({ token, onClose }: { token: string; onClose: () => void }) {
+function AdminPanel({ token, role, onClose }: { token: string; role: string; onClose: () => void }) {
+  const isAdmin = role === "admin";
   const [tab, setTab] = useState<"reports" | "members" | "stats" | "filter">("reports");
   const [reports, setReports] = useState<AdminReport[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
@@ -578,6 +579,7 @@ function AdminPanel({ token, onClose }: { token: string; onClose: () => void }) 
   async function unmute(m: Member) { await unmuteMember(token, m.id); loadMembers(); }
   async function ban(m: Member) { if (!window.confirm(`Ban ${m.username ?? m.displayName}? They will be signed out and blocked.`)) return; await banMember(token, m.id); setMsg("Member banned"); loadMembers(); }
   async function unban(m: Member) { await unbanMember(token, m.id); loadMembers(); }
+  async function setRole(m: Member, r: string) { await setMemberRole(token, m.id, r); setMsg(`${m.username ?? m.displayName} is now ${r === "moderator" ? "a moderator" : "a member"}`); loadMembers(); }
   async function addW() { const w = newWord.trim(); if (!w) return; await addWord(token, w); setNewWord(""); loadWords(); }
   async function removeW(id: string) { await removeWord(token, id); loadWords(); }
 
@@ -587,8 +589,8 @@ function AdminPanel({ token, onClose }: { token: string; onClose: () => void }) 
         <div className="admin-tabs">
           <button className={tab === "reports" ? "active" : ""} onClick={() => setTab("reports")}>Reports</button>
           <button className={tab === "members" ? "active" : ""} onClick={() => setTab("members")}>Members</button>
-          <button className={tab === "stats" ? "active" : ""} onClick={() => setTab("stats")}>Analytics</button>
-          <button className={tab === "filter" ? "active" : ""} onClick={() => setTab("filter")}>Filter</button>
+          {isAdmin && <button className={tab === "stats" ? "active" : ""} onClick={() => setTab("stats")}>Analytics</button>}
+          {isAdmin && <button className={tab === "filter" ? "active" : ""} onClick={() => setTab("filter")}>Filter</button>}
         </div>
         {msg && <p className="small">{msg}</p>}
         {tab === "reports" && (reports.length === 0 ? <p className="muted small">No open reports.</p> : (
@@ -613,6 +615,7 @@ function AdminPanel({ token, onClose }: { token: string; onClose: () => void }) 
                   <span className="admin-row-title">
                     {m.username ? `@${m.username}` : m.displayName}
                     {m.role === "admin" && <span className="tag">admin</span>}
+                    {m.role === "moderator" && <span className="tag">mod</span>}
                     {m.banned && <span className="tag danger">banned</span>}
                     {muted(m) && <span className="tag">muted</span>}
                   </span>
@@ -626,6 +629,9 @@ function AdminPanel({ token, onClose }: { token: string; onClose: () => void }) 
                     {m.banned
                       ? <button className="button sm" onClick={() => unban(m)}>Unban</button>
                       : <button className="button sm danger" onClick={() => ban(m)}>Ban</button>}
+                    {isAdmin && (m.role === "moderator"
+                      ? <button className="button sm" onClick={() => setRole(m, "member")}>Remove mod</button>
+                      : <button className="button sm" onClick={() => setRole(m, "moderator")}>Make mod</button>)}
                   </div>
                 )}
               </li>
@@ -1095,6 +1101,7 @@ export function App() {
   const activeChannel = channels.find((c) => c.id === active);
   const isAnnouncement = activeChannel?.kind === "announcement";
   const canPost = !!user?.emailVerified && !(isAnnouncement && user?.role !== "admin");
+  const isStaff = user?.role === "admin" || user?.role === "moderator";
 
   const resetToken = window.location.pathname.startsWith("/reset")
     ? new URLSearchParams(window.location.search).get("token")
@@ -1218,7 +1225,7 @@ export function App() {
           <span className="ws-name">Sparrow</span>
           <div className="head-actions">
             <button className="ghost icon" title="Search" onClick={() => { setSearchResults([]); setSearchQ(""); setSearched(false); setShowSearch(true); }}><IconSearch /></button>
-            {user?.role === "admin" && <button className="ghost icon" title="Staff tools" onClick={() => setShowAdmin(true)}><IconShield /></button>}
+            {isStaff && <button className="ghost icon" title="Staff tools" onClick={() => setShowAdmin(true)}><IconShield /></button>}
             <button className="ghost icon" title={theme === "dark" ? "Light mode" : "Dark mode"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <IconSun /> : <IconMoon />}</button>
           </div>
         </div>
@@ -1379,11 +1386,11 @@ export function App() {
                 </div>
                 <div className="msg-actions">
                   <button className="msg-act" title="React" onClick={() => setPickerFor(pickerFor === m.id ? "" : m.id)}><IconSmile /></button>
-                  {user?.role === "admin" && <button className="msg-act" title={m.pinned ? "Unpin" : "Pin"} onClick={() => togglePin(m)}><IconPin /></button>}
+                  {isStaff && <button className="msg-act" title={m.pinned ? "Unpin" : "Pin"} onClick={() => togglePin(m)}><IconPin /></button>}
                   {m.authorId === user?.id
                     ? <button className="msg-act" title="Edit" onClick={() => startEdit(m)}><IconPencil /></button>
                     : <button className="msg-act" title="Report" onClick={() => reportMessage(m)}><IconFlag /></button>}
-                  {(m.authorId === user?.id || user?.role === "admin") && <button className="msg-act danger" title="Delete" onClick={() => deleteMsg(m)}><IconTrash /></button>}
+                  {(m.authorId === user?.id || isStaff) && <button className="msg-act danger" title="Delete" onClick={() => deleteMsg(m)}><IconTrash /></button>}
                 </div>
                 {pickerFor === m.id && (
                   <div className="emoji-picker">
@@ -1419,7 +1426,7 @@ export function App() {
       </main>
 
       {toast && <div className="toast">{toast}</div>}
-      {showAdmin && user && <AdminPanel token={tokenRef.current} onClose={() => setShowAdmin(false)} />}
+      {showAdmin && user && <AdminPanel token={tokenRef.current} role={user.role ?? "member"} onClose={() => setShowAdmin(false)} />}
       {showSearch && (
         <div className="modal-backdrop" onClick={() => setShowSearch(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>

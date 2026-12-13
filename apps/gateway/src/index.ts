@@ -141,7 +141,7 @@ wss.on("connection", (socket) => {
     if (msg.type === "channel.join") {
       try {
         const [ch] = await db.select({ visibility: channels.visibility }).from(channels).where(eq(channels.id, msg.channelId));
-        if (ch && ch.visibility === "staff" && session.role !== "admin") {
+        if (ch && ch.visibility === "staff" && session.role !== "admin" && session.role !== "moderator") {
           send(socket, { type: "error", reason: "this channel is staff only" });
           return;
         }
@@ -171,7 +171,7 @@ wss.on("connection", (socket) => {
       try {
         const [m] = await db.select({ authorId: messages.authorId }).from(messages).where(eq(messages.id, msg.messageId));
         if (!m) return;
-        if (session.role !== "admin" && m.authorId !== session.userId) { send(socket, { type: "error", reason: "you can only delete your own messages" }); return; }
+        if (session.role !== "admin" && session.role !== "moderator" && m.authorId !== session.userId) { send(socket, { type: "error", reason: "you can only delete your own messages" }); return; }
         await db.update(messages).set({ deletedAt: new Date() }).where(eq(messages.id, msg.messageId));
         broadcastToChannel(msg.channelId, { type: "message.deleted", channelId: msg.channelId, messageId: msg.messageId });
       } catch (err) {
@@ -197,7 +197,7 @@ wss.on("connection", (socket) => {
     }
 
     if (msg.type === "message.pin") {
-      if (session.role !== "admin") { send(socket, { type: "error", reason: "only staff can pin messages" }); return; }
+      if (session.role !== "admin" && session.role !== "moderator") { send(socket, { type: "error", reason: "only staff can pin messages" }); return; }
       try {
         await db.update(messages).set({ pinnedAt: msg.pinned ? new Date() : null }).where(eq(messages.id, msg.messageId));
         broadcastToChannel(msg.channelId, { type: "message.pinned", channelId: msg.channelId, messageId: msg.messageId, pinned: msg.pinned });
@@ -230,7 +230,7 @@ wss.on("connection", (socket) => {
       for (const w of bannedWordCache) {
         if (new RegExp(`\\b${escapeRegex(w)}\\b`, "i").test(msg.content)) { send(socket, { type: "error", reason: "your message contains a word that is not allowed here" }); return; }
       }
-      if (session.role !== "admin") {
+      if (session.role !== "admin" && session.role !== "moderator") {
         const [ch] = await db.select({ slow: channels.slowModeSeconds, kind: channels.kind }).from(channels).where(eq(channels.id, msg.channelId));
         if (ch?.kind === "announcement") { send(socket, { type: "error", reason: "this is an announcement channel, only staff can post" }); return; }
         const slow = ch?.slow ?? 0;
