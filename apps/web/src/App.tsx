@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry } from "@sparrow/shared";
-import { register, login, getMe, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, renameChannel, deleteChannel, adminStats, setChannelSlow, adminWords, addWord, removeWord, channelPins, searchMessages, listMembers, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type PinnedMessage, type SearchResult, type RosterMember } from "./api";
+import { register, login, getMe, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, renameChannel, deleteChannel, adminStats, setChannelSlow, setChannelKind, adminWords, addWord, removeWord, channelPins, searchMessages, listMembers, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type PinnedMessage, type SearchResult, type RosterMember } from "./api";
 import QRCode from "qrcode";
 import { TERMS, PRIVACY, type LegalDoc } from "./legal";
 
@@ -1005,6 +1005,16 @@ export function App() {
     } catch (e) { setToast(e instanceof Error ? e.message : "Could not update slow mode"); }
   }
 
+  async function toggleAnnouncement() {
+    const ch = channels.find((c) => c.id === active);
+    const next = ch?.kind === "announcement" ? "text" : "announcement";
+    try {
+      const { channel } = await setChannelKind(tokenRef.current, active, next);
+      setChannels((prev) => prev.map((c) => (c.id === channel.id ? channel : c)));
+      setToast(next === "announcement" ? "Channel set to announcements" : "Channel set to text");
+    } catch (e) { setToast(e instanceof Error ? e.message : "Could not update channel"); }
+  }
+
   function sendMessage() {
     const socket = socketRef.current;
     if (!user?.emailVerified) { setToast("Verify your email to start chatting."); return; }
@@ -1016,6 +1026,9 @@ export function App() {
   const activeName = channels.find((c) => c.id === active)?.name ?? "general";
   const onlineIds = new Set(online.map((o) => o.userId));
   const offlineMembers = roster.filter((m) => !onlineIds.has(m.id));
+  const activeChannel = channels.find((c) => c.id === active);
+  const isAnnouncement = activeChannel?.kind === "announcement";
+  const canPost = !!user?.emailVerified && !(isAnnouncement && user?.role !== "admin");
 
   const resetToken = window.location.pathname.startsWith("/reset")
     ? new URLSearchParams(window.location.search).get("token")
@@ -1150,7 +1163,7 @@ export function App() {
         </div>
         {channels.map((c) => (
           <div key={c.id} className={c.id === active ? "channel active" : "channel"} onClick={() => joinChannel(c.id)}>
-            <span className="ch-name"># {c.name}</span>
+            <span className="ch-name">{c.kind === "announcement" ? "\u{1F4E3}" : "#"} {c.name}</span>
             {unread[c.id] ? <span className="badge">{unread[c.id]}</span> : null}
           </div>
         ))}
@@ -1199,6 +1212,8 @@ export function App() {
             <span className="channel-title"># {activeName}</span>
           </div>
           <div className="channel-head-right">
+            {isAnnouncement && <span className="slow-tag">announcement</span>}
+            {user?.role === "admin" && <button className="ghost" onClick={toggleAnnouncement}>{isAnnouncement ? "Make text" : "Announce"}</button>}
             <button className="ghost" onClick={openPins}>Pins</button>
             {(channels.find((c) => c.id === active)?.slowMode ?? 0) > 0 && <span className="slow-tag">slow {channels.find((c) => c.id === active)?.slowMode}s</span>}
             {user?.role === "admin" && <button className="ghost" onClick={setSlowModeFor}>Slow</button>}
@@ -1271,8 +1286,8 @@ export function App() {
         </div>
         {Object.keys(typing).length > 0 && <div className="typing-line">{typingLabel(Object.values(typing))}</div>}
         <div className="composer">
-          <input className="input" disabled={!user?.emailVerified}
-            placeholder={user?.emailVerified ? `Message #${activeName}` : "Verify your email to start chatting"} value={draft}
+          <input className="input" disabled={!canPost}
+            placeholder={canPost ? `Message #${activeName}` : (!user?.emailVerified ? "Verify your email to start chatting" : "Only staff can post in this channel")} value={draft}
             onChange={(e) => {
               setDraft(e.target.value);
               const now = Date.now();
@@ -1282,7 +1297,7 @@ export function App() {
               }
             }}
             onKeyDown={(e) => e.key === "Enter" && sendMessage()} />
-          <button className="button" onClick={sendMessage} disabled={!user?.emailVerified}>Send</button>
+          <button className="button" onClick={sendMessage} disabled={!canPost}>Send</button>
         </div>
       </main>
 

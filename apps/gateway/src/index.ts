@@ -226,7 +226,8 @@ wss.on("connection", (socket) => {
         if (new RegExp(`\\b${escapeRegex(w)}\\b`, "i").test(msg.content)) { send(socket, { type: "error", reason: "your message contains a word that is not allowed here" }); return; }
       }
       if (session.role !== "admin") {
-        const [ch] = await db.select({ slow: channels.slowModeSeconds }).from(channels).where(eq(channels.id, msg.channelId));
+        const [ch] = await db.select({ slow: channels.slowModeSeconds, kind: channels.kind }).from(channels).where(eq(channels.id, msg.channelId));
+        if (ch?.kind === "announcement") { send(socket, { type: "error", reason: "this is an announcement channel, only staff can post" }); return; }
         const slow = ch?.slow ?? 0;
         if (slow > 0) {
           const key = session.userId + ":" + msg.channelId;

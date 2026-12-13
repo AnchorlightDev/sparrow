@@ -136,6 +136,10 @@ export function adminStats(token: string): Promise<Stats> {
   return request("/admin/stats", { token });
 }
 
+export function setChannelKind(token: string, id: string, kind: string): Promise<{ channel: Channel }> {
+  return request(`/channels/${id}`, { method: "PATCH", body: { kind }, token });
+}
+
 export function setChannelSlow(token: string, id: string, slowModeSeconds: number): Promise<{ channel: Channel }> {
   return request(`/channels/${id}`, { method: "PATCH", body: { slowModeSeconds }, token });
 }

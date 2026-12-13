@@ -391,13 +391,14 @@ app.post("/admin/members/:id/unban", { preHandler: requireAdmin }, async (req) =
 app.patch("/channels/:id", { preHandler: requireAdmin }, async (req, reply) => {
   const id = (req.params as Record<string, string>).id;
   const body = (req.body ?? {}) as Record<string, unknown>;
-  const set: { name?: string; slowModeSeconds?: number } = {};
+  const set: { name?: string; slowModeSeconds?: number; kind?: string } = {};
   if (typeof body.name === "string" && body.name.trim()) {
     const clean = body.name.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
     if (!clean) return reply.code(400).send({ error: "channel name required" });
     set.name = clean;
   }
   if (body.slowModeSeconds !== undefined) set.slowModeSeconds = Math.max(0, Math.floor(Number(body.slowModeSeconds) || 0));
+  if (body.kind === "text" || body.kind === "announcement") set.kind = body.kind;
   if (Object.keys(set).length === 0) return reply.code(400).send({ error: "nothing to update" });
   const [updated] = await db.update(channels).set(set).where(eq(channels.id, id)).returning();
   if (!updated) return reply.code(404).send({ error: "no such channel" });
