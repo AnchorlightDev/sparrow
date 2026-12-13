@@ -333,3 +333,15 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 
 /* ---------- reconnect bar ---------- */
 .reconnect-bar { position: fixed; top: 0; left: 50%; transform: translateX(-50%); background: rgba(251, 191, 36, 0.96); color: #0b1220; font-size: 13px; font-weight: 600; padding: 5px 16px; border-radius: 0 0 10px 10px; z-index: 200; }
+
+/* ---------- legal pages ---------- */
+.legal { height: 100dvh; overflow-y: auto; background: var(--sp-ui-bg); color: var(--sp-ui-text); }
+.legal-body { max-width: 760px; margin: 0 auto; padding: 28px 24px 64px; }
+.legal-title { font-family: var(--sp-font-display); font-weight: 800; font-size: 32px; margin: 8px 0 4px; }
+.legal-updated { color: var(--sp-ui-text-muted); font-size: 13px; margin: 0 0 18px; }
+.legal-section { margin-top: 22px; }
+.legal-section h2 { font-size: 18px; margin: 0 0 8px; }
+.legal-p { line-height: 1.6; margin: 0 0 10px; font-size: 15px; }
+.mk-foot-links { display: flex; gap: 14px; }
+.mk-foot-links .link, .app-foot .link { font-size: 12px; }
+.app-foot .link { font-size: 11px; }

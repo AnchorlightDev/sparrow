@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry } from "@sparrow/shared";
 import { register, login, getMe, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, renameChannel, deleteChannel, adminStats, setChannelSlow, adminWords, addWord, removeWord, channelPins, searchMessages, listMembers, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type PinnedMessage, type SearchResult, type RosterMember } from "./api";
 import QRCode from "qrcode";
+import { TERMS, PRIVACY, type LegalDoc } from "./legal";
 
 function resolveGateway(): string {
   if (import.meta.env.VITE_GATEWAY_URL) return import.meta.env.VITE_GATEWAY_URL;
@@ -289,7 +290,30 @@ function LoadingScreen() {
   );
 }
 
-function MarketingLanding({ onLogin }: { onLogin: () => void }) {
+function LegalPage({ doc, onHome, onLogin }: { doc: LegalDoc; onHome: () => void; onLogin: () => void }) {
+  return (
+    <div className="legal">
+      <nav className="mk-nav">
+        <img className="mk-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" style={{ cursor: "pointer" }} onClick={onHome} />
+        <button className="button mk-login" onClick={onLogin}>Log in</button>
+      </nav>
+      <div className="legal-body">
+        <h1 className="legal-title">{doc.title}</h1>
+        <p className="legal-updated">Last updated {doc.updated}</p>
+        {doc.intro.map((pp, i) => <p key={`i${i}`} className="legal-p">{pp}</p>)}
+        {doc.sections.map((sec, i) => (
+          <section key={i} className="legal-section">
+            <h2>{sec.h}</h2>
+            {sec.body.map((b, j) => <p key={j} className="legal-p">{b}</p>)}
+          </section>
+        ))}
+        <button className="link" onClick={onHome}>Back to Sparrow</button>
+      </div>
+    </div>
+  );
+}
+
+function MarketingLanding({ onLogin, onTerms, onPrivacy }: { onLogin: () => void; onTerms: () => void; onPrivacy: () => void }) {
   const features = [
     { t: "Private by design", d: "End-to-end encryption is on the roadmap. Your data stays on your own box, never ours." },
     { t: "No ads, no tracking", d: "No pixels, no fingerprinting, no analytics SDKs. Nothing about your members is sold or shipped off-box." },
@@ -330,6 +354,10 @@ function MarketingLanding({ onLogin }: { onLogin: () => void }) {
       <footer className="mk-footer">
         <img className="mk-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
         <span className="mk-foot-tag">Your people. Your conversations. Your freedom.</span>
+        <span className="mk-foot-links">
+          <button className="link" onClick={onTerms}>Terms</button>
+          <button className="link" onClick={onPrivacy}>Privacy</button>
+        </span>
         <span className="mk-foot-meta">v{APP_VERSION} · {APP_COMMIT} · © {new Date().getFullYear()} Anchorlight</span>
       </footer>
     </div>
@@ -992,6 +1020,8 @@ export function App() {
   const resetToken = window.location.pathname.startsWith("/reset")
     ? new URLSearchParams(window.location.search).get("token")
     : null;
+  if (path === "/terms") return <LegalPage doc={TERMS} onHome={() => navigate("/")} onLogin={() => navigate("/login")} />;
+  if (path === "/privacy") return <LegalPage doc={PRIVACY} onHome={() => navigate("/")} onLogin={() => navigate("/login")} />;
   if (resetToken) return <ResetScreen token={resetToken} />;
 
   if (authStage !== "form" && !connected) {
@@ -1010,7 +1040,7 @@ export function App() {
       onLogout={() => { localStorage.removeItem("sparrow.token"); setUser(null); everConnectedRef.current = false; navigate("/login"); }} />;
   }
   if (user && !connected && !everConnectedRef.current) return <LoadingScreen />;
-  if (!connected && !everConnectedRef.current && path !== "/login") return <MarketingLanding onLogin={() => navigate("/login")} />;
+  if (!connected && !everConnectedRef.current && path !== "/login") return <MarketingLanding onLogin={() => navigate("/login")} onTerms={() => navigate("/terms")} onPrivacy={() => navigate("/privacy")} />;
 
   if (!connected && !everConnectedRef.current) {
     return (
@@ -1156,7 +1186,10 @@ export function App() {
           </div>
           <button className="ghost me-edit" title="Profile" onClick={openSettings}>Edit</button>
         </div>
-        <div className="app-foot">v{APP_VERSION} · {APP_COMMIT} · © {new Date().getFullYear()} Anchorlight</div>
+        <div className="app-foot">
+          <button className="link" onClick={() => navigate("/terms")}>Terms</button> · <button className="link" onClick={() => navigate("/privacy")}>Privacy</button>
+          <div>v{APP_VERSION} · {APP_COMMIT} · © {new Date().getFullYear()} Anchorlight</div>
+        </div>
       </aside>
       {navOpen && <div className="nav-backdrop" onClick={() => setNavOpen(false)} />}
       <main className="main">
