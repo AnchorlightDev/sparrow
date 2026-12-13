@@ -33,6 +33,12 @@ function hotp(secret: Buffer, counter: number): string {
   return (bin % 1_000_000).toString().padStart(6, "0");
 }
 
+export function totpCode(secretB32: string, period = 30, counterOffset = 0): string {
+  const secret = base32Decode(secretB32);
+  const counter = Math.floor(Date.now() / 1000 / period) + counterOffset;
+  return hotp(secret, counter);
+}
+
 export function verifyTotp(secretB32: string, token: string, window = 1, period = 30): boolean {
   const code = (token ?? "").replace(/\D/g, "");
   if (code.length !== 6) return false;
