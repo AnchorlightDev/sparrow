@@ -9,7 +9,7 @@ function resolveGateway(): string {
   const { protocol, hostname } = window.location;
   const local = hostname === "localhost" || hostname === "127.0.0.1" || /^[0-9.]+$/.test(hostname);
   if (local) return "ws://localhost:3002";
-  return `${protocol === "https:" ? "wss:" : "ws:"}//ws.${hostname}`;
+  return `${protocol === "https:" ? "wss:" : "ws:"}//ws.${hostname.replace(/^app\./, "")}`;
 }
 
 const GATEWAY_URL = resolveGateway();

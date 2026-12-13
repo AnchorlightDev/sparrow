@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#18191B" />
+    <title>Sparrow — Every voice matters</title>
+    <meta name="description" content="Sparrow is a private, self-hosted home for your community. Your people, your conversations, your freedom. No ads, no tracking." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
+    <link rel="alternate icon" href="/favicon.ico?v=3" sizes="any" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3" />
+    <meta property="og:title" content="Sparrow — Every voice matters" />
+    <meta property="og:description" content="A private, self-hosted home for your community. No ads, no tracking." />
+    <meta property="og:image" content="/sparrow-social-card.png" />
+    <link rel="stylesheet" href="/site.css" />
+  </head>
+  <body>
+    <nav class="nav">
+      <a class="brand" href="/"><img src="/sparrow-wordmark-dark.svg?v=3" alt="Sparrow" /></a>
+      <div class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#help">Help</a>
+        <a class="btn" href="https://app.sparrowapp.au">Open app</a>
+      </div>
+    </nav>
+
+    <header class="hero">
+      <div class="hero-inner">
+        <h1>Every voice matters.</h1>
+        <p class="sub">A private, self-hosted home for your community. Your people, your conversations, your freedom.</p>
+        <div class="cta">
+          <a class="btn primary" href="https://app.sparrowapp.au">Open Sparrow</a>
+          <a class="btn ghost" href="#features">See what is different</a>
+        </div>
+        <p class="note">No ads. No trackers. Nothing leaves your server.</p>
+      </div>
+    </header>
+
+    <section class="features" id="features">
+      <div class="feature"><h3>Private by design</h3><p>End-to-end encryption is on the roadmap. Your data stays on your own box, never ours.</p></div>
+      <div class="feature"><h3>No ads, no tracking</h3><p>No pixels, no fingerprinting, no analytics SDKs. Nothing about your members is sold or shipped off-box.</p></div>
+      <div class="feature"><h3>Built for communities</h3><p>Channels, roles, real moderation and voice (coming), designed for people, not engagement metrics.</p></div>
+      <div class="feature"><h3>Yours to run</h3><p>Self-hosted and single-tenant. One install, one community, one owner. You hold the keys.</p></div>
+    </section>
+
+    <section class="band">
+      <h2>Made to be a safe space</h2>
+      <p>Mandatory two-factor sign-in, email verification and staff moderation tools come built in, with a privacy stance that treats the safety of families, children and teenagers as the default, not an afterthought.</p>
+      <a class="btn primary" href="https://app.sparrowapp.au">Get started</a>
+    </section>
+
+    <section class="help" id="help">
+      <h2>Getting started</h2>
+      <ol class="steps">
+        <li><span class="n">1</span><div><h4>Create your account</h4><p>Open the app and sign up with your email. It takes a few seconds.</p></div></li>
+        <li><span class="n">2</span><div><h4>Verify your email</h4><p>Click the link we send you. You will not be able to post until your email is verified: that keeps the space safe.</p></div></li>
+        <li><span class="n">3</span><div><h4>Set up two-factor</h4><p>Add an authenticator app or email codes. Two-factor is required for everyone, owners included.</p></div></li>
+        <li><span class="n">4</span><div><h4>Make your channels</h4><p>Create text and announcement channels, set slow mode, and keep staff-only spaces for your team.</p></div></li>
+        <li><span class="n">5</span><div><h4>Invite your people</h4><p>Share the link and bring your community home. You hold the keys the whole way.</p></div></li>
+      </ol>
+      <div class="help-cta"><a class="btn primary" href="https://app.sparrowapp.au">Open Sparrow</a></div>
+    </section>
+
+    <footer class="footer">
+      <img class="foot-logo" src="/sparrow-wordmark-dark.svg?v=3" alt="Sparrow" />
+      <span class="foot-tag">Your people. Your conversations. Your freedom.</span>
+      <span class="foot-links">
+        <a href="https://app.sparrowapp.au/terms">Terms</a>
+        <a href="https://app.sparrowapp.au/privacy">Privacy</a>
+      </span>
+      <span class="foot-meta">© <span id="yr"></span> Anchorlight</span>
+    </footer>
+    <script>document.getElementById("yr").textContent = new Date().getFullYear();</script>
+  </body>
+</html>

@@ -13,7 +13,11 @@ ARG VITE_VERSION
 ENV VITE_COMMIT=$VITE_COMMIT
 ENV VITE_VERSION=$VITE_VERSION
 RUN pnpm --filter @sparrow/web build
+
 FROM nginx:alpine
 COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /app/apps/web/dist /usr/share/nginx/html
+# app (SPA) at /app, marketing site at /site (brand assets from public, then site overlay)
+COPY --from=build /app/apps/web/dist /usr/share/nginx/html/app
+COPY apps/web/public/ /usr/share/nginx/html/site/
+COPY apps/web/site/ /usr/share/nginx/html/site/
 EXPOSE 80

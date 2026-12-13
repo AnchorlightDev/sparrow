@@ -2,7 +2,7 @@ function resolveApi(): string {
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
   const { protocol, hostname } = window.location;
   const local = hostname === "localhost" || hostname === "127.0.0.1" || /^[0-9.]+$/.test(hostname);
-  return local ? "http://localhost:3001" : `${protocol}//api.${hostname}`;
+  return local ? "http://localhost:3001" : `${protocol}//api.${hostname.replace(/^app\./, "")}`;
 }
 
 const API = resolveApi();
