@@ -87,3 +87,9 @@ h1, h2, h3, h4 { font-family: var(--display); font-weight: 700; letter-spacing: 
 .legal-updated { color: var(--muted); font-size: 14px; margin: 0 0 28px; }
 .legal-wrap h2 { font-size: 20px; margin: 32px 0 10px; }
 .legal-wrap p { color: #D6D7D0; font-size: 15.5px; margin: 0 0 12px; }
+
+
+/* Pip on the marketing site */
+.hero-mascot { display: block; width: 132px; height: 132px; margin: 0 auto 18px; }
+.band-pip { display: block; width: 92px; height: 92px; margin: 0 auto 18px; }
+@media (max-width: 760px) { .hero-mascot { width: 108px; height: 108px; } }
