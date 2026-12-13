@@ -70,6 +70,8 @@
       </span>
       <span class="foot-meta">© <span id="yr"></span> Anchorlight</span>
     </footer>
-    <script>document.getElementById("yr").textContent = new Date().getFullYear();</script>
+    <script>document.getElementById("yr").textContent = new Date().getFullYear();
+      // apex is marketing only: retire any old app service worker left here
+      if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())).catch(()=>{});</script>
   </body>
 </html>
