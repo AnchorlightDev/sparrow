@@ -3,6 +3,7 @@ import { and, desc, eq, isNull, inArray } from "drizzle-orm";
 import { db, messages, users, messageReactions, channels, blockedWords } from "@sparrow/db";
 import { verifyToken } from "@sparrow/shared/token";
 import type { ClientMessage, ServerMessage, PresenceEntry, ChatMessage, ReactionCount } from "@sparrow/shared";
+import { containsBlockedWord } from "@sparrow/shared";
 
 // Realtime gateway: verify the signed token from the API, track presence and
 // the channel each client is viewing, persist messages to Postgres, and deliver
@@ -24,7 +25,6 @@ const sessions = new Map<WebSocket, Session>();
 const lastSend = new Map<string, number>();
 
 let bannedWordCache: string[] = [];
-function escapeRegex(w: string): string { return w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
 async function refreshBannedWords(): Promise<void> {
   try { const rows = await db.select({ word: blockedWords.word }).from(blockedWords); bannedWordCache = rows.map((r) => r.word); }
   catch (err) { console.error("[sparrow] word list refresh failed", err); }
@@ -227,9 +227,7 @@ wss.on("connection", (socket) => {
       if (u?.banned) { send(socket, { type: "error", reason: "your account has been suspended" }); socket.close(); return; }
       if (!u?.emailVerified) { send(socket, { type: "error", reason: "please verify your email before sending messages" }); return; }
       if (u?.mutedUntil && u.mutedUntil.getTime() > Date.now()) { send(socket, { type: "error", reason: "you are currently muted and cannot send messages" }); return; }
-      for (const w of bannedWordCache) {
-        if (new RegExp(`\\b${escapeRegex(w)}\\b`, "i").test(msg.content)) { send(socket, { type: "error", reason: "your message contains a word that is not allowed here" }); return; }
-      }
+      if (containsBlockedWord(msg.content, bannedWordCache)) { send(socket, { type: "error", reason: "your message contains a word that is not allowed here" }); return; }
       if (session.role !== "admin" && session.role !== "moderator") {
         const [ch] = await db.select({ slow: channels.slowModeSeconds, kind: channels.kind }).from(channels).where(eq(channels.id, msg.channelId));
         if (ch?.kind === "announcement") { send(socket, { type: "error", reason: "this is an announcement channel, only staff can post" }); return; }
