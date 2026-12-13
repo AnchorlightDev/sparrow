@@ -1,6 +1,6 @@
 import { WebSocketServer, WebSocket } from "ws";
 import { and, desc, eq, isNull, inArray } from "drizzle-orm";
-import { db, messages, users, messageReactions } from "@sparrow/db";
+import { db, messages, users, messageReactions, channels, blockedWords } from "@sparrow/db";
 import { verifyToken } from "@sparrow/shared/token";
 import type { ClientMessage, ServerMessage, PresenceEntry, ChatMessage, ReactionCount } from "@sparrow/shared";
 
@@ -21,6 +21,16 @@ interface Session {
 }
 
 const sessions = new Map<WebSocket, Session>();
+const lastSend = new Map<string, number>();
+
+let bannedWordCache: string[] = [];
+function escapeRegex(w: string): string { return w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+async function refreshBannedWords(): Promise<void> {
+  try { const rows = await db.select({ word: blockedWords.word }).from(blockedWords); bannedWordCache = rows.map((r) => r.word); }
+  catch (err) { console.error("[sparrow] word list refresh failed", err); }
+}
+void refreshBannedWords();
+setInterval(() => void refreshBannedWords(), 20000);
 
 function send(socket: WebSocket, msg: ServerMessage) {
   if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(msg));
@@ -192,6 +202,19 @@ wss.on("connection", (socket) => {
       if (u?.banned) { send(socket, { type: "error", reason: "your account has been suspended" }); socket.close(); return; }
       if (!u?.emailVerified) { send(socket, { type: "error", reason: "please verify your email before sending messages" }); return; }
       if (u?.mutedUntil && u.mutedUntil.getTime() > Date.now()) { send(socket, { type: "error", reason: "you are currently muted and cannot send messages" }); return; }
+      for (const w of bannedWordCache) {
+        if (new RegExp(`\\b${escapeRegex(w)}\\b`, "i").test(msg.content)) { send(socket, { type: "error", reason: "your message contains a word that is not allowed here" }); return; }
+      }
+      if (session.role !== "admin") {
+        const [ch] = await db.select({ slow: channels.slowModeSeconds }).from(channels).where(eq(channels.id, msg.channelId));
+        const slow = ch?.slow ?? 0;
+        if (slow > 0) {
+          const key = session.userId + ":" + msg.channelId;
+          const waitMs = slow * 1000 - (Date.now() - (lastSend.get(key) ?? 0));
+          if (waitMs > 0) { send(socket, { type: "error", reason: `slow mode is on, wait ${Math.ceil(waitMs / 1000)}s` }); return; }
+          lastSend.set(key, Date.now());
+        }
+      }
       try {
         const [row] = await db
           .insert(messages)

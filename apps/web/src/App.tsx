@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry } from "@sparrow/shared";
-import { register, login, getMe, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, renameChannel, deleteChannel, adminStats, type Channel, type AuthUser, type AdminReport, type Member, type Stats } from "./api";
+import { register, login, getMe, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, renameChannel, deleteChannel, adminStats, setChannelSlow, adminWords, addWord, removeWord, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord } from "./api";
 import QRCode from "qrcode";
 
 function resolveGateway(): string {
@@ -495,20 +495,24 @@ function Spark({ data }: { data: { day: string; count: number }[] }) {
 }
 
 function AdminPanel({ token, onClose }: { token: string; onClose: () => void }) {
-  const [tab, setTab] = useState<"reports" | "members" | "stats">("reports");
+  const [tab, setTab] = useState<"reports" | "members" | "stats" | "filter">("reports");
   const [reports, setReports] = useState<AdminReport[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
+  const [words, setWords] = useState<BlockedWord[]>([]);
+  const [newWord, setNewWord] = useState("");
   const [msg, setMsg] = useState("");
 
   async function loadReports() { try { setReports(await adminReports(token)); } catch { /* ignore */ } }
   async function loadMembers() { try { setMembers(await adminMembers(token)); } catch { /* ignore */ } }
   async function loadStats() { try { setStats(await adminStats(token)); } catch { /* ignore */ } }
+  async function loadWords() { try { setWords(await adminWords(token)); } catch { /* ignore */ } }
 
   useEffect(() => {
     if (tab === "reports") loadReports();
     else if (tab === "members") loadMembers();
-    else loadStats();
+    else if (tab === "stats") loadStats();
+    else loadWords();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
@@ -523,6 +527,8 @@ function AdminPanel({ token, onClose }: { token: string; onClose: () => void }) 
   async function unmute(m: Member) { await unmuteMember(token, m.id); loadMembers(); }
   async function ban(m: Member) { if (!window.confirm(`Ban ${m.username ?? m.displayName}? They will be signed out and blocked.`)) return; await banMember(token, m.id); setMsg("Member banned"); loadMembers(); }
   async function unban(m: Member) { await unbanMember(token, m.id); loadMembers(); }
+  async function addW() { const w = newWord.trim(); if (!w) return; await addWord(token, w); setNewWord(""); loadWords(); }
+  async function removeW(id: string) { await removeWord(token, id); loadWords(); }
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -531,6 +537,7 @@ function AdminPanel({ token, onClose }: { token: string; onClose: () => void }) 
           <button className={tab === "reports" ? "active" : ""} onClick={() => setTab("reports")}>Reports</button>
           <button className={tab === "members" ? "active" : ""} onClick={() => setTab("members")}>Members</button>
           <button className={tab === "stats" ? "active" : ""} onClick={() => setTab("stats")}>Analytics</button>
+          <button className={tab === "filter" ? "active" : ""} onClick={() => setTab("filter")}>Filter</button>
         </div>
         {msg && <p className="small">{msg}</p>}
         {tab === "reports" && (reports.length === 0 ? <p className="muted small">No open reports.</p> : (
@@ -595,6 +602,20 @@ function AdminPanel({ token, onClose }: { token: string; onClose: () => void }) 
               ))}
             </ul>
             <p className="muted small">First-party, aggregate counts from your own database. No third-party tracking.</p>
+          </div>
+        )}
+        {tab === "filter" && (
+          <div className="filter-tab">
+            <p className="muted small">Messages containing these words are blocked for everyone. Whole-word, case-insensitive.</p>
+            <div className="inline">
+              <input className="input" placeholder="add a word" value={newWord} onChange={(e) => setNewWord(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addW()} />
+              <button className="button" onClick={addW}>Add</button>
+            </div>
+            {words.length === 0 ? <p className="muted small">No blocked words yet.</p> : (
+              <ul className="word-list">
+                {words.map((w) => (<li key={w.id}><span>{w.word}</span><button className="msg-act danger" onClick={() => removeW(w.id)}>Remove</button></li>))}
+              </ul>
+            )}
           </div>
         )}
         <button className="link center" onClick={onClose}>Close</button>
@@ -885,6 +906,19 @@ export function App() {
     } catch (e) { setToast(e instanceof Error ? e.message : "Could not rename channel."); }
   }
 
+  async function setSlowModeFor() {
+    const ch = channels.find((c) => c.id === active);
+    const current = ch?.slowMode ?? 0;
+    const v = window.prompt(`Slow mode for #${activeName}: seconds a member must wait between messages (0 turns it off):`, String(current));
+    if (v === null) return;
+    const secs = Math.max(0, Math.floor(Number(v) || 0));
+    try {
+      const { channel } = await setChannelSlow(tokenRef.current, active, secs);
+      setChannels((prev) => prev.map((c) => (c.id === channel.id ? channel : c)));
+      setToast(secs ? `Slow mode set to ${secs}s` : "Slow mode off");
+    } catch (e) { setToast(e instanceof Error ? e.message : "Could not update slow mode"); }
+  }
+
   function sendMessage() {
     const socket = socketRef.current;
     if (!user?.emailVerified) { setToast("Verify your email to start chatting."); return; }
@@ -1060,6 +1094,8 @@ export function App() {
             <span className="channel-title"># {activeName}</span>
           </div>
           <div className="channel-head-right">
+            {(channels.find((c) => c.id === active)?.slowMode ?? 0) > 0 && <span className="slow-tag">slow {channels.find((c) => c.id === active)?.slowMode}s</span>}
+            {user?.role === "admin" && <button className="ghost" onClick={setSlowModeFor}>Slow</button>}
             {user?.role === "admin" && <button className="ghost" onClick={manageChannel}>Manage</button>}
             <span className="channel-meta">Self-hosted community</span>
           </div>

@@ -11,7 +11,7 @@ export interface AuthUser { id: string; email: string; username: string | null; 
 export interface AuthResult { token: string; user: AuthUser; }
 export interface AuthChallenge { mfaRequired?: boolean; enrollRequired?: boolean; mfaToken?: string; token?: string; user?: AuthUser; methods?: string[]; }
 export interface EnableResult { token: string; user: AuthUser; recoveryCodes: string[]; }
-export interface Channel { id: string; name: string; kind: string; }
+export interface Channel { id: string; name: string; kind: string; slowMode?: number; }
 
 async function request<T>(path: string, opts: { method?: string; body?: unknown; token?: string } = {}): Promise<T> {
   const headers: Record<string, string> = {};
@@ -134,4 +134,19 @@ export interface Stats {
 }
 export function adminStats(token: string): Promise<Stats> {
   return request("/admin/stats", { token });
+}
+
+export function setChannelSlow(token: string, id: string, slowModeSeconds: number): Promise<{ channel: Channel }> {
+  return request(`/channels/${id}`, { method: "PATCH", body: { slowModeSeconds }, token });
+}
+
+export interface BlockedWord { id: string; word: string; }
+export async function adminWords(token: string): Promise<BlockedWord[]> {
+  return (await request<{ words: BlockedWord[] }>("/admin/words", { token })).words;
+}
+export function addWord(token: string, word: string): Promise<{ ok: boolean }> {
+  return request("/admin/words", { method: "POST", body: { word }, token });
+}
+export function removeWord(token: string, id: string): Promise<{ ok: boolean }> {
+  return request(`/admin/words/${id}`, { method: "DELETE", token });
 }

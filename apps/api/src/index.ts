@@ -2,7 +2,7 @@ import Fastify from "fastify";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import { eq, and, gt, desc, sql } from "drizzle-orm";
-import { db, users, messages, workspaces, channels, usernameLocks, emailTokens, mfaRecoveryCodes, mfaEmailCodes, reports } from "@sparrow/db";
+import { db, users, messages, workspaces, channels, usernameLocks, emailTokens, mfaRecoveryCodes, mfaEmailCodes, reports, blockedWords } from "@sparrow/db";
 import { signToken, verifyToken, type TokenPayload } from "@sparrow/shared/token";
 import type { User } from "@sparrow/shared";
 import { env } from "./env.js";
@@ -292,8 +292,8 @@ app.patch("/me/username", { preHandler: requireVerified }, async (req, reply) =>
 });
 
 app.get("/channels", { preHandler: requireAuth }, async () => {
-  const rows = await db.select({ id: channels.id, name: channels.name, kind: channels.kind }).from(channels);
-  return { channels: rows };
+  const rows = await db.select({ id: channels.id, name: channels.name, kind: channels.kind, slowModeSeconds: channels.slowModeSeconds }).from(channels);
+  return { channels: rows.map((r) => ({ id: r.id, name: r.name, kind: r.kind, slowMode: r.slowModeSeconds })) };
 });
 
 app.post("/channels", { preHandler: requireVerified }, async (req, reply) => {
@@ -305,7 +305,7 @@ app.post("/channels", { preHandler: requireVerified }, async (req, reply) => {
   const existing = await db.select().from(channels).where(and(eq(channels.workspaceId, ws.id), eq(channels.name, clean)));
   if (existing.length) return reply.code(409).send({ error: "that channel already exists" });
   const [chan] = await db.insert(channels).values({ workspaceId: ws.id, name: clean }).returning();
-  return { channel: { id: chan!.id, name: chan!.name, kind: chan!.kind } };
+  return { channel: { id: chan!.id, name: chan!.name, kind: chan!.kind, slowMode: 0 } };
 });
 
 app.post("/reports", { preHandler: requireVerified }, async (req, reply) => {
@@ -390,12 +390,36 @@ app.post("/admin/members/:id/unban", { preHandler: requireAdmin }, async (req) =
 
 app.patch("/channels/:id", { preHandler: requireAdmin }, async (req, reply) => {
   const id = (req.params as Record<string, string>).id;
-  const raw = ((req.body ?? {}) as Record<string, string>).name ?? "";
-  const clean = raw.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
-  if (!clean) return reply.code(400).send({ error: "channel name required" });
-  const [updated] = await db.update(channels).set({ name: clean }).where(eq(channels.id, id)).returning();
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const set: { name?: string; slowModeSeconds?: number } = {};
+  if (typeof body.name === "string" && body.name.trim()) {
+    const clean = body.name.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
+    if (!clean) return reply.code(400).send({ error: "channel name required" });
+    set.name = clean;
+  }
+  if (body.slowModeSeconds !== undefined) set.slowModeSeconds = Math.max(0, Math.floor(Number(body.slowModeSeconds) || 0));
+  if (Object.keys(set).length === 0) return reply.code(400).send({ error: "nothing to update" });
+  const [updated] = await db.update(channels).set(set).where(eq(channels.id, id)).returning();
   if (!updated) return reply.code(404).send({ error: "no such channel" });
-  return { channel: { id: updated.id, name: updated.name, kind: updated.kind } };
+  return { channel: { id: updated.id, name: updated.name, kind: updated.kind, slowMode: updated.slowModeSeconds } };
+});
+
+app.get("/admin/words", { preHandler: requireAdmin }, async () => {
+  const rows = await db.select().from(blockedWords).orderBy(blockedWords.word);
+  return { words: rows.map((r) => ({ id: r.id, word: r.word })) };
+});
+
+app.post("/admin/words", { preHandler: requireAdmin }, async (req, reply) => {
+  const word = (((req.body ?? {}) as Record<string, string>).word ?? "").trim().toLowerCase();
+  if (!word) return reply.code(400).send({ error: "word required" });
+  await db.insert(blockedWords).values({ word }).onConflictDoNothing();
+  return { ok: true };
+});
+
+app.delete("/admin/words/:id", { preHandler: requireAdmin }, async (req) => {
+  const id = (req.params as Record<string, string>).id;
+  await db.delete(blockedWords).where(eq(blockedWords.id, id));
+  return { ok: true };
 });
 
 app.delete("/channels/:id", { preHandler: requireAdmin }, async (req, reply) => {
