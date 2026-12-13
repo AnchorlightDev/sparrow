@@ -72,10 +72,15 @@ export const PRIVACY: LegalDoc = {
       "We do not share your personal information except as needed to run the service. Two external providers process limited information on our behalf: our email provider (Resend) delivers verification and password-reset emails, which means your email address passes through it; and Cloudflare carries network traffic to and from the service. These providers may process information outside Australia (APP 8). We do not disclose your personal information to anyone else, except where required or authorised by law."
     ] },
     { h: "Children and young people", body: [
-      "This community may include children and teenagers, and their safety is a priority. We ask that a parent or guardian consents to a young person's use of the service. We minimise the information we collect from everyone. We operate in line with the Online Safety Act 2021 (Cth), act on reports about a young person's safety, and will report serious concerns to the appropriate authorities. The eSafety Commissioner (esafety.gov.au) offers help and reporting options."
+      "This community may include children and teenagers, and their safety is a priority. We ask that a parent or guardian consents to a young person's use of the service. We minimise the information we collect from everyone. We operate in line with the Online Safety Act 2021 (Cth), act on reports about a young person's safety, and will report serious concerns to the appropriate authorities. The eSafety Commissioner (esafety.gov.au) offers help and reporting options.",
+      "Australian law in this area is developing. We are monitoring the Children\u2019s Online Privacy Code, registered by the OAIC in December 2026, which sets additional rules for online services likely to be accessed by children, and the Social Media Minimum Age framework under the Online Safety Act. We will adjust our practices and this policy as those obligations take effect."
     ] },
     { h: "How we protect it", body: [
       "Passwords are stored hashed, multi-factor authentication is required, and traffic to the service is encrypted in transit. We restrict who can access member information to what is needed for moderation and support."
+    ] },
+    { h: "Automated decisions and AI", body: [
+      "We do not use AI or automated decision-making to make decisions that significantly affect your rights. Our safety tools, such as the word filter and slow mode, apply simple pre-set rules, and moderation decisions (mutes, suspensions, bans and content removal) are made by our staff.",
+      "If we ever introduce automated or AI-assisted decision-making that could significantly affect a member, we will update this policy to describe the kinds of personal information used and the nature of those decisions, in line with the automated decision-making transparency obligation that applies under the Privacy Act from 10 December 2026."
     ] },
     { h: "Access and correction", body: [
       `You can ask to see the personal information we hold about you, and to correct it if it is wrong, in line with APPs 12 and 13. Contact us at ${CONTACT}. You can update your display name yourself in the app.`
