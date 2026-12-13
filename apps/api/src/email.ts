@@ -27,20 +27,20 @@ export async function sendMail({ to, subject, html }: SendArgs): Promise<void> {
 }
 
 function shell(heading: string, lines: string[], cta: { href: string; label: string }): string {
-  const body = lines.map((l) => `<p style="margin:0 0 14px;color:#2B2D31;font-size:15px;line-height:1.6">${l}</p>`).join("");
-  return `<!doctype html><html><body style="margin:0;background:#F7F7F2;padding:32px 0;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
+  const body = lines.map((l) => `<p style="margin:0 0 14px;color:#C9CAC4;font-size:15px;line-height:1.6">${l}</p>`).join("");
+  return `<!doctype html><html><body style="margin:0;background:#101113;padding:32px 0;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
-    <table role="presentation" width="480" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 10px 40px rgba(2,6,23,0.08)">
-      <tr><td style="background:#18191B;padding:22px 32px">
+    <table role="presentation" width="480" cellpadding="0" cellspacing="0" style="background:#202124;border:1px solid #3C3E40;border-radius:16px;overflow:hidden">
+      <tr><td style="background:#18191B;border-bottom:1px solid #3C3E40;padding:22px 32px">
         <span style="color:#B5CF72;font-size:18px;font-weight:700;letter-spacing:0.2px">Sparrow</span>
       </td></tr>
       <tr><td style="padding:32px">
-        <h1 style="margin:0 0 16px;color:#18191B;font-size:20px">${heading}</h1>
+        <h1 style="margin:0 0 16px;color:#EDEDE6;font-size:20px">${heading}</h1>
         ${body}
         <a href="${cta.href}" style="display:inline-block;margin-top:8px;background:#B5CF72;color:#18191B;text-decoration:none;padding:12px 22px;border-radius:10px;font-weight:600;font-size:15px">${cta.label}</a>
-        <p style="margin:22px 0 0;color:#94a3b8;font-size:13px;line-height:1.6">If the button does not work, copy this link into your browser:<br>${cta.href}</p>
+        <p style="margin:22px 0 0;color:#A6A8A4;font-size:13px;line-height:1.6">If the button does not work, copy this link into your browser:<br>${cta.href}</p>
       </td></tr>
-      <tr><td style="padding:18px 32px;background:#EDEFE7;color:#788D49;font-size:12px">Your people. Your conversations. Your freedom.</td></tr>
+      <tr><td style="padding:18px 32px;background:#2B2D31;color:#A6A8A4;font-size:12px">Your people. Your conversations. Your freedom.</td></tr>
     </table>
   </td></tr></table></body></html>`;
 }
@@ -69,7 +69,7 @@ export function mfaCodeEmail(code: string): { subject: string; html: string } {
   return {
     subject: `Your Sparrow sign-in code: ${code}`,
     html: shell("Your sign-in code", [
-      `Use this code to finish signing in: <strong style="font-size:22px;letter-spacing:3px;color:#18191B">${code}</strong>`,
+      `Use this code to finish signing in: <strong style="font-size:22px;letter-spacing:3px;color:#B5CF72">${code}</strong>`,
       "It expires in 10 minutes. If you did not try to sign in, you can ignore this email and consider changing your password."
     ], { href: "https://app.sparrowapp.au", label: "Open Sparrow" })
   };
