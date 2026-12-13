@@ -658,6 +658,22 @@ function typingLabel(names: string[]): string {
   return "Several people are typing...";
 }
 
+function Svg({ children, size = 16 }: { children: ReactNode; size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>;
+}
+const IconSearch = () => <Svg><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></Svg>;
+const IconSun = () => <Svg><circle cx="12" cy="12" r="5" /><line x1="12" y1="1" x2="12" y2="3" /><line x1="12" y1="21" x2="12" y2="23" /><line x1="4.2" y1="4.2" x2="5.6" y2="5.6" /><line x1="18.4" y1="18.4" x2="19.8" y2="19.8" /><line x1="1" y1="12" x2="3" y2="12" /><line x1="21" y1="12" x2="23" y2="12" /><line x1="4.2" y1="19.8" x2="5.6" y2="18.4" /><line x1="18.4" y1="5.6" x2="19.8" y2="4.2" /></Svg>;
+const IconMoon = () => <Svg><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></Svg>;
+const IconShield = () => <Svg><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></Svg>;
+const IconPin = () => <Svg><path d="M9 4h6l-1 5 3 3v2h-4v5l-1 1-1-1v-5H6v-2l3-3-1-5z" /></Svg>;
+const IconClock = () => <Svg><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15 14" /></Svg>;
+const IconMegaphone = () => <Svg><path d="M3 11v2l11 4V7L3 11z" /><path d="M14 9a3 3 0 0 1 0 6" /></Svg>;
+const IconGear = () => <Svg><circle cx="12" cy="12" r="3" /><path d="M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M19.1 4.9l-2.1 2.1 M7 17l-2.1 2.1" /></Svg>;
+const IconSmile = () => <Svg><circle cx="12" cy="12" r="9" /><path d="M8 14s1.5 2 4 2 4-2 4-2" /><line x1="9" y1="9" x2="9.01" y2="9" /><line x1="15" y1="9" x2="15.01" y2="9" /></Svg>;
+const IconPencil = () => <Svg><path d="M11 4H4v16h16v-7" /><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></Svg>;
+const IconTrash = () => <Svg><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6 M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></Svg>;
+const IconFlag = () => <Svg><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></Svg>;
+
 export function App() {
   const [mode, setMode] = useState<"login" | "register" | "forgot">("login");
   const [email, setEmail] = useState("");
@@ -1150,11 +1166,9 @@ export function App() {
         <div className="sidebar-head">
           <span className="ws-name">Sparrow</span>
           <div className="head-actions">
-            <button className="ghost" onClick={() => { setSearchResults([]); setSearchQ(""); setSearched(false); setShowSearch(true); }}>Search</button>
-            {user?.role === "admin" && <button className="ghost" onClick={() => setShowAdmin(true)}>Staff</button>}
-            <button className="ghost" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
-              {theme === "dark" ? "Light" : "Dark"}
-            </button>
+            <button className="ghost icon" title="Search" onClick={() => { setSearchResults([]); setSearchQ(""); setSearched(false); setShowSearch(true); }}><IconSearch /></button>
+            {user?.role === "admin" && <button className="ghost icon" title="Staff tools" onClick={() => setShowAdmin(true)}><IconShield /></button>}
+            <button className="ghost icon" title={theme === "dark" ? "Light mode" : "Dark mode"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <IconSun /> : <IconMoon />}</button>
           </div>
         </div>
         <div className="section-label">
@@ -1213,11 +1227,11 @@ export function App() {
           </div>
           <div className="channel-head-right">
             {isAnnouncement && <span className="slow-tag">announcement</span>}
-            {user?.role === "admin" && <button className="ghost" onClick={toggleAnnouncement}>{isAnnouncement ? "Make text" : "Announce"}</button>}
-            <button className="ghost" onClick={openPins}>Pins</button>
+            {user?.role === "admin" && <button className="ghost icon" title={isAnnouncement ? "Make text channel" : "Make announcement channel"} onClick={toggleAnnouncement}><IconMegaphone /></button>}
+            <button className="ghost icon" title="Pinned messages" onClick={openPins}><IconPin /></button>
             {(channels.find((c) => c.id === active)?.slowMode ?? 0) > 0 && <span className="slow-tag">slow {channels.find((c) => c.id === active)?.slowMode}s</span>}
-            {user?.role === "admin" && <button className="ghost" onClick={setSlowModeFor}>Slow</button>}
-            {user?.role === "admin" && <button className="ghost" onClick={manageChannel}>Manage</button>}
+            {user?.role === "admin" && <button className="ghost icon" title="Slow mode" onClick={setSlowModeFor}><IconClock /></button>}
+            {user?.role === "admin" && <button className="ghost icon" title="Manage channel" onClick={manageChannel}><IconGear /></button>}
             <span className="channel-meta">Self-hosted community</span>
           </div>
         </header>
@@ -1267,12 +1281,12 @@ export function App() {
                   )}
                 </div>
                 <div className="msg-actions">
-                  <button className="msg-act" title="React" onClick={() => setPickerFor(pickerFor === m.id ? "" : m.id)}>React</button>
-                  {user?.role === "admin" && <button className="msg-act" title="Pin" onClick={() => togglePin(m)}>{m.pinned ? "Unpin" : "Pin"}</button>}
+                  <button className="msg-act" title="React" onClick={() => setPickerFor(pickerFor === m.id ? "" : m.id)}><IconSmile /></button>
+                  {user?.role === "admin" && <button className="msg-act" title={m.pinned ? "Unpin" : "Pin"} onClick={() => togglePin(m)}><IconPin /></button>}
                   {m.authorId === user?.id
-                    ? <button className="msg-act" title="Edit" onClick={() => startEdit(m)}>Edit</button>
-                    : <button className="msg-act" title="Report" onClick={() => reportMessage(m)}>Report</button>}
-                  {(m.authorId === user?.id || user?.role === "admin") && <button className="msg-act danger" title="Delete" onClick={() => deleteMsg(m)}>Delete</button>}
+                    ? <button className="msg-act" title="Edit" onClick={() => startEdit(m)}><IconPencil /></button>
+                    : <button className="msg-act" title="Report" onClick={() => reportMessage(m)}><IconFlag /></button>}
+                  {(m.authorId === user?.id || user?.role === "admin") && <button className="msg-act danger" title="Delete" onClick={() => deleteMsg(m)}><IconTrash /></button>}
                 </div>
                 {pickerFor === m.id && (
                   <div className="emoji-picker">

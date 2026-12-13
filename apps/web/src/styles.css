@@ -345,3 +345,9 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 .mk-foot-links { display: flex; gap: 14px; }
 .mk-foot-links .link, .app-foot .link { font-size: 12px; }
 .app-foot .link { font-size: 11px; }
+
+/* icon buttons */
+.ghost.icon { padding: 6px 8px; display: inline-flex; align-items: center; justify-content: center; }
+.ghost svg { display: block; }
+.msg-act { display: inline-flex; align-items: center; justify-content: center; }
+.msg-act svg { display: block; }
