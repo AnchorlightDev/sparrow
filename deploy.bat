@@ -11,8 +11,16 @@ if errorlevel 1 (
   exit /b 1
 )
 
+REM Stamp the build with the current commit and version for the footer.
+set COMMIT=dev
+for /f "delims=" %%i in ('git rev-parse --short HEAD 2^>nul') do set COMMIT=%%i
+set VERSION=0.1.0
+for /f "delims=" %%i in ('node -p "require('./apps/web/package.json').version" 2^>nul') do set VERSION=%%i
+set VITE_COMMIT=%COMMIT%
+set VITE_VERSION=%VERSION%
+
 set CACHEBUST=%RANDOM%%RANDOM%%TIME:~6,5%
-echo Rebuilding Sparrow (CACHEBUST=%CACHEBUST%) ...
+echo Rebuilding Sparrow v%VERSION% (%COMMIT%) ...
 docker compose up -d --build
 if errorlevel 1 (
   echo.
@@ -21,5 +29,5 @@ if errorlevel 1 (
   exit /b 1
 )
 echo.
-echo Done. Sparrow is updated. Reload sparrowapp.au.
+echo Done. Sparrow v%VERSION% (%COMMIT%) is updated. Reload sparrowapp.au.
 pause

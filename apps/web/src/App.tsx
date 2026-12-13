@@ -13,6 +13,9 @@ function resolveGateway(): string {
 
 const GATEWAY_URL = resolveGateway();
 
+const APP_VERSION = (import.meta.env.VITE_VERSION as string) || "0.1.0";
+const APP_COMMIT = (import.meta.env.VITE_COMMIT as string) || "dev";
+
 const REACT_EMOJI = ["\u{1F44D}", "\u2764\uFE0F", "\u{1F602}", "\u{1F389}", "\u{1F64F}", "\u{1F62E}", "\u{1F622}", "\u{1F440}"];
 
 const AVATAR_COLORS = ["#6D43E7", "#3B82F6", "#22D3EE", "#8B5CF6", "#BD79FF", "#2DD4BF", "#F472B6", "#FBBF24"];
@@ -326,7 +329,8 @@ function MarketingLanding({ onLogin }: { onLogin: () => void }) {
       </section>
       <footer className="mk-footer">
         <img className="mk-logo" src="/sparrow-wordmark-dark.svg" alt="Sparrow" />
-        <span>Your people. Your conversations. Your freedom.</span>
+        <span className="mk-foot-tag">Your people. Your conversations. Your freedom.</span>
+        <span className="mk-foot-meta">v{APP_VERSION} · {APP_COMMIT} · © {new Date().getFullYear()} Anchorlight</span>
       </footer>
     </div>
   );
@@ -1046,6 +1050,7 @@ export function App() {
           </div>
           <button className="ghost me-edit" title="Profile" onClick={openSettings}>Edit</button>
         </div>
+        <div className="app-foot">v{APP_VERSION} · {APP_COMMIT} · © {new Date().getFullYear()} Anchorlight</div>
       </aside>
       {navOpen && <div className="nav-backdrop" onClick={() => setNavOpen(false)} />}
       <main className="main">
