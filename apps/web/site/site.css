@@ -93,3 +93,23 @@ h1, h2, h3, h4 { font-family: var(--display); font-weight: 700; letter-spacing: 
 .hero-mascot { display: block; width: 132px; height: 132px; margin: 0 auto 18px; }
 .band-pip { display: block; width: 92px; height: 92px; margin: 0 auto 18px; }
 @media (max-width: 760px) { .hero-mascot { width: 108px; height: 108px; } }
+
+/* comparison table (why page) */
+.compare { max-width: 880px; margin: 0 auto; padding: 20px 24px 92px; }
+.compare-table { border: 1px solid var(--border); border-radius: 16px; overflow: hidden; }
+.compare-row { display: grid; grid-template-columns: 1.3fr 1fr 1fr; align-items: center; }
+.compare-row + .compare-row { border-top: 1px solid var(--border); }
+.compare-row > span { padding: 14px 18px; font-size: 15px; }
+.compare-head { background: var(--surface); font-family: var(--display); font-weight: 700; }
+.c-label { color: var(--muted); }
+.c-spar { color: var(--text); background: rgba(181,207,114,.06); font-weight: 600; }
+.compare-head .c-spar { color: var(--signal); }
+.c-other { color: var(--muted); }
+@media (max-width: 680px) {
+  .compare-row { grid-template-columns: 1fr; }
+  .compare-row > span { padding: 10px 16px; }
+  .compare-head { display: none; }
+  .c-label { padding-bottom: 2px; color: var(--text); font-weight: 600; }
+  .c-spar::before { content: "Sparrow: "; color: var(--signal); font-weight: 600; }
+  .c-other::before { content: "Others: "; color: var(--muted); }
+}

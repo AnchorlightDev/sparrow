@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#18191B" />
+    <title>Why Sparrow · Built for your people, not a platform</title>
+    <meta name="description" content="Sparrow gives a community its own private, self-hosted home, with safety, privacy and ownership as the defaults instead of add-ons." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
+    <link rel="alternate icon" href="/favicon.ico?v=3" sizes="any" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3" />
+    <link rel="stylesheet" href="/site.css?v=3" />
+  </head>
+  <body>
+    <nav class="nav">
+      <a class="brand" href="/"><img src="/sparrow-wordmark-dark.svg?v=3" alt="Sparrow" /></a>
+      <div class="nav-links">
+        <a href="/why">Why Sparrow</a>
+        <a href="/#features">Features</a>
+        <a href="/#how">How it works</a>
+        <a class="btn" href="https://app.sparrowapp.au">Open app</a>
+      </div>
+    </nav>
+
+    <header class="hero">
+      <div class="hero-inner">
+        <p class="eyebrow">Why Sparrow</p>
+        <h1>Built for your people, not a platform.</h1>
+        <p class="sub">Most chat platforms are built to grow themselves. Sparrow is built to give one community a private home it actually owns, with safety and privacy as the defaults.</p>
+        <div class="cta">
+          <a class="btn primary" href="https://app.sparrowapp.au">Open Sparrow</a>
+          <a class="btn ghost" href="#compare">See the difference</a>
+        </div>
+      </div>
+    </header>
+
+    <section class="features">
+      <div class="section-head">
+        <h2>Three things we do differently</h2>
+      </div>
+      <div class="feature-grid">
+        <div class="feature">
+          <span class="feat-ic"><img src="/ic-privacy.svg" alt="" /></span>
+          <h3>Your space, your data</h3>
+          <p>Sparrow is self-hosted and single-tenant. Your members and messages live on your own server, not a vendor's cloud. Signing up needs only an email, never a phone number, and nothing about your members is sold or tracked.</p>
+        </div>
+        <div class="feature">
+          <span class="feat-ic"><img src="/ic-chat.svg" alt="" /></span>
+          <h3>Safe by default</h3>
+          <p>Two-factor sign-in and email verification are required before anyone can post, which shuts out most throwaway and bot accounts. Staff get reports, mute, ban, slow mode, a word filter and staff-only channels. There are no stranger direct messages to police.</p>
+        </div>
+        <div class="feature">
+          <span class="feat-ic"><img src="/ic-selfhosted.svg" alt="" /></span>
+          <h3>No dark patterns</h3>
+          <p>No ads, no engagement algorithm, no paid tier gating your uploads. Sparrow does not profit from keeping people scrolling, so it is not designed to. You run it, so the features and the limits are yours to set.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="compare" id="compare">
+      <div class="section-head">
+        <h2>Sparrow next to a big chat platform</h2>
+        <p>The usual trade-offs, and how a community-owned home avoids them.</p>
+      </div>
+      <div class="compare-table">
+        <div class="compare-row compare-head">
+          <span></span><span class="c-spar">Sparrow</span><span class="c-other">Big chat platforms</span>
+        </div>
+        <div class="compare-row"><span class="c-label">Where your data lives</span><span class="c-spar">Your own server</span><span class="c-other">The vendor's cloud</span></div>
+        <div class="compare-row"><span class="c-label">To sign up</span><span class="c-spar">Just an email</span><span class="c-other">Often email plus a phone number</span></div>
+        <div class="compare-row"><span class="c-label">Ads and tracking</span><span class="c-spar">None</span><span class="c-other">Ads, pixels, analytics</span></div>
+        <div class="compare-row"><span class="c-label">Communities you are exposed to</span><span class="c-spar">Only yours</span><span class="c-other">Millions of unmoderated ones</span></div>
+        <div class="compare-row"><span class="c-label">Messages from strangers</span><span class="c-spar">Off by design</span><span class="c-other">Open by default</span></div>
+        <div class="compare-row"><span class="c-label">Moderation</span><span class="c-spar">Your staff, your rules</span><span class="c-other">Varies server to server</span></div>
+        <div class="compare-row"><span class="c-label">Two-factor</span><span class="c-spar">Required for everyone</span><span class="c-other">Optional</span></div>
+        <div class="compare-row"><span class="c-label">Paywalls</span><span class="c-spar">None, you host it</span><span class="c-other">Pay for uploads and perks</span></div>
+      </div>
+    </section>
+
+    <section class="band">
+      <img class="band-pip" src="/sparrow/pip/svg/pip-success.svg" alt="" aria-hidden="true" />
+      <h2>Give your community a home it owns</h2>
+      <p>Private, safe and yours to run. That is the whole idea.</p>
+      <a class="btn primary" href="https://app.sparrowapp.au">Open Sparrow</a>
+    </section>
+
+    <footer class="footer">
+      <img class="foot-logo" src="/sparrow-wordmark-dark.svg?v=3" alt="Sparrow" />
+      <span class="foot-tag">Your people. Your conversations. Your freedom.</span>
+      <span class="foot-links"><a href="/terms">Terms</a><a href="/privacy">Privacy</a></span>
+      <span class="foot-meta">&copy; <span id="yr"></span> Anchorlight</span>
+    </footer>
+    <script>document.getElementById("yr").textContent = new Date().getFullYear();
+      if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())).catch(()=>{});</script>
+  </body>
+</html>
