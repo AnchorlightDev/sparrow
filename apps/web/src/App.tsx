@@ -1228,7 +1228,27 @@ export function App() {
           <div className="channel-head-right">
             {isAnnouncement && <span className="slow-tag">announcement</span>}
             {user?.role === "admin" && <button className="ghost icon" title={isAnnouncement ? "Make text channel" : "Make announcement channel"} onClick={toggleAnnouncement}><IconMegaphone /></button>}
-            <button className="ghost icon" title="Pinned messages" onClick={openPins}><IconPin /></button>
+            <div className="pin-anchor">
+              <button className="ghost icon" title="Pinned messages" onClick={openPins}><IconPin /></button>
+              {showPins && (
+                <>
+                  <div className="pop-backdrop" onClick={() => setShowPins(false)} />
+                  <div className="pin-pop" onClick={(e) => e.stopPropagation()}>
+                    <div className="pin-pop-head">Pinned in #{activeName}</div>
+                    {pins.length === 0 ? <p className="muted small">No pinned messages yet.</p> : (
+                      <ul className="pin-list">
+                        {pins.map((pm) => (
+                          <li key={pm.id}>
+                            <div className="pin-head"><span className="author">{pm.authorName}</span><span className="time">{timeOf(pm.createdAt)}</span></div>
+                            <div className="content">{renderRich(pm.content, user?.username ?? null)}</div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
             {(channels.find((c) => c.id === active)?.slowMode ?? 0) > 0 && <span className="slow-tag">slow {channels.find((c) => c.id === active)?.slowMode}s</span>}
             {user?.role === "admin" && <button className="ghost icon" title="Slow mode" onClick={setSlowModeFor}><IconClock /></button>}
             {user?.role === "admin" && <button className="ghost icon" title="Manage channel" onClick={manageChannel}><IconGear /></button>}
@@ -1317,24 +1337,6 @@ export function App() {
 
       {toast && <div className="toast">{toast}</div>}
       {showAdmin && user && <AdminPanel token={tokenRef.current} onClose={() => setShowAdmin(false)} />}
-      {showPins && (
-        <div className="modal-backdrop" onClick={() => setShowPins(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3 className="modal-title">Pinned in #{activeName}</h3>
-            {pins.length === 0 ? <p className="muted small">No pinned messages yet.</p> : (
-              <ul className="pin-list">
-                {pins.map((pm) => (
-                  <li key={pm.id}>
-                    <div className="pin-head"><span className="author">{pm.authorName}</span><span className="time">{timeOf(pm.createdAt)}</span></div>
-                    <div className="content">{renderRich(pm.content, user?.username ?? null)}</div>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <button className="link center" onClick={() => setShowPins(false)}>Close</button>
-          </div>
-        </div>
-      )}
       {showSearch && (
         <div className="modal-backdrop" onClick={() => setShowSearch(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>

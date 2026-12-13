@@ -351,3 +351,9 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 .ghost svg { display: block; }
 .msg-act { display: inline-flex; align-items: center; justify-content: center; }
 .msg-act svg { display: block; }
+
+/* pins dropdown anchored under the header pin button */
+.pin-anchor { position: relative; display: inline-flex; }
+.pop-backdrop { position: fixed; inset: 0; z-index: 40; }
+.pin-pop { position: absolute; top: calc(100% + 10px); right: 0; z-index: 50; width: 340px; max-width: 86vw; max-height: 60vh; overflow-y: auto; background: var(--sp-ui-surface); border: 1px solid var(--sp-ui-border); border-radius: var(--sp-radius-md); padding: 14px 16px; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.38); }
+.pin-pop-head { font-family: var(--sp-font-display); font-weight: 800; font-size: 14px; margin: 0 0 10px; }
