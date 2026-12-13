@@ -379,3 +379,7 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 /* muted banner (Pip) */
 .muted-banner { display: flex; align-items: center; gap: 10px; margin: 0 16px 8px; padding: 8px 12px; background: rgba(217, 134, 128, 0.12); border: 1px solid rgba(217, 134, 128, 0.35); border-radius: 10px; color: var(--sp-ui-danger); font-size: 13px; }
 .muted-banner img { width: 34px; height: 34px; flex: none; }
+
+/* ignored (blocked) messages */
+.ignored-msg { display: flex; align-items: center; gap: 8px; padding: 4px 12px; }
+.link.small { font-size: 12px; }

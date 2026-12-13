@@ -702,6 +702,7 @@ const IconSmile = () => <Svg><circle cx="12" cy="12" r="9" /><path d="M8 14s1.5 
 const IconPencil = () => <Svg><path d="M11 4H4v16h16v-7" /><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></Svg>;
 const IconTrash = () => <Svg><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6 M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></Svg>;
 const IconFlag = () => <Svg><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></Svg>;
+const IconEyeOff = () => <Svg><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" /><line x1="1" y1="1" x2="23" y2="23" /></Svg>;
 
 export function App() {
   const [mode, setMode] = useState<"login" | "register" | "forgot">("login");
@@ -735,6 +736,8 @@ export function App() {
   const [toast, setToast] = useState("");
   const [banned, setBanned] = useState(false);
   const [mutedNotice, setMutedNotice] = useState("");
+  const [ignored, setIgnored] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem("sparrow.ignored") || "[]"); } catch { return []; } });
+  function toggleIgnore(uid: string) { setIgnored((prev) => { const next = prev.includes(uid) ? prev.filter((x) => x !== uid) : [...prev, uid]; try { localStorage.setItem("sparrow.ignored", JSON.stringify(next)); } catch { /* ignore */ } return next; }); }
   const [editingId, setEditingId] = useState("");
   const [editDraft, setEditDraft] = useState("");
   const [pickerFor, setPickerFor] = useState("");
@@ -1348,6 +1351,9 @@ export function App() {
         )}
         <div className="messages">
           {messages.map((m, i) => {
+            if (ignored.includes(m.authorId)) {
+              return <div className="msg ignored-msg" key={m.id}><span className="muted small">Message hidden.</span> <button className="link small" onClick={() => toggleIgnore(m.authorId)}>Show {m.authorName}</button></div>;
+            }
             const prev = messages[i - 1];
             const grouped = i > 0 && prev?.authorId === m.authorId;
             return (
@@ -1390,6 +1396,7 @@ export function App() {
                   {m.authorId === user?.id
                     ? <button className="msg-act" title="Edit" onClick={() => startEdit(m)}><IconPencil /></button>
                     : <button className="msg-act" title="Report" onClick={() => reportMessage(m)}><IconFlag /></button>}
+                  {m.authorId !== user?.id && <button className="msg-act" title="Ignore this person" onClick={() => toggleIgnore(m.authorId)}><IconEyeOff /></button>}
                   {(m.authorId === user?.id || isStaff) && <button className="msg-act danger" title="Delete" onClick={() => deleteMsg(m)}><IconTrash /></button>}
                 </div>
                 {pickerFor === m.id && (
