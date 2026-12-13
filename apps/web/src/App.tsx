@@ -19,7 +19,7 @@ const APP_COMMIT = (import.meta.env.VITE_COMMIT as string) || "dev";
 
 const REACT_EMOJI = ["\u{1F44D}", "\u2764\uFE0F", "\u{1F602}", "\u{1F389}", "\u{1F64F}", "\u{1F62E}", "\u{1F622}", "\u{1F440}"];
 
-const AVATAR_COLORS = ["#6D43E7", "#3B82F6", "#22D3EE", "#8B5CF6", "#BD79FF", "#2DD4BF", "#F472B6", "#FBBF24"];
+const AVATAR_COLORS = ["#B5CF72", "#788D49", "#7FB0A5", "#D9A760", "#D98680", "#8A94A6", "#C4B37A", "#9DB96B"];
 
 function colorFor(name: string): string {
   let hash = 0;

@@ -151,7 +151,7 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 .inline { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 
 /* ---------- landing polish ---------- */
-.auth { position: relative; background: radial-gradient(circle at 72% 38%, rgba(109, 67, 231, 0.20), transparent 60%), var(--sp-ui-bg); }
+.auth { position: relative; background: radial-gradient(circle at 72% 38%, rgba(181, 207, 114, 0.20), transparent 60%), var(--sp-ui-bg); }
 .auth-card { position: relative; z-index: 1; background: var(--sp-ui-surface-raised); border: 1px solid var(--sp-ui-border); border-radius: var(--sp-radius-lg); padding: 36px 32px; box-shadow: 0 24px 70px rgba(0, 0, 0, 0.35); }
 .auth-logo { height: 30px; width: auto; display: block; margin-bottom: 22px; }
 .hero-content { max-width: 600px; }
@@ -162,7 +162,7 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 }
 
 /* ---------- email verification + reset ---------- */
-.notice { color: #6D43E7; background: rgba(109, 67, 231, 0.12); border-radius: 10px; padding: 10px 12px; margin: 0 0 14px; }
+.notice { color: var(--sp-ui-primary); background: rgba(181, 207, 114, 0.14); border-radius: 10px; padding: 10px 12px; margin: 0 0 14px; }
 .verify-banner { display: flex; align-items: center; gap: 10px; padding: 10px 16px; font-size: 14px; background: rgba(251, 191, 36, 0.14); color: #92650a; border-bottom: 1px solid rgba(251, 191, 36, 0.3); }
 [data-theme="dark"] .verify-banner { color: #fcd34d; }
 .verify-banner .link { color: inherit; text-decoration: underline; }
@@ -183,8 +183,8 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 .channel-head-right { display: flex; align-items: center; gap: 10px; }
 
 .mention { color: var(--sp-ui-primary); font-weight: 600; }
-.mention.me { background: rgba(109, 67, 231, 0.18); border-radius: 4px; padding: 0 3px; }
-.mention-hit { background: rgba(109, 67, 231, 0.08); border-radius: 8px; }
+.mention.me { background: rgba(181, 207, 114, 0.18); border-radius: 4px; padding: 0 3px; }
+.mention-hit { background: rgba(181, 207, 114, 0.08); border-radius: 8px; }
 
 .msg { position: relative; }
 .msg-actions { position: absolute; top: -10px; right: 8px; display: none; gap: 4px; background: var(--sp-ui-surface-raised); border: 1px solid var(--sp-ui-border); border-radius: 8px; padding: 2px; }
@@ -231,20 +231,20 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 }
 
 /* ---------- splash + marketing homepage ---------- */
-.splash { min-height: 100dvh; display: grid; place-items: center; background: linear-gradient(140deg, #6D43E7 0%, #3B82F6 55%, #22D3EE 100%); }
+.splash { min-height: 100dvh; display: grid; place-items: center; background: radial-gradient(1200px 600px at 50% -10%, rgba(181,207,114,0.18), transparent 60%), linear-gradient(160deg, #202124 0%, #18191B 55%, #101113 100%); }
 .splash img { height: 38px; width: auto; opacity: 0.95; }
 
 .mk { height: 100dvh; overflow-y: auto; background: var(--sp-ui-bg); color: var(--sp-ui-text); }
-.mk-nav { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; padding: 16px 24px; background: rgba(11, 18, 32, 0.72); backdrop-filter: blur(10px); border-bottom: 1px solid var(--sp-ui-border); }
+.mk-nav { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; padding: 16px 24px; background: rgba(20, 21, 23, 0.72); backdrop-filter: blur(10px); border-bottom: 1px solid var(--sp-ui-border); }
 .mk-logo { height: 26px; width: auto; }
-.mk-login { background: #fff; color: #0B1220; padding: 9px 18px; }
+.mk-login { background: var(--sp-ui-primary); color: var(--sp-ui-on-primary); padding: 9px 18px; }
 
-.mk-hero { position: relative; overflow: hidden; min-height: 82dvh; display: flex; align-items: center; justify-content: center; text-align: center; padding: 72px 24px; background: linear-gradient(140deg, #6D43E7 0%, #3B82F6 55%, #22D3EE 100%); }
+.mk-hero { position: relative; overflow: hidden; min-height: 82dvh; display: flex; align-items: center; justify-content: center; text-align: center; padding: 72px 24px; background: radial-gradient(1200px 600px at 50% -10%, rgba(181,207,114,0.18), transparent 60%), linear-gradient(160deg, #202124 0%, #18191B 55%, #101113 100%); }
 .mk-hero-inner { position: relative; z-index: 2; max-width: 720px; }
 .mk-title { font-family: var(--sp-font-display); font-weight: 800; font-size: clamp(40px, 8vw, 72px); line-height: 1.02; color: #fff; margin: 0 0 18px; }
 .mk-sub { font-size: clamp(16px, 2.4vw, 20px); line-height: 1.5; color: rgba(255, 255, 255, 0.92); margin: 0 auto 30px; max-width: 560px; }
 .mk-cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
-.mk-primary { background: #fff; color: #0B1220; padding: 14px 26px; font-size: 16px; }
+.mk-primary { background: var(--sp-ui-primary); color: var(--sp-ui-on-primary); padding: 14px 26px; font-size: 16px; }
 .mk-ghost { background: transparent; color: #fff; border: 1px solid rgba(255, 255, 255, 0.55); padding: 14px 26px; font-size: 16px; }
 .mk-note { margin: 22px 0 0; color: rgba(255, 255, 255, 0.78); font-size: 14px; }
 
@@ -270,7 +270,7 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 .edit-actions { display: flex; gap: 6px; }
 
 /* ---------- loading screen (Pip) ---------- */
-.loading { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; position: relative; overflow: hidden; background: linear-gradient(140deg, #6D43E7 0%, #3B82F6 55%, #22D3EE 100%); }
+.loading { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; position: relative; overflow: hidden; background: radial-gradient(1200px 600px at 50% -10%, rgba(181,207,114,0.18), transparent 60%), linear-gradient(160deg, #202124 0%, #18191B 55%, #101113 100%); }
 .loading-sky { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .pip-flight { position: absolute; top: 32%; left: 0; animation: fly 7s linear infinite; }
 .loading .bird.pip { overflow: visible; }
@@ -293,7 +293,7 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 /* ---------- reactions ---------- */
 .reactions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .reaction { display: inline-flex; align-items: center; gap: 5px; background: var(--sp-ui-surface); border: 1px solid var(--sp-ui-border); border-radius: 999px; padding: 2px 9px; font-size: 13px; line-height: 1.6; cursor: pointer; }
-.reaction.mine { background: rgba(109, 67, 231, 0.18); border-color: var(--sp-ui-primary); }
+.reaction.mine { background: rgba(181, 207, 114, 0.18); border-color: var(--sp-ui-primary); }
 .reaction-n { color: var(--sp-ui-text-muted); font-weight: 600; }
 .reaction.mine .reaction-n { color: var(--sp-ui-text); }
 .emoji-picker { position: absolute; top: 16px; right: 8px; display: flex; gap: 2px; background: var(--sp-ui-surface-raised); border: 1px solid var(--sp-ui-border); border-radius: 10px; padding: 4px; z-index: 5; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3); }
@@ -315,7 +315,7 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 .typing-line { padding: 2px 20px 0; font-size: 12px; color: var(--sp-ui-text-muted); min-height: 16px; }
 
 /* ---------- pinned messages ---------- */
-.pin-tag { font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--sp-ui-primary); background: rgba(109, 67, 231, 0.14); padding: 1px 6px; border-radius: 999px; }
+.pin-tag { font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--sp-ui-primary); background: rgba(181, 207, 114, 0.14); padding: 1px 6px; border-radius: 999px; }
 .pin-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
 .pin-list li { padding: 10px 12px; border: 1px solid var(--sp-ui-border); border-radius: 12px; }
 .pin-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }

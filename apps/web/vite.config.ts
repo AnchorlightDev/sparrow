@@ -14,6 +14,7 @@ export default defineConfig({
     VitePWA({
       registerType: "autoUpdate",
       workbox: {
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
@@ -30,8 +31,8 @@ export default defineConfig({
         name: "Sparrow",
         short_name: "Sparrow",
         description: "Every voice matters.",
-        theme_color: "#0B1220",
-        background_color: "#0B1220",
+        theme_color: "#18191B",
+        background_color: "#18191B",
         display: "standalone",
         start_url: "/",
         icons: [

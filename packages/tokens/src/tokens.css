@@ -1,59 +1,70 @@
-/* Sparrow brand v2.0 - approved violet/azure direction. No remote fonts or telemetry. */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("/fonts/inter-latin-wght-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Space Grotesk";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 300 700;
+  src: url("/fonts/space-grotesk-latin-wght-normal.woff2") format("woff2");
+}
+/* Sparrow brand v3.0 "Signal" - olive/signal-green on warm charcoal. No remote fonts or telemetry. */
 :root {
-  --sp-violet: #8B5CF6;
-  --sp-azure: #3B82F6;
-  --sp-aqua: #22D3EE;
-  --sp-midnight: #0B1220;
-  --sp-slate: #1F2937;
-  --sp-white: #F8FAFC;
-  --sp-ink: #111827;
-  --sp-primary: #6D43E7;
-  --sp-deep-violet: #4F2BF0;
-  --sp-lilac: #BD79FF;
-  --sp-light-bg: #F4F5FB;
-  --sp-muted-dark: #A8B3C9;
-  --sp-muted-light: #526079;
+  --sp-signal: #B5CF72;
+  --sp-olive: #788D49;
+  --sp-charcoal: #18191B;
+  --sp-deep: #101113;
+  --sp-slate: #2B2D31;
+  --sp-mist: #EDEDE6;
+  --sp-aqua: #B5CF72;        /* legacy alias -> signal */
+  --sp-midnight: #18191B;    /* legacy alias -> charcoal */
   --sp-font: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --sp-font-display: "Inter Display", Inter, system-ui, sans-serif;
-  --sp-radius-sm: 8px;
-  --sp-radius-md: 12px;
-  --sp-radius-lg: 20px;
-  --sp-gradient: linear-gradient(125deg,#A65BFA 0%,#6438F4 45%,#3B82F6 76%,#22D3EE 100%);
+  --sp-font-display: "Space Grotesk", Inter, system-ui, sans-serif;
+  --sp-radius-sm: 6px;
+  --sp-radius-md: 10px;
+  --sp-radius-lg: 16px;
+  --sp-gradient: linear-gradient(125deg,#C4DA86 0%,#B5CF72 45%,#788D49 100%);
   --sp-space: 4px;
 }
 :root, [data-theme="dark"] {
-  --sp-ui-bg: #0B1220;
-  --sp-ui-surface: #121A2C;
-  --sp-ui-surface-raised: #1B2439;
-  --sp-ui-sidebar: #0F172A;
-  --sp-ui-border: #34405A;
-  --sp-ui-text: #F8FAFC;
-  --sp-ui-text-muted: #A8B3C9;
-  --sp-ui-primary: #6D43E7;
-  --sp-ui-on-primary: #FFFFFF;
-  --sp-ui-link: #B9A5FF;
-  --sp-ui-focus: #22D3EE;
-  --sp-ui-selected: #36246E;
-  --sp-ui-success: #4ADE80;
-  --sp-ui-warning: #FBBF24;
-  --sp-ui-danger: #F87171;
+  --sp-ui-bg: #18191B;
+  --sp-ui-surface: #202124;
+  --sp-ui-surface-raised: #2B2D31;
+  --sp-ui-sidebar: #141517;
+  --sp-ui-border: #3C3E40;
+  --sp-ui-text: #EDEDE6;
+  --sp-ui-text-muted: #A6A8A4;
+  --sp-ui-primary: #B5CF72;
+  --sp-ui-on-primary: #18191B;
+  --sp-ui-link: #B5CF72;
+  --sp-ui-focus: #B5CF72;
+  --sp-ui-selected: #343D24;
+  --sp-ui-selected-text: #B5CF72;
+  --sp-ui-success: #B5CF72;
+  --sp-ui-warning: #E3B341;
+  --sp-ui-danger: #D98680;
   color-scheme: dark;
 }
 [data-theme="light"] {
-  --sp-ui-bg: #F4F5FB;
+  --sp-ui-bg: #F7F7F2;
   --sp-ui-surface: #FFFFFF;
-  --sp-ui-surface-raised: #E9ECF7;
-  --sp-ui-sidebar: #EEF0F8;
-  --sp-ui-border: #CBD2E4;
-  --sp-ui-text: #111827;
-  --sp-ui-text-muted: #526079;
-  --sp-ui-primary: #6D43E7;
+  --sp-ui-surface-raised: #E5E8DE;
+  --sp-ui-sidebar: #EDEFE7;
+  --sp-ui-border: #D9DCD3;
+  --sp-ui-text: #18191B;
+  --sp-ui-text-muted: #565B53;
+  --sp-ui-primary: #50652D;
   --sp-ui-on-primary: #FFFFFF;
-  --sp-ui-link: #5533C7;
-  --sp-ui-focus: #5533C7;
-  --sp-ui-selected: #E7E0FC;
-  --sp-ui-success: #166534;
-  --sp-ui-warning: #92400E;
-  --sp-ui-danger: #B91C1C;
+  --sp-ui-link: #50652D;
+  --sp-ui-focus: #50652D;
+  --sp-ui-selected: #DFE9CA;
+  --sp-ui-selected-text: #35451B;
+  --sp-ui-success: #50652D;
+  --sp-ui-warning: #8A6D1E;
+  --sp-ui-danger: #A53836;
   color-scheme: light;
 }
