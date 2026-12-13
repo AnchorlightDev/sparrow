@@ -1,7 +1,7 @@
 import Fastify from "fastify";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
-import { eq, and, gt, desc, sql, isNotNull } from "drizzle-orm";
+import { eq, and, gt, desc, sql, isNotNull, isNull, ilike } from "drizzle-orm";
 import { db, users, messages, workspaces, channels, usernameLocks, emailTokens, mfaRecoveryCodes, mfaEmailCodes, reports, blockedWords } from "@sparrow/db";
 import { signToken, verifyToken, type TokenPayload } from "@sparrow/shared/token";
 import type { User } from "@sparrow/shared";
@@ -402,6 +402,20 @@ app.patch("/channels/:id", { preHandler: requireAdmin }, async (req, reply) => {
   const [updated] = await db.update(channels).set(set).where(eq(channels.id, id)).returning();
   if (!updated) return reply.code(404).send({ error: "no such channel" });
   return { channel: { id: updated.id, name: updated.name, kind: updated.kind, slowMode: updated.slowModeSeconds } };
+});
+
+app.get("/search", { preHandler: requireVerified }, async (req) => {
+  const q = ((req.query as Record<string, string>)?.q ?? "").trim();
+  if (q.length < 2) return { results: [] };
+  const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+  const rows = await db.select({ id: messages.id, channelId: messages.channelId, channelName: channels.name, authorName: users.displayName, content: messages.content, createdAt: messages.createdAt })
+    .from(messages)
+    .innerJoin(users, eq(messages.authorId, users.id))
+    .innerJoin(channels, eq(messages.channelId, channels.id))
+    .where(and(ilike(messages.content, like), isNull(messages.deletedAt)))
+    .orderBy(desc(messages.createdAt))
+    .limit(50);
+  return { results: rows.map((r) => ({ id: r.id, channelId: r.channelId, channelName: r.channelName, authorName: r.authorName, content: r.content, createdAt: r.createdAt.toISOString() })) };
 });
 
 app.get("/channels/:id/pins", { preHandler: requireAuth }, async (req) => {

@@ -155,3 +155,8 @@ export interface PinnedMessage { id: string; content: string; authorName: string
 export async function channelPins(token: string, channelId: string): Promise<PinnedMessage[]> {
   return (await request<{ pins: PinnedMessage[] }>(`/channels/${channelId}/pins`, { token })).pins;
 }
+
+export interface SearchResult { id: string; channelId: string; channelName: string; authorName: string; content: string; createdAt: string; }
+export async function searchMessages(token: string, q: string): Promise<SearchResult[]> {
+  return (await request<{ results: SearchResult[] }>(`/search?q=${encodeURIComponent(q)}`, { token })).results;
+}

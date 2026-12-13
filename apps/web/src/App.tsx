@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry } from "@sparrow/shared";
-import { register, login, getMe, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, renameChannel, deleteChannel, adminStats, setChannelSlow, adminWords, addWord, removeWord, channelPins, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type PinnedMessage } from "./api";
+import { register, login, getMe, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, renameChannel, deleteChannel, adminStats, setChannelSlow, adminWords, addWord, removeWord, channelPins, searchMessages, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type PinnedMessage, type SearchResult } from "./api";
 import QRCode from "qrcode";
 
 function resolveGateway(): string {
@@ -665,6 +665,11 @@ export function App() {
   const [typing, setTyping] = useState<Record<string, string>>({});
   const [showPins, setShowPins] = useState(false);
   const [pins, setPins] = useState<PinnedMessage[]>([]);
+  const [showSearch, setShowSearch] = useState(false);
+  const [searchQ, setSearchQ] = useState("");
+  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [searched, setSearched] = useState(false);
   const [path, setPath] = useState(window.location.pathname);
   const [booting, setBooting] = useState(() => {
     try { return !window.location.pathname.startsWith("/reset") && !!localStorage.getItem("sparrow.token"); } catch { return false; }
@@ -906,6 +911,15 @@ export function App() {
     catch { setToast("Could not load pinned messages."); }
   }
 
+  async function doSearch() {
+    const q = searchQ.trim();
+    if (q.length < 2) return;
+    setSearching(true);
+    try { setSearchResults(await searchMessages(tokenRef.current, q)); setSearched(true); }
+    catch { setToast("Search failed."); }
+    finally { setSearching(false); }
+  }
+
   async function manageChannel() {
     const input = window.prompt(`Manage #${activeName}. Type a new name to rename it, or type DELETE to remove it:`, activeName);
     if (input === null) return;
@@ -1069,6 +1083,7 @@ export function App() {
         <div className="sidebar-head">
           <span className="ws-name">Sparrow</span>
           <div className="head-actions">
+            <button className="ghost" onClick={() => { setSearchResults([]); setSearchQ(""); setSearched(false); setShowSearch(true); }}>Search</button>
             {user?.role === "admin" && <button className="ghost" onClick={() => setShowAdmin(true)}>Staff</button>}
             <button className="ghost" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
               {theme === "dark" ? "Light" : "Dark"}
@@ -1221,6 +1236,31 @@ export function App() {
               </ul>
             )}
             <button className="link center" onClick={() => setShowPins(false)}>Close</button>
+          </div>
+        </div>
+      )}
+      {showSearch && (
+        <div className="modal-backdrop" onClick={() => setShowSearch(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3 className="modal-title">Search messages</h3>
+            <div className="inline">
+              <input className="input" autoFocus placeholder="Search across channels..." value={searchQ}
+                onChange={(e) => setSearchQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && doSearch()} />
+              <button className="button" onClick={doSearch} disabled={searching}>{searching ? "..." : "Search"}</button>
+            </div>
+            {searchResults.length === 0 ? (
+              <p className="muted small">{searched ? "No matches." : "Type at least two characters and press Enter."}</p>
+            ) : (
+              <ul className="search-list">
+                {searchResults.map((r) => (
+                  <li key={r.id} onClick={() => { joinChannel(r.channelId); setShowSearch(false); }}>
+                    <div className="search-meta"># {r.channelName} · {r.authorName} · {timeOf(r.createdAt)}</div>
+                    <div className="search-snippet">{r.content}</div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <button className="link center" onClick={() => setShowSearch(false)}>Close</button>
           </div>
         </div>
       )}

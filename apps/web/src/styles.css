@@ -319,3 +319,10 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 .pin-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
 .pin-list li { padding: 10px 12px; border: 1px solid var(--sp-ui-border); border-radius: 12px; }
 .pin-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+
+/* ---------- message search ---------- */
+.search-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; max-height: 52vh; overflow-y: auto; }
+.search-list li { padding: 10px 12px; border: 1px solid var(--sp-ui-border); border-radius: 12px; cursor: pointer; }
+.search-list li:hover { background: var(--sp-ui-selected); }
+.search-meta { font-size: 12px; color: var(--sp-ui-text-muted); margin-bottom: 3px; }
+.search-snippet { font-size: 14px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
