@@ -524,10 +524,14 @@ async function bootstrap() {
   if (!existing.length) await db.insert(channels).values({ workspaceId: ws.id, name: "general" });
 }
 
-try {
-  await bootstrap();
-  await app.listen({ port: env.API_PORT, host: "0.0.0.0" });
-} catch (err) {
-  app.log.error(err);
-  process.exit(1);
+export { app, bootstrap };
+
+if (process.env.SPARROW_SKIP_LISTEN !== "1") {
+  try {
+    await bootstrap();
+    await app.listen({ port: env.API_PORT, host: "0.0.0.0" });
+  } catch (err) {
+    app.log.error(err);
+    process.exit(1);
+  }
 }

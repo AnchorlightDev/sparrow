@@ -15,11 +15,14 @@
     "dev:app": "pnpm -r --parallel dev",
     "tunnel": "cloudflared tunnel --config infra/cloudflared/config.yml run sparrow",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:integration": "RUN_DB_TESTS=1 vitest run"
   },
   "devDependencies": {
     "concurrently": "^9.1.0",
-    "vitest": "^2.1.9"
+    "vitest": "^2.1.9",
+    "@electric-sql/pglite": "^0.6.3",
+    "@electric-sql/pglite-socket": "^0.3.3"
   },
   "pnpm": {
     "overrides": {

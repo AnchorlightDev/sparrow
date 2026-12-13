@@ -19,3 +19,5 @@ jobs:
           cache: pnpm
       - run: pnpm install --no-frozen-lockfile
       - run: pnpm test
+        env:
+          RUN_DB_TESTS: "1"

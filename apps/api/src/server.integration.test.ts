@@ -1,0 +1,121 @@
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { eq } from "drizzle-orm";
+import { signToken } from "@sparrow/shared/token";
+
+// DB-backed integration tests. Gated on RUN_DB_TESTS so the default unit run
+// stays fast; CI sets RUN_DB_TESTS=1. Uses PGlite (Postgres compiled to WASM)
+// over a socket, so no native binary, external database or service is required.
+const RUN = process.env.RUN_DB_TESTS === "1";
+const PORT = 59441;
+const SECRET = "integration-secret";
+
+let server: any;
+let pdb: any;
+let app: any;
+let db: any;
+let users: any;
+let channels: any;
+let workspaces: any;
+const ids: Record<string, string> = {};
+
+function tok(userId: string, role: string): string {
+  return signToken({ userId, displayName: role, exp: Date.now() + 3_600_000, role }, SECRET);
+}
+function inject(method: string, url: string, token?: string, body?: unknown) {
+  const headers: Record<string, string> = {};
+  if (token) headers.authorization = `Bearer ${token}`;
+  if (body !== undefined) headers["content-type"] = "application/json";
+  return app.inject({ method, url, headers, payload: body });
+}
+
+(RUN ? describe : describe.skip)("api integration: moderator role and permissions", () => {
+  beforeAll(async () => {
+    const { PGlite } = await import("@electric-sql/pglite");
+    const { PGLiteSocketServer } = await import("@electric-sql/pglite-socket");
+    pdb = await PGlite.create();
+    server = new PGLiteSocketServer({ db: pdb, port: PORT, host: "127.0.0.1" });
+    await server.start();
+
+    process.env.DATABASE_URL = `postgres://sparrow@127.0.0.1:${PORT}/postgres`;
+    process.env.GATEWAY_TOKEN_SECRET = SECRET;
+    process.env.SESSION_SECRET = "test-session-secret";
+    process.env.SPARROW_SKIP_LISTEN = "1";
+    process.env.ADMIN_EMAILS = "";
+
+    await import("@sparrow/db/push");
+    const api = await import("./index.js");
+    app = api.app;
+    await api.bootstrap();
+
+    const m: any = await import("@sparrow/db");
+    db = m.db; users = m.users; channels = m.channels; workspaces = m.workspaces;
+
+    const seed = async (email: string, role: string) => {
+      const [r] = await db.insert(users).values({ email, displayName: email, passwordHash: "x:y", role }).returning();
+      return r.id as string;
+    };
+    ids.admin = await seed("admin@t.co", "admin");
+    ids.mod = await seed("mod@t.co", "moderator");
+    ids.member = await seed("member@t.co", "member");
+    ids.mod2 = await seed("mod2@t.co", "moderator");
+  }, 120_000);
+
+  afterAll(async () => {
+    try { await app?.close(); } catch { /* noop */ }
+    try { await server?.stop(); } catch { /* noop */ }
+    try { await pdb?.close(); } catch { /* noop */ }
+  });
+
+  it("blocks a member from the staff members list", async () => {
+    expect((await inject("GET", "/admin/members", tok(ids.member, "member"))).statusCode).toBe(403);
+  });
+  it("lets a moderator list members", async () => {
+    expect((await inject("GET", "/admin/members", tok(ids.mod, "moderator"))).statusCode).toBe(200);
+  });
+  it("lets an admin list members", async () => {
+    expect((await inject("GET", "/admin/members", tok(ids.admin, "admin"))).statusCode).toBe(200);
+  });
+
+  it("stops a moderator from changing roles", async () => {
+    expect((await inject("POST", `/admin/members/${ids.member}/role`, tok(ids.mod, "moderator"), { role: "moderator" })).statusCode).toBe(403);
+  });
+  it("lets an admin promote a member, then demote", async () => {
+    expect((await inject("POST", `/admin/members/${ids.member}/role`, tok(ids.admin, "admin"), { role: "moderator" })).statusCode).toBe(200);
+    expect((await inject("POST", `/admin/members/${ids.member}/role`, tok(ids.admin, "admin"), { role: "member" })).statusCode).toBe(200);
+  });
+
+  it("lets a moderator mute a member", async () => {
+    expect((await inject("POST", `/admin/members/${ids.member}/mute`, tok(ids.mod, "moderator"), { minutes: 5 })).statusCode).toBe(200);
+    await inject("POST", `/admin/members/${ids.member}/unmute`, tok(ids.mod, "moderator"), {});
+  });
+  it("stops a moderator from banning another moderator", async () => {
+    expect((await inject("POST", `/admin/members/${ids.mod2}/ban`, tok(ids.mod, "moderator"), {})).statusCode).toBe(400);
+  });
+  it("stops anyone from moderating an admin", async () => {
+    expect((await inject("POST", `/admin/members/${ids.admin}/ban`, tok(ids.admin, "admin"), {})).statusCode).toBe(400);
+  });
+
+  it("hides staff-only channels from members but shows them to staff", async () => {
+    const [ws] = await db.select().from(workspaces).where(eq(workspaces.slug, "main"));
+    await db.insert(channels).values({ workspaceId: ws.id, name: "staff-room", visibility: "staff" });
+    const asMember = JSON.parse((await inject("GET", "/channels", tok(ids.member, "member"))).body).channels.map((c: any) => c.name);
+    const asAdmin = JSON.parse((await inject("GET", "/channels", tok(ids.admin, "admin"))).body).channels.map((c: any) => c.name);
+    expect(asMember).not.toContain("staff-room");
+    expect(asAdmin).toContain("staff-room");
+  });
+
+  it("keeps the word filter admin-only", async () => {
+    expect((await inject("GET", "/admin/words", tok(ids.mod, "moderator"))).statusCode).toBe(403);
+    expect((await inject("GET", "/admin/words", tok(ids.admin, "admin"))).statusCode).toBe(200);
+  });
+
+  it("gives staff the open report count", async () => {
+    const r = await inject("GET", "/admin/reports/count", tok(ids.mod, "moderator"));
+    expect(r.statusCode).toBe(200);
+    expect(JSON.parse(r.body)).toHaveProperty("count");
+  });
+
+  it("rejects an unauthenticated request", async () => {
+    expect((await inject("GET", "/admin/members")).statusCode).toBe(401);
+  });
+});
