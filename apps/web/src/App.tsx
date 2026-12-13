@@ -691,6 +691,10 @@ export function App() {
   const endRef = useRef<HTMLDivElement | null>(null);
   const typingTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const lastTypingSent = useRef(0);
+  const everConnectedRef = useRef(false);
+  const reconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const keepaliveRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const reconnectAttempts = useRef(0);
 
   useEffect(() => { document.documentElement.setAttribute("data-theme", theme); }, [theme]);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
@@ -721,6 +725,7 @@ export function App() {
   useEffect(() => { if (connected) setBooting(false); }, [connected]);
 
   function connect(token: string) {
+    if (reconnectRef.current) { clearTimeout(reconnectRef.current); reconnectRef.current = null; }
     const socket = new WebSocket(GATEWAY_URL);
     socketRef.current = socket;
     socket.onopen = () => socket.send(JSON.stringify({ type: "auth", token } satisfies ClientMessage));
@@ -728,8 +733,12 @@ export function App() {
       const msg: ServerMessage = JSON.parse(event.data);
       if (msg.type === "auth.ok") {
         setConnected(true);
+        everConnectedRef.current = true;
+        reconnectAttempts.current = 0;
         socket.send(JSON.stringify({ type: "channel.join", channelId: activeRef.current } satisfies ClientMessage));
-      } else if (msg.type === "auth.error") { setError(msg.reason); localStorage.removeItem("sparrow.token"); }
+        if (keepaliveRef.current) clearInterval(keepaliveRef.current);
+        keepaliveRef.current = setInterval(() => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "presence.ping" } satisfies ClientMessage)); }, 25000);
+      } else if (msg.type === "auth.error") { setError(msg.reason); localStorage.removeItem("sparrow.token"); everConnectedRef.current = false; setUser(null); socket.close(); }
       else if (msg.type === "history") { if (msg.channelId === activeRef.current) setMessages(msg.messages); }
       else if (msg.type === "message.new") { if (msg.message.channelId === activeRef.current) { setMessages((prev) => [...prev, msg.message]); setTyping((t) => { if (!t[msg.message.authorId]) return t; const n = { ...t }; delete n[msg.message.authorId]; return n; }); } }
       else if (msg.type === "presence.update") setOnline(msg.online);
@@ -741,7 +750,16 @@ export function App() {
       else if (msg.type === "typing") { if (msg.channelId === activeRef.current) { const uid = msg.userId, dn = msg.displayName; setTyping((t) => ({ ...t, [uid]: dn })); clearTimeout(typingTimers.current[uid]); typingTimers.current[uid] = setTimeout(() => setTyping((t) => { const n = { ...t }; delete n[uid]; return n; }), 4000); } }
       else if (msg.type === "error") setToast(msg.reason);
     };
-    socket.onclose = () => setConnected(false);
+    socket.onclose = () => {
+      if (socketRef.current !== socket) return;
+      setConnected(false);
+      if (keepaliveRef.current) { clearInterval(keepaliveRef.current); keepaliveRef.current = null; }
+      if (tokenRef.current && localStorage.getItem("sparrow.token")) {
+        const delay = Math.min(1000 * 2 ** reconnectAttempts.current, 15000);
+        reconnectAttempts.current += 1;
+        reconnectRef.current = setTimeout(() => connect(tokenRef.current), delay);
+      }
+    };
   }
 
   async function restoreSession(token: string) {
@@ -989,12 +1007,12 @@ export function App() {
     return <VerifyWall email={user.email}
       onCheck={async () => { try { const { user: fresh } = await getMe(tokenRef.current); if (fresh.emailVerified) { await enterApp(tokenRef.current, fresh); } else { setToast("Not verified yet. Check your inbox and spam."); } } catch { setToast("Could not check right now."); } }}
       onResend={async () => { try { await resendVerification(user.email); setToast("Verification email sent."); } catch { setToast("Could not send right now."); } }}
-      onLogout={() => { localStorage.removeItem("sparrow.token"); setUser(null); navigate("/login"); }} />;
+      onLogout={() => { localStorage.removeItem("sparrow.token"); setUser(null); everConnectedRef.current = false; navigate("/login"); }} />;
   }
-  if (user && !connected) return <LoadingScreen />;
-  if (!connected && path !== "/login") return <MarketingLanding onLogin={() => navigate("/login")} />;
+  if (user && !connected && !everConnectedRef.current) return <LoadingScreen />;
+  if (!connected && !everConnectedRef.current && path !== "/login") return <MarketingLanding onLogin={() => navigate("/login")} />;
 
-  if (!connected) {
+  if (!connected && !everConnectedRef.current) {
     return (
       <div className="landing">
         <section className="hero">
@@ -1079,6 +1097,7 @@ export function App() {
 
   return (
     <div className="app">
+      {!connected && <div className="reconnect-bar">Reconnecting to Sparrow...</div>}
       <nav className="rail">
         <img className="rail-logo" src="/sparrow-symbol.svg" alt="Sparrow" />
         <button className="rail-ws active" title="Sparrow">S</button>

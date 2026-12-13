@@ -330,3 +330,6 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 /* ---------- online / offline members ---------- */
 .members.offline li { opacity: 0.5; }
 .members + .section-label { margin-top: 18px; }
+
+/* ---------- reconnect bar ---------- */
+.reconnect-bar { position: fixed; top: 0; left: 50%; transform: translateX(-50%); background: rgba(251, 191, 36, 0.96); color: #0b1220; font-size: 13px; font-weight: 600; padding: 5px 16px; border-radius: 0 0 10px 10px; z-index: 200; }
