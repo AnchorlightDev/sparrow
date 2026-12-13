@@ -113,3 +113,9 @@ h1, h2, h3, h4 { font-family: var(--display); font-weight: 700; letter-spacing: 
   .c-spar::before { content: "Sparrow: "; color: var(--signal); font-weight: 600; }
   .c-other::before { content: "Others: "; color: var(--muted); }
 }
+
+/* why-sparrow teaser (home) */
+.teaser { max-width: var(--wrap); margin: 0 auto; padding: 0 24px 92px; text-align: center; }
+.teaser-inner { border: 1px solid var(--border); border-radius: 18px; padding: 44px 28px; background: radial-gradient(640px 320px at 50% 0%, rgba(181,207,114,.08), transparent 70%); }
+.teaser h2 { font-size: clamp(24px, 3.5vw, 32px); margin: 0 0 10px; }
+.teaser p { color: var(--muted); max-width: 520px; margin: 0 auto 22px; font-size: 16px; }
