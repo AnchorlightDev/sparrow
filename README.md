@@ -28,17 +28,24 @@ A living list. Order within each group is rough, not a commitment. Deferred item
 - Public marketing homepage, with login at /login
 - Self-hosted Docker stack, Cloudflare tunnel, installable PWA
 
-### Building next
+### Shipped since (0.2)
 
 - Message editing and author deletion
 - Message formatting: markdown, links, emoji
-- Image and file attachments (self-hosted storage, no third-party CDN)
 - Reactions and typing indicators
-- Web push notifications (mentions, replies) with per-channel notification preferences
-- Richer roles and per-channel permissions (a moderator role between member and admin)
-- Channel categories and private or staff-only channels
 - Message search and pinned messages
+- Channel categories and private or staff-only channels
+- Moderator role between member and admin, with a staff alert when reports come in
+- Ignore a member: hide their messages in your own view
+- Slow mode and a configurable word filter
+
+### Building next
+
+- Image and file attachments (self-hosted storage, no third-party CDN)
+- Web push notifications (mentions, replies) with per-channel notification preferences
+- Per-channel permissions on top of the moderator role
 - User profiles: avatar and banner upload, short bio, optional pronouns and timezone
+- Timeouts, warnings, kick and restore as named moderation actions
 
 ### Community and events
 
