@@ -1,11 +1,11 @@
-// Legal content for the Sparrow community operated by Crafting For Christ.
+// Legal content for the Sparrow community operated by Anchorlight.
 // This is a starting template, not legal advice. Have an Australian solicitor
 // review it, and fill the [bracketed] placeholders, before relying on it.
 
 export interface LegalSection { h: string; body: string[]; }
 export interface LegalDoc { title: string; updated: string; intro: string[]; sections: LegalSection[]; }
 
-const OPERATOR = "Crafting For Christ";
+const OPERATOR = "Anchorlight";
 const CONTACT = "[your contact email]";
 const UPDATED = "13 December 2026";
 
