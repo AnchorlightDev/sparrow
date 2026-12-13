@@ -26,6 +26,7 @@ export type ClientMessage =
   | { type: "message.edit"; channelId: string; messageId: string; content: string }
   | { type: "message.react"; channelId: string; messageId: string; emoji: string }
   | { type: "message.delete"; channelId: string; messageId: string }
+  | { type: "typing"; channelId: string }
   | { type: "presence.ping" };
 
 // Messages sent from the gateway down to clients.
@@ -38,6 +39,7 @@ export type ServerMessage =
   | { type: "message.reactions"; channelId: string; messageId: string; reactions: ReactionCount[] }
   | { type: "message.deleted"; channelId: string; messageId: string }
   | { type: "channel.activity"; channelId: string }
+  | { type: "typing"; channelId: string; userId: string; displayName: string }
   | { type: "presence.update"; online: PresenceEntry[] }
   | { type: "error"; reason: string };
 

@@ -146,6 +146,15 @@ wss.on("connection", (socket) => {
       return;
     }
 
+    if (msg.type === "typing") {
+      for (const other of sessions.values()) {
+        if (other.socket !== socket && other.channelId === msg.channelId) {
+          send(other.socket, { type: "typing", channelId: msg.channelId, userId: session.userId, displayName: session.displayName });
+        }
+      }
+      return;
+    }
+
     if (msg.type === "presence.ping") {
       send(socket, { type: "presence.update", online: presenceList() });
       return;

@@ -624,6 +624,12 @@ function AdminPanel({ token, onClose }: { token: string; onClose: () => void }) 
   );
 }
 
+function typingLabel(names: string[]): string {
+  if (names.length === 1) return `${names[0]} is typing...`;
+  if (names.length === 2) return `${names[0]} and ${names[1]} are typing...`;
+  return "Several people are typing...";
+}
+
 export function App() {
   const [mode, setMode] = useState<"login" | "register" | "forgot">("login");
   const [email, setEmail] = useState("");
@@ -656,6 +662,7 @@ export function App() {
   const [editingId, setEditingId] = useState("");
   const [editDraft, setEditDraft] = useState("");
   const [pickerFor, setPickerFor] = useState("");
+  const [typing, setTyping] = useState<Record<string, string>>({});
   const [path, setPath] = useState(window.location.pathname);
   const [booting, setBooting] = useState(() => {
     try { return !window.location.pathname.startsWith("/reset") && !!localStorage.getItem("sparrow.token"); } catch { return false; }
@@ -674,6 +681,8 @@ export function App() {
   const tokenRef = useRef<string>("");
   const activeRef = useRef<string>("");
   const endRef = useRef<HTMLDivElement | null>(null);
+  const typingTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const lastTypingSent = useRef(0);
 
   useEffect(() => { document.documentElement.setAttribute("data-theme", theme); }, [theme]);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
@@ -714,12 +723,13 @@ export function App() {
         socket.send(JSON.stringify({ type: "channel.join", channelId: activeRef.current } satisfies ClientMessage));
       } else if (msg.type === "auth.error") { setError(msg.reason); localStorage.removeItem("sparrow.token"); }
       else if (msg.type === "history") { if (msg.channelId === activeRef.current) setMessages(msg.messages); }
-      else if (msg.type === "message.new") { if (msg.message.channelId === activeRef.current) setMessages((prev) => [...prev, msg.message]); }
+      else if (msg.type === "message.new") { if (msg.message.channelId === activeRef.current) { setMessages((prev) => [...prev, msg.message]); setTyping((t) => { if (!t[msg.message.authorId]) return t; const n = { ...t }; delete n[msg.message.authorId]; return n; }); } }
       else if (msg.type === "presence.update") setOnline(msg.online);
       else if (msg.type === "message.deleted") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.filter((m) => m.id !== msg.messageId)); }
       else if (msg.type === "message.edited") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, content: msg.content, editedAt: msg.editedAt } : m))); }
       else if (msg.type === "message.reactions") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, reactions: msg.reactions } : m))); }
       else if (msg.type === "channel.activity") { if (msg.channelId !== activeRef.current) setUnread((u) => ({ ...u, [msg.channelId]: (u[msg.channelId] ?? 0) + 1 })); }
+      else if (msg.type === "typing") { if (msg.channelId === activeRef.current) { const uid = msg.userId, dn = msg.displayName; setTyping((t) => ({ ...t, [uid]: dn })); clearTimeout(typingTimers.current[uid]); typingTimers.current[uid] = setTimeout(() => setTyping((t) => { const n = { ...t }; delete n[uid]; return n; }), 4000); } }
       else if (msg.type === "error") setToast(msg.reason);
     };
     socket.onclose = () => setConnected(false);
@@ -838,6 +848,7 @@ export function App() {
     setActive(id);
     setMessages([]);
     setUnread((u) => ({ ...u, [id]: 0 }));
+    setTyping({});
     socketRef.current?.send(JSON.stringify({ type: "channel.join", channelId: id } satisfies ClientMessage));
   }
 
@@ -1161,10 +1172,19 @@ export function App() {
           })}
           <div ref={endRef} />
         </div>
+        {Object.keys(typing).length > 0 && <div className="typing-line">{typingLabel(Object.values(typing))}</div>}
         <div className="composer">
           <input className="input" disabled={!user?.emailVerified}
             placeholder={user?.emailVerified ? `Message #${activeName}` : "Verify your email to start chatting"} value={draft}
-            onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && sendMessage()} />
+            onChange={(e) => {
+              setDraft(e.target.value);
+              const now = Date.now();
+              if (now - lastTypingSent.current > 2500 && socketRef.current && activeRef.current) {
+                lastTypingSent.current = now;
+                socketRef.current.send(JSON.stringify({ type: "typing", channelId: activeRef.current } satisfies ClientMessage));
+              }
+            }}
+            onKeyDown={(e) => e.key === "Enter" && sendMessage()} />
           <button className="button" onClick={sendMessage} disabled={!user?.emailVerified}>Send</button>
         </div>
       </main>
