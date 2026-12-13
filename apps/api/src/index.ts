@@ -1,7 +1,7 @@
 import Fastify from "fastify";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
-import { eq, and, gt, desc, sql } from "drizzle-orm";
+import { eq, and, gt, desc, sql, isNotNull } from "drizzle-orm";
 import { db, users, messages, workspaces, channels, usernameLocks, emailTokens, mfaRecoveryCodes, mfaEmailCodes, reports, blockedWords } from "@sparrow/db";
 import { signToken, verifyToken, type TokenPayload } from "@sparrow/shared/token";
 import type { User } from "@sparrow/shared";
@@ -402,6 +402,15 @@ app.patch("/channels/:id", { preHandler: requireAdmin }, async (req, reply) => {
   const [updated] = await db.update(channels).set(set).where(eq(channels.id, id)).returning();
   if (!updated) return reply.code(404).send({ error: "no such channel" });
   return { channel: { id: updated.id, name: updated.name, kind: updated.kind, slowMode: updated.slowModeSeconds } };
+});
+
+app.get("/channels/:id/pins", { preHandler: requireAuth }, async (req) => {
+  const id = (req.params as Record<string, string>).id;
+  const rows = await db.select({ id: messages.id, content: messages.content, createdAt: messages.createdAt, pinnedAt: messages.pinnedAt, authorName: users.displayName })
+    .from(messages).innerJoin(users, eq(messages.authorId, users.id))
+    .where(and(eq(messages.channelId, id), isNotNull(messages.pinnedAt)))
+    .orderBy(desc(messages.pinnedAt));
+  return { pins: rows.map((r) => ({ id: r.id, content: r.content, authorName: r.authorName, createdAt: r.createdAt.toISOString() })) };
 });
 
 app.get("/admin/words", { preHandler: requireAdmin }, async () => {

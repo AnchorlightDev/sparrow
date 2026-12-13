@@ -54,6 +54,7 @@ export const messages = pgTable("messages", {
   content: text("content").notNull(),
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
   editedAt: timestamp("edited_at", { withTimezone: true }),
+  pinnedAt: timestamp("pinned_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 

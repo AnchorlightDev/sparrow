@@ -150,3 +150,8 @@ export function addWord(token: string, word: string): Promise<{ ok: boolean }> {
 export function removeWord(token: string, id: string): Promise<{ ok: boolean }> {
   return request(`/admin/words/${id}`, { method: "DELETE", token });
 }
+
+export interface PinnedMessage { id: string; content: string; authorName: string; createdAt: string; }
+export async function channelPins(token: string, channelId: string): Promise<PinnedMessage[]> {
+  return (await request<{ pins: PinnedMessage[] }>(`/channels/${channelId}/pins`, { token })).pins;
+}

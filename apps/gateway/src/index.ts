@@ -72,6 +72,7 @@ async function loadHistory(channelId: string): Promise<ChatMessage[]> {
       content: messages.content,
       createdAt: messages.createdAt,
       editedAt: messages.editedAt,
+      pinnedAt: messages.pinnedAt,
       authorName: users.displayName
     })
     .from(messages)
@@ -99,6 +100,7 @@ async function loadHistory(channelId: string): Promise<ChatMessage[]> {
     content: r.content,
     createdAt: r.createdAt.toISOString(),
     editedAt: r.editedAt ? r.editedAt.toISOString() : null,
+    pinned: !!r.pinnedAt,
     reactions: toReactions(byMsg.get(r.id))
   }));
 }
@@ -186,6 +188,15 @@ wss.on("connection", (socket) => {
       } catch (err) {
         console.error("[sparrow] failed to edit message", err);
       }
+      return;
+    }
+
+    if (msg.type === "message.pin") {
+      if (session.role !== "admin") { send(socket, { type: "error", reason: "only staff can pin messages" }); return; }
+      try {
+        await db.update(messages).set({ pinnedAt: msg.pinned ? new Date() : null }).where(eq(messages.id, msg.messageId));
+        broadcastToChannel(msg.channelId, { type: "message.pinned", channelId: msg.channelId, messageId: msg.messageId, pinned: msg.pinned });
+      } catch (err) { console.error("[sparrow] pin failed", err); }
       return;
     }
 

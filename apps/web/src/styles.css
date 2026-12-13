@@ -313,3 +313,9 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 
 /* ---------- typing indicator ---------- */
 .typing-line { padding: 2px 20px 0; font-size: 12px; color: var(--sp-ui-text-muted); min-height: 16px; }
+
+/* ---------- pinned messages ---------- */
+.pin-tag { font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--sp-ui-primary); background: rgba(109, 67, 231, 0.14); padding: 1px 6px; border-radius: 999px; }
+.pin-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.pin-list li { padding: 10px 12px; border: 1px solid var(--sp-ui-border); border-radius: 12px; }
+.pin-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }

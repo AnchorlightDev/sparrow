@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry } from "@sparrow/shared";
-import { register, login, getMe, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, renameChannel, deleteChannel, adminStats, setChannelSlow, adminWords, addWord, removeWord, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord } from "./api";
+import { register, login, getMe, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, renameChannel, deleteChannel, adminStats, setChannelSlow, adminWords, addWord, removeWord, channelPins, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type PinnedMessage } from "./api";
 import QRCode from "qrcode";
 
 function resolveGateway(): string {
@@ -663,6 +663,8 @@ export function App() {
   const [editDraft, setEditDraft] = useState("");
   const [pickerFor, setPickerFor] = useState("");
   const [typing, setTyping] = useState<Record<string, string>>({});
+  const [showPins, setShowPins] = useState(false);
+  const [pins, setPins] = useState<PinnedMessage[]>([]);
   const [path, setPath] = useState(window.location.pathname);
   const [booting, setBooting] = useState(() => {
     try { return !window.location.pathname.startsWith("/reset") && !!localStorage.getItem("sparrow.token"); } catch { return false; }
@@ -728,6 +730,7 @@ export function App() {
       else if (msg.type === "message.deleted") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.filter((m) => m.id !== msg.messageId)); }
       else if (msg.type === "message.edited") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, content: msg.content, editedAt: msg.editedAt } : m))); }
       else if (msg.type === "message.reactions") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, reactions: msg.reactions } : m))); }
+      else if (msg.type === "message.pinned") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, pinned: msg.pinned } : m))); }
       else if (msg.type === "channel.activity") { if (msg.channelId !== activeRef.current) setUnread((u) => ({ ...u, [msg.channelId]: (u[msg.channelId] ?? 0) + 1 })); }
       else if (msg.type === "typing") { if (msg.channelId === activeRef.current) { const uid = msg.userId, dn = msg.displayName; setTyping((t) => ({ ...t, [uid]: dn })); clearTimeout(typingTimers.current[uid]); typingTimers.current[uid] = setTimeout(() => setTyping((t) => { const n = { ...t }; delete n[uid]; return n; }), 4000); } }
       else if (msg.type === "error") setToast(msg.reason);
@@ -892,6 +895,15 @@ export function App() {
   function react(m: ChatMessage, emoji: string) {
     socketRef.current?.send(JSON.stringify({ type: "message.react", channelId: m.channelId, messageId: m.id, emoji } satisfies ClientMessage));
     setPickerFor("");
+  }
+
+  function togglePin(m: ChatMessage) {
+    socketRef.current?.send(JSON.stringify({ type: "message.pin", channelId: m.channelId, messageId: m.id, pinned: !m.pinned } satisfies ClientMessage));
+  }
+
+  async function openPins() {
+    try { setPins(await channelPins(tokenRef.current, active)); setShowPins(true); }
+    catch { setToast("Could not load pinned messages."); }
   }
 
   async function manageChannel() {
@@ -1105,6 +1117,7 @@ export function App() {
             <span className="channel-title"># {activeName}</span>
           </div>
           <div className="channel-head-right">
+            <button className="ghost" onClick={openPins}>Pins</button>
             {(channels.find((c) => c.id === active)?.slowMode ?? 0) > 0 && <span className="slow-tag">slow {channels.find((c) => c.id === active)?.slowMode}s</span>}
             {user?.role === "admin" && <button className="ghost" onClick={setSlowModeFor}>Slow</button>}
             {user?.role === "admin" && <button className="ghost" onClick={manageChannel}>Manage</button>}
@@ -1130,6 +1143,7 @@ export function App() {
                     <div className="msg-head">
                       <span className="author">{m.authorName}</span>
                       <span className="time">{timeOf(m.createdAt)}</span>
+                      {m.pinned && <span className="pin-tag">pinned</span>}
                     </div>
                   )}
                   {editingId === m.id ? (
@@ -1157,6 +1171,7 @@ export function App() {
                 </div>
                 <div className="msg-actions">
                   <button className="msg-act" title="React" onClick={() => setPickerFor(pickerFor === m.id ? "" : m.id)}>React</button>
+                  {user?.role === "admin" && <button className="msg-act" title="Pin" onClick={() => togglePin(m)}>{m.pinned ? "Unpin" : "Pin"}</button>}
                   {m.authorId === user?.id
                     ? <button className="msg-act" title="Edit" onClick={() => startEdit(m)}>Edit</button>
                     : <button className="msg-act" title="Report" onClick={() => reportMessage(m)}>Report</button>}
@@ -1191,6 +1206,24 @@ export function App() {
 
       {toast && <div className="toast">{toast}</div>}
       {showAdmin && user && <AdminPanel token={tokenRef.current} onClose={() => setShowAdmin(false)} />}
+      {showPins && (
+        <div className="modal-backdrop" onClick={() => setShowPins(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3 className="modal-title">Pinned in #{activeName}</h3>
+            {pins.length === 0 ? <p className="muted small">No pinned messages yet.</p> : (
+              <ul className="pin-list">
+                {pins.map((pm) => (
+                  <li key={pm.id}>
+                    <div className="pin-head"><span className="author">{pm.authorName}</span><span className="time">{timeOf(pm.createdAt)}</span></div>
+                    <div className="content">{renderRich(pm.content, user?.username ?? null)}</div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <button className="link center" onClick={() => setShowPins(false)}>Close</button>
+          </div>
+        </div>
+      )}
 
       {showSettings && (
         <div className="modal-backdrop" onClick={() => setShowSettings(false)}>

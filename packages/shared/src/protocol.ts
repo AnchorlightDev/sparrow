@@ -16,6 +16,7 @@ export interface ChatMessage {
   createdAt: string; // ISO 8601
   editedAt?: string | null;
   reactions?: ReactionCount[];
+  pinned?: boolean;
 }
 
 // Messages sent from a client up to the gateway.
@@ -25,6 +26,7 @@ export type ClientMessage =
   | { type: "message.send"; channelId: string; content: string }
   | { type: "message.edit"; channelId: string; messageId: string; content: string }
   | { type: "message.react"; channelId: string; messageId: string; emoji: string }
+  | { type: "message.pin"; channelId: string; messageId: string; pinned: boolean }
   | { type: "message.delete"; channelId: string; messageId: string }
   | { type: "typing"; channelId: string }
   | { type: "presence.ping" };
@@ -37,6 +39,7 @@ export type ServerMessage =
   | { type: "message.new"; message: ChatMessage }
   | { type: "message.edited"; channelId: string; messageId: string; content: string; editedAt: string }
   | { type: "message.reactions"; channelId: string; messageId: string; reactions: ReactionCount[] }
+  | { type: "message.pinned"; channelId: string; messageId: string; pinned: boolean }
   | { type: "message.deleted"; channelId: string; messageId: string }
   | { type: "channel.activity"; channelId: string }
   | { type: "typing"; channelId: string; userId: string; displayName: string }
