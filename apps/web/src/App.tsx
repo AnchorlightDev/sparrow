@@ -154,6 +154,7 @@ function MfaFlow({ stage, mfaToken, email, onComplete, onBack }: {
   if (recovery && saved) {
     return (
       <Frame>
+        <img className="auth-pip" src="/sparrow/pip/svg/pip-success.svg" alt="" aria-hidden="true" />
         <h2 className="auth-title">Save your recovery codes</h2>
         <p className="auth-lede">Keep these somewhere safe. Each one works once if you ever lose your authenticator app.</p>
         <div className="recovery-grid">
@@ -233,6 +234,29 @@ function VerifyWall({ email, onCheck, onResend, onLogout }: {
           <button className="button block" onClick={onCheck}>I have verified, continue</button>
           <button className="link center" onClick={onResend}>Resend the email</button>
           <button className="link center" onClick={onLogout}>Log out</button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function BannedScreen({ onBack }: { onBack: () => void }) {
+  return (
+    <div className="landing">
+      <section className="hero">
+        <SkyBackground />
+        <div className="hero-content">
+          <img className="hero-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
+          <h1 className="hero-title">Every voice matters.</h1>
+          <p className="hero-sub">Your people. Your conversations. Your freedom.</p>
+        </div>
+      </section>
+      <section className="auth">
+        <div className="auth-card">
+          <img className="auth-pip" src="/sparrow/pip/svg/pip-banned.svg" alt="" aria-hidden="true" />
+          <h2 className="auth-title">Your account is suspended</h2>
+          <p className="auth-lede">Access to this community has been suspended by its staff. If you think this is a mistake, reach out to the people who run your server.</p>
+          <button className="button block" onClick={onBack}>Back to log in</button>
         </div>
       </section>
     </div>
@@ -392,6 +416,7 @@ function ResetScreen({ token }: { token: string }) {
           <img className="auth-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
           {done ? (
             <>
+              <img className="auth-pip" src="/sparrow/pip/svg/pip-success.svg" alt="" aria-hidden="true" />
               <h2 className="auth-title">Password updated</h2>
               <p className="auth-lede">You can now log in with your new password.</p>
               <a className="button block" href="/login">Go to login</a>
@@ -702,6 +727,8 @@ export function App() {
   const [unread, setUnread] = useState<Record<string, number>>({});
   const [showAdmin, setShowAdmin] = useState(false);
   const [toast, setToast] = useState("");
+  const [banned, setBanned] = useState(false);
+  const [mutedNotice, setMutedNotice] = useState("");
   const [editingId, setEditingId] = useState("");
   const [editDraft, setEditDraft] = useState("");
   const [pickerFor, setPickerFor] = useState("");
@@ -783,7 +810,7 @@ export function App() {
         socket.send(JSON.stringify({ type: "channel.join", channelId: activeRef.current } satisfies ClientMessage));
         if (keepaliveRef.current) clearInterval(keepaliveRef.current);
         keepaliveRef.current = setInterval(() => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "presence.ping" } satisfies ClientMessage)); }, 25000);
-      } else if (msg.type === "auth.error") { setError(msg.reason); localStorage.removeItem("sparrow.token"); everConnectedRef.current = false; setUser(null); socket.close(); }
+      } else if (msg.type === "auth.error") { if (/suspend|banned/i.test(msg.reason)) setBanned(true); setError(msg.reason); localStorage.removeItem("sparrow.token"); everConnectedRef.current = false; setUser(null); socket.close(); }
       else if (msg.type === "history") { if (msg.channelId === activeRef.current) setMessages(msg.messages); }
       else if (msg.type === "message.new") { if (msg.message.channelId === activeRef.current) { setMessages((prev) => [...prev, msg.message]); setTyping((t) => { if (!t[msg.message.authorId]) return t; const n = { ...t }; delete n[msg.message.authorId]; return n; }); } }
       else if (msg.type === "presence.update") setOnline(msg.online);
@@ -793,7 +820,7 @@ export function App() {
       else if (msg.type === "message.pinned") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, pinned: msg.pinned } : m))); }
       else if (msg.type === "channel.activity") { if (msg.channelId !== activeRef.current) setUnread((u) => ({ ...u, [msg.channelId]: (u[msg.channelId] ?? 0) + 1 })); }
       else if (msg.type === "typing") { if (msg.channelId === activeRef.current) { const uid = msg.userId, dn = msg.displayName; setTyping((t) => ({ ...t, [uid]: dn })); clearTimeout(typingTimers.current[uid]); typingTimers.current[uid] = setTimeout(() => setTyping((t) => { const n = { ...t }; delete n[uid]; return n; }), 4000); } }
-      else if (msg.type === "error") setToast(msg.reason);
+      else if (msg.type === "error") { if (/muted/i.test(msg.reason)) { setMutedNotice(msg.reason); setTimeout(() => setMutedNotice(""), 8000); } else setToast(msg.reason); }
     };
     socket.onclose = () => {
       if (socketRef.current !== socket) return;
@@ -1075,6 +1102,7 @@ export function App() {
   if (path === "/terms") return <LegalPage doc={TERMS} onHome={() => navigate("/")} onLogin={() => navigate("/login")} />;
   if (path === "/privacy") return <LegalPage doc={PRIVACY} onHome={() => navigate("/")} onLogin={() => navigate("/login")} />;
   if (resetToken) return <ResetScreen token={resetToken} />;
+  if (banned) return <BannedScreen onBack={() => { setBanned(false); navigate("/login"); }} />;
 
   if (authStage !== "form" && !connected) {
     return (
@@ -1368,6 +1396,12 @@ export function App() {
           <div ref={endRef} />
         </div>
         {Object.keys(typing).length > 0 && <div className="typing-line">{typingLabel(Object.values(typing))}</div>}
+        {mutedNotice && (
+          <div className="muted-banner">
+            <img src="/sparrow/pip/svg/pip-muted.svg" alt="" aria-hidden="true" />
+            <span>{mutedNotice}</span>
+          </div>
+        )}
         <div className="composer">
           <input className="input" disabled={!canPost}
             placeholder={canPost ? `Message #${activeName}` : (!user?.emailVerified ? "Verify your email to start chatting" : "Only staff can post in this channel")} value={draft}
