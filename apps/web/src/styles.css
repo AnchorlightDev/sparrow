@@ -20,7 +20,7 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 
 /* ---------- landing / auth ---------- */
 .landing { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-columns: 1.1fr 1fr; }
-.hero { background: var(--sp-gradient); color: #fff; padding: 56px 52px; position: relative; overflow: hidden; }
+.hero { background: radial-gradient(900px 520px at 28% 22%, rgba(181, 207, 114, 0.18), transparent 60%), linear-gradient(160deg, #202124 0%, #18191B 55%, #101113 100%); color: #fff; padding: 56px 52px; position: relative; overflow: hidden; }
 .hero-logo { height: 38px; width: auto; align-self: flex-start; margin-bottom: 44px; }
 .hero-title { font-family: var(--sp-font-display); font-size: 46px; line-height: 1.04; font-weight: 800; letter-spacing: -0.02em; margin: 0 0 14px; }
 .hero-sub { font-size: 18px; opacity: 0.92; margin: 0 0 36px; }
