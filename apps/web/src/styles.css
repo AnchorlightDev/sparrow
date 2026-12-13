@@ -326,3 +326,7 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 .search-list li:hover { background: var(--sp-ui-selected); }
 .search-meta { font-size: 12px; color: var(--sp-ui-text-muted); margin-bottom: 3px; }
 .search-snippet { font-size: 14px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+/* ---------- online / offline members ---------- */
+.members.offline li { opacity: 0.5; }
+.members + .section-label { margin-top: 18px; }

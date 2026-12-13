@@ -404,6 +404,11 @@ app.patch("/channels/:id", { preHandler: requireAdmin }, async (req, reply) => {
   return { channel: { id: updated.id, name: updated.name, kind: updated.kind, slowMode: updated.slowModeSeconds } };
 });
 
+app.get("/members", { preHandler: requireVerified }, async () => {
+  const rows = await db.select({ id: users.id, displayName: users.displayName, username: users.username }).from(users).orderBy(users.displayName);
+  return { members: rows };
+});
+
 app.get("/search", { preHandler: requireVerified }, async (req) => {
   const q = ((req.query as Record<string, string>)?.q ?? "").trim();
   if (q.length < 2) return { results: [] };

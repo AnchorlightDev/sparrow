@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry } from "@sparrow/shared";
-import { register, login, getMe, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, renameChannel, deleteChannel, adminStats, setChannelSlow, adminWords, addWord, removeWord, channelPins, searchMessages, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type PinnedMessage, type SearchResult } from "./api";
+import { register, login, getMe, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, renameChannel, deleteChannel, adminStats, setChannelSlow, adminWords, addWord, removeWord, channelPins, searchMessages, listMembers, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type PinnedMessage, type SearchResult, type RosterMember } from "./api";
 import QRCode from "qrcode";
 
 function resolveGateway(): string {
@@ -652,6 +652,7 @@ export function App() {
   const [active, setActive] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [online, setOnline] = useState<PresenceEntry[]>([]);
+  const [roster, setRoster] = useState<RosterMember[]>([]);
   const [draft, setDraft] = useState("");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [showAdd, setShowAdd] = useState(false);
@@ -757,6 +758,7 @@ export function App() {
       setChannels(list);
       setActive(general.id);
       connect(token);
+      void listMembers(token).then(setRoster).catch(() => {});
     } catch {
       localStorage.removeItem("sparrow.token");
       setBooting(false);
@@ -778,6 +780,7 @@ export function App() {
     setChannels(list);
     setActive(general.id);
     connect(token);
+    void listMembers(token).then(setRoster).catch(() => {});
   }
 
   async function submitAuth() {
@@ -965,6 +968,8 @@ export function App() {
   }
 
   const activeName = channels.find((c) => c.id === active)?.name ?? "general";
+  const onlineIds = new Set(online.map((o) => o.userId));
+  const offlineMembers = roster.filter((m) => !onlineIds.has(m.id));
 
   const resetToken = window.location.pathname.startsWith("/reset")
     ? new URLSearchParams(window.location.search).get("token")
@@ -1108,12 +1113,22 @@ export function App() {
             {addError && <p className="error small">{addError}</p>}
           </div>
         )}
-        <div className="section-label"><span>Members ({online.length})</span></div>
+        <div className="section-label"><span>Online ({online.length})</span></div>
         <ul className="members">
           {online.map((p) => (
             <li key={p.userId}><Avatar name={p.displayName} size={28} /><span className="dot" />{p.displayName}</li>
           ))}
         </ul>
+        {offlineMembers.length > 0 && (
+          <>
+            <div className="section-label"><span>Offline ({offlineMembers.length})</span></div>
+            <ul className="members offline">
+              {offlineMembers.map((m) => (
+                <li key={m.id}><Avatar name={m.displayName} size={28} />{m.displayName}</li>
+              ))}
+            </ul>
+          </>
+        )}
         <div className="me">
           <Avatar name={me} size={32} />
           <div className="me-info">

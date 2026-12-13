@@ -160,3 +160,8 @@ export interface SearchResult { id: string; channelId: string; channelName: stri
 export async function searchMessages(token: string, q: string): Promise<SearchResult[]> {
   return (await request<{ results: SearchResult[] }>(`/search?q=${encodeURIComponent(q)}`, { token })).results;
 }
+
+export interface RosterMember { id: string; displayName: string; username: string | null; }
+export async function listMembers(token: string): Promise<RosterMember[]> {
+  return (await request<{ members: RosterMember[] }>("/members", { token })).members;
+}
