@@ -95,6 +95,10 @@ export interface AdminReport {
   reportedUserId: string | null; reportedName: string | null; reporterName: string | null;
   messageId: string | null; messageContent: string | null; channelId: string | null;
 }
+export async function reportsCount(token: string): Promise<number> {
+  return (await request<{ count: number }>("/admin/reports/count", { token })).count;
+}
+
 export async function adminReports(token: string): Promise<AdminReport[]> {
   return (await request<{ reports: AdminReport[] }>("/admin/reports", { token })).reports;
 }

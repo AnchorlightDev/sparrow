@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry } from "@sparrow/shared";
-import { register, login, getMe, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, setMemberRole, renameChannel, deleteChannel, adminStats, setChannelSlow, setChannelKind, setChannelCategory, setChannelVisibility, adminWords, addWord, removeWord, channelPins, searchMessages, listMembers, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type PinnedMessage, type SearchResult, type RosterMember } from "./api";
+import { register, login, getMe, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, setMemberRole, renameChannel, deleteChannel, adminStats, setChannelSlow, setChannelKind, setChannelCategory, setChannelVisibility, adminWords, addWord, removeWord, channelPins, searchMessages, listMembers, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type PinnedMessage, type SearchResult, type RosterMember } from "./api";
 import QRCode from "qrcode";
 import { TERMS, PRIVACY, type LegalDoc } from "./legal";
 
@@ -738,6 +738,7 @@ export function App() {
   const [mutedNotice, setMutedNotice] = useState("");
   const [ignored, setIgnored] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem("sparrow.ignored") || "[]"); } catch { return []; } });
   function toggleIgnore(uid: string) { setIgnored((prev) => { const next = prev.includes(uid) ? prev.filter((x) => x !== uid) : [...prev, uid]; try { localStorage.setItem("sparrow.ignored", JSON.stringify(next)); } catch { /* ignore */ } return next; }); }
+  const [reportCount, setReportCount] = useState(0);
   const [editingId, setEditingId] = useState("");
   const [editDraft, setEditDraft] = useState("");
   const [pickerFor, setPickerFor] = useState("");
@@ -804,6 +805,15 @@ export function App() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
   useEffect(() => { if (connected) setBooting(false); }, [connected]);
+
+  useEffect(() => {
+    if (!(user?.role === "admin" || user?.role === "moderator")) { setReportCount(0); return; }
+    let active = true;
+    const load = async () => { try { const n = await reportsCount(tokenRef.current); if (active) setReportCount(n); } catch { /* ignore */ } };
+    load();
+    const id = setInterval(load, 45000);
+    return () => { active = false; clearInterval(id); };
+  }, [user, showAdmin]);
 
   function connect(token: string) {
     if (reconnectRef.current) { clearTimeout(reconnectRef.current); reconnectRef.current = null; }
@@ -1228,7 +1238,7 @@ export function App() {
           <span className="ws-name">Sparrow</span>
           <div className="head-actions">
             <button className="ghost icon" title="Search" onClick={() => { setSearchResults([]); setSearchQ(""); setSearched(false); setShowSearch(true); }}><IconSearch /></button>
-            {isStaff && <button className="ghost icon" title="Staff tools" onClick={() => setShowAdmin(true)}><IconShield /></button>}
+            {isStaff && <button className="ghost icon has-badge" title="Staff tools" onClick={() => setShowAdmin(true)}><IconShield />{reportCount > 0 && <span className="report-badge">{reportCount}</span>}</button>}
             <button className="ghost icon" title={theme === "dark" ? "Light mode" : "Dark mode"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <IconSun /> : <IconMoon />}</button>
           </div>
         </div>

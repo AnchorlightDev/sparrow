@@ -357,6 +357,11 @@ app.get("/admin/reports", { preHandler: requireStaff }, async () => {
   return { reports: out };
 });
 
+app.get("/admin/reports/count", { preHandler: requireStaff }, async () => {
+  const rows = (await db.execute(sql`select count(*)::int as c from reports where status = 'open'`)) as unknown as Array<{ c: number }>;
+  return { count: Number(rows[0]?.c ?? 0) };
+});
+
 app.post("/admin/reports/:id/resolve", { preHandler: requireStaff }, async (req) => {
   const { user } = req as FastifyRequest & { user: TokenPayload };
   const id = (req.params as Record<string, string>).id;

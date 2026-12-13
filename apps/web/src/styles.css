@@ -383,3 +383,7 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 /* ignored (blocked) messages */
 .ignored-msg { display: flex; align-items: center; gap: 8px; padding: 4px 12px; }
 .link.small { font-size: 12px; }
+
+/* staff report alert badge */
+.ghost.icon.has-badge { position: relative; }
+.report-badge { position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--sp-ui-danger); color: #fff; font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
