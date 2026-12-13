@@ -6,7 +6,7 @@ export interface LegalSection { h: string; body: string[]; }
 export interface LegalDoc { title: string; updated: string; intro: string[]; sections: LegalSection[]; }
 
 const OPERATOR = "Anchorlight";
-const CONTACT = "[your contact email]";
+const CONTACT = "hello@sparrowapp.au";
 const UPDATED = "13 December 2026";
 
 export const TERMS: LegalDoc = {
