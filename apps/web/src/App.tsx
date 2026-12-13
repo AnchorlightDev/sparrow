@@ -13,6 +13,8 @@ function resolveGateway(): string {
 
 const GATEWAY_URL = resolveGateway();
 
+const REACT_EMOJI = ["\u{1F44D}", "\u2764\uFE0F", "\u{1F602}", "\u{1F389}", "\u{1F64F}", "\u{1F62E}", "\u{1F622}", "\u{1F440}"];
+
 const AVATAR_COLORS = ["#6D43E7", "#3B82F6", "#22D3EE", "#8B5CF6", "#BD79FF", "#2DD4BF", "#F472B6", "#FBBF24"];
 
 function colorFor(name: string): string {
@@ -628,6 +630,7 @@ export function App() {
   const [toast, setToast] = useState("");
   const [editingId, setEditingId] = useState("");
   const [editDraft, setEditDraft] = useState("");
+  const [pickerFor, setPickerFor] = useState("");
   const [path, setPath] = useState(window.location.pathname);
   const [booting, setBooting] = useState(() => {
     try { return !window.location.pathname.startsWith("/reset") && !!localStorage.getItem("sparrow.token"); } catch { return false; }
@@ -690,6 +693,7 @@ export function App() {
       else if (msg.type === "presence.update") setOnline(msg.online);
       else if (msg.type === "message.deleted") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.filter((m) => m.id !== msg.messageId)); }
       else if (msg.type === "message.edited") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, content: msg.content, editedAt: msg.editedAt } : m))); }
+      else if (msg.type === "message.reactions") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, reactions: msg.reactions } : m))); }
       else if (msg.type === "channel.activity") { if (msg.channelId !== activeRef.current) setUnread((u) => ({ ...u, [msg.channelId]: (u[msg.channelId] ?? 0) + 1 })); }
       else if (msg.type === "error") setToast(msg.reason);
     };
@@ -847,6 +851,11 @@ export function App() {
   function deleteMsg(m: ChatMessage) {
     if (!window.confirm("Delete this message for everyone?")) return;
     socketRef.current?.send(JSON.stringify({ type: "message.delete", channelId: m.channelId, messageId: m.id } satisfies ClientMessage));
+  }
+
+  function react(m: ChatMessage, emoji: string) {
+    socketRef.current?.send(JSON.stringify({ type: "message.react", channelId: m.channelId, messageId: m.id, emoji } satisfies ClientMessage));
+    setPickerFor("");
   }
 
   async function manageChannel() {
@@ -1084,13 +1093,28 @@ export function App() {
                   ) : (
                     <div className="content">{renderRich(m.content, user?.username ?? null)}{m.editedAt && <span className="edited"> (edited)</span>}</div>
                   )}
+                  {m.reactions && m.reactions.length > 0 && (
+                    <div className="reactions">
+                      {m.reactions.map((r) => (
+                        <button key={r.emoji} className={`reaction${user && r.userIds.includes(user.id) ? " mine" : ""}`} onClick={() => react(m, r.emoji)}>
+                          <span>{r.emoji}</span><span className="reaction-n">{r.count}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 <div className="msg-actions">
+                  <button className="msg-act" title="React" onClick={() => setPickerFor(pickerFor === m.id ? "" : m.id)}>React</button>
                   {m.authorId === user?.id
                     ? <button className="msg-act" title="Edit" onClick={() => startEdit(m)}>Edit</button>
                     : <button className="msg-act" title="Report" onClick={() => reportMessage(m)}>Report</button>}
                   {(m.authorId === user?.id || user?.role === "admin") && <button className="msg-act danger" title="Delete" onClick={() => deleteMsg(m)}>Delete</button>}
                 </div>
+                {pickerFor === m.id && (
+                  <div className="emoji-picker">
+                    {REACT_EMOJI.map((e) => <button key={e} onClick={() => react(m, e)}>{e}</button>)}
+                  </div>
+                )}
               </div>
             );
           })}

@@ -94,7 +94,15 @@ const statements = [
     handled_by uuid REFERENCES users(id) ON DELETE SET NULL,
     handled_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now()
-  )`
+  )`,
+  `CREATE TABLE IF NOT EXISTS message_reactions (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    message_id uuid NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    emoji text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS message_reactions_unique ON message_reactions (message_id, user_id, emoji)`
 ];
 
 try {

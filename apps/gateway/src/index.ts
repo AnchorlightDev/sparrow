@@ -1,8 +1,8 @@
 import { WebSocketServer, WebSocket } from "ws";
-import { and, desc, eq, isNull } from "drizzle-orm";
-import { db, messages, users } from "@sparrow/db";
+import { and, desc, eq, isNull, inArray } from "drizzle-orm";
+import { db, messages, users, messageReactions } from "@sparrow/db";
 import { verifyToken } from "@sparrow/shared/token";
-import type { ClientMessage, ServerMessage, PresenceEntry, ChatMessage } from "@sparrow/shared";
+import type { ClientMessage, ServerMessage, PresenceEntry, ChatMessage, ReactionCount } from "@sparrow/shared";
 
 // Realtime gateway: verify the signed token from the API, track presence and
 // the channel each client is viewing, persist messages to Postgres, and deliver
@@ -46,6 +46,13 @@ function broadcastPresence() {
   broadcast({ type: "presence.update", online: presenceList() });
 }
 
+async function reactionsFor(messageId: string): Promise<ReactionCount[]> {
+  const rows = await db.select({ emoji: messageReactions.emoji, userId: messageReactions.userId }).from(messageReactions).where(eq(messageReactions.messageId, messageId));
+  const by = new Map<string, string[]>();
+  for (const r of rows) { if (!by.has(r.emoji)) by.set(r.emoji, []); by.get(r.emoji)!.push(r.userId); }
+  return [...by.entries()].map(([emoji, userIds]) => ({ emoji, count: userIds.length, userIds }));
+}
+
 async function loadHistory(channelId: string): Promise<ChatMessage[]> {
   const rows = await db
     .select({
@@ -62,6 +69,18 @@ async function loadHistory(channelId: string): Promise<ChatMessage[]> {
     .where(and(eq(messages.channelId, channelId), isNull(messages.deletedAt)))
     .orderBy(desc(messages.createdAt))
     .limit(HISTORY_LIMIT);
+  const ids = rows.map((r) => r.id);
+  const reacts = ids.length
+    ? await db.select({ messageId: messageReactions.messageId, emoji: messageReactions.emoji, userId: messageReactions.userId }).from(messageReactions).where(inArray(messageReactions.messageId, ids))
+    : [];
+  const byMsg = new Map<string, Map<string, string[]>>();
+  for (const r of reacts) {
+    if (!byMsg.has(r.messageId)) byMsg.set(r.messageId, new Map());
+    const em = byMsg.get(r.messageId)!;
+    if (!em.has(r.emoji)) em.set(r.emoji, []);
+    em.get(r.emoji)!.push(r.userId);
+  }
+  const toReactions = (m?: Map<string, string[]>): ReactionCount[] => m ? [...m.entries()].map(([emoji, userIds]) => ({ emoji, count: userIds.length, userIds })) : [];
   return rows.reverse().map((r) => ({
     id: r.id,
     channelId: r.channelId,
@@ -69,7 +88,8 @@ async function loadHistory(channelId: string): Promise<ChatMessage[]> {
     authorName: r.authorName,
     content: r.content,
     createdAt: r.createdAt.toISOString(),
-    editedAt: r.editedAt ? r.editedAt.toISOString() : null
+    editedAt: r.editedAt ? r.editedAt.toISOString() : null,
+    reactions: toReactions(byMsg.get(r.id))
   }));
 }
 
@@ -146,6 +166,23 @@ wss.on("connection", (socket) => {
         broadcastToChannel(msg.channelId, { type: "message.edited", channelId: msg.channelId, messageId: msg.messageId, content, editedAt: editedAt.toISOString() });
       } catch (err) {
         console.error("[sparrow] failed to edit message", err);
+      }
+      return;
+    }
+
+    if (msg.type === "message.react") {
+      const emoji = (msg.emoji ?? "").trim();
+      if (!emoji || emoji.length > 16) return;
+      try {
+        const [m] = await db.select({ id: messages.id, deletedAt: messages.deletedAt }).from(messages).where(eq(messages.id, msg.messageId));
+        if (!m || m.deletedAt) return;
+        const [existing] = await db.select({ id: messageReactions.id }).from(messageReactions)
+          .where(and(eq(messageReactions.messageId, msg.messageId), eq(messageReactions.userId, session.userId), eq(messageReactions.emoji, emoji)));
+        if (existing) await db.delete(messageReactions).where(eq(messageReactions.id, existing.id));
+        else await db.insert(messageReactions).values({ messageId: msg.messageId, userId: session.userId, emoji });
+        broadcastToChannel(msg.channelId, { type: "message.reactions", channelId: msg.channelId, messageId: msg.messageId, reactions: await reactionsFor(msg.messageId) });
+      } catch (err) {
+        console.error("[sparrow] react failed", err);
       }
       return;
     }

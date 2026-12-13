@@ -289,3 +289,13 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 .code-block code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; white-space: pre; }
 .quote-block { border-left: 3px solid var(--sp-ui-primary); padding: 2px 0 2px 10px; margin: 4px 0; color: var(--sp-ui-text-muted); }
 .msg-link { color: var(--sp-ui-primary); text-decoration: underline; word-break: break-word; }
+
+/* ---------- reactions ---------- */
+.reactions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.reaction { display: inline-flex; align-items: center; gap: 5px; background: var(--sp-ui-surface); border: 1px solid var(--sp-ui-border); border-radius: 999px; padding: 2px 9px; font-size: 13px; line-height: 1.6; cursor: pointer; }
+.reaction.mine { background: rgba(109, 67, 231, 0.18); border-color: var(--sp-ui-primary); }
+.reaction-n { color: var(--sp-ui-text-muted); font-weight: 600; }
+.reaction.mine .reaction-n { color: var(--sp-ui-text); }
+.emoji-picker { position: absolute; top: 16px; right: 8px; display: flex; gap: 2px; background: var(--sp-ui-surface-raised); border: 1px solid var(--sp-ui-border); border-radius: 10px; padding: 4px; z-index: 5; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3); }
+.emoji-picker button { background: transparent; border: 0; font-size: 18px; padding: 3px 5px; border-radius: 8px; cursor: pointer; }
+.emoji-picker button:hover { background: var(--sp-ui-selected); }

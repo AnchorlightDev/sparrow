@@ -1,6 +1,12 @@
 // The realtime protocol shared by the gateway and every client.
 // Keep this the single source of truth so the services cannot drift apart.
 
+export interface ReactionCount {
+  emoji: string;
+  count: number;
+  userIds: string[];
+}
+
 export interface ChatMessage {
   id: string;
   channelId: string;
@@ -9,6 +15,7 @@ export interface ChatMessage {
   content: string;
   createdAt: string; // ISO 8601
   editedAt?: string | null;
+  reactions?: ReactionCount[];
 }
 
 // Messages sent from a client up to the gateway.
@@ -17,6 +24,7 @@ export type ClientMessage =
   | { type: "channel.join"; channelId: string }
   | { type: "message.send"; channelId: string; content: string }
   | { type: "message.edit"; channelId: string; messageId: string; content: string }
+  | { type: "message.react"; channelId: string; messageId: string; emoji: string }
   | { type: "message.delete"; channelId: string; messageId: string }
   | { type: "presence.ping" };
 
@@ -27,6 +35,7 @@ export type ServerMessage =
   | { type: "history"; channelId: string; messages: ChatMessage[] }
   | { type: "message.new"; message: ChatMessage }
   | { type: "message.edited"; channelId: string; messageId: string; content: string; editedAt: string }
+  | { type: "message.reactions"; channelId: string; messageId: string; reactions: ReactionCount[] }
   | { type: "message.deleted"; channelId: string; messageId: string }
   | { type: "channel.activity"; channelId: string }
   | { type: "presence.update"; online: PresenceEntry[] }
