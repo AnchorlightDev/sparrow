@@ -356,9 +356,11 @@ app.get("/channels", { preHandler: requireAuth }, async (req) => {
   try {
     rows = await db.select({ id: channels.id, name: channels.name, kind: channels.kind, slowModeSeconds: channels.slowModeSeconds, category: channels.category, visibility: channels.visibility }).from(channels);
   } catch (err) {
-    req.log.error({ err }, "channels: full select failed, falling back to core columns");
-    const core = await db.select({ id: channels.id, name: channels.name, kind: channels.kind, slowModeSeconds: channels.slowModeSeconds }).from(channels);
-    rows = core.map((r) => ({ ...r, category: null, visibility: "public" }));
+    req.log.error({ err }, "channels: full select failed, falling back to minimal columns");
+    // Minimal, schema-proof read: only the oldest guaranteed columns. Anything
+    // newer may be absent on a lagging DB, so default it rather than select it.
+    const core = await db.select({ id: channels.id, name: channels.name, kind: channels.kind }).from(channels);
+    rows = core.map((r) => ({ ...r, slowModeSeconds: 0, category: null, visibility: "public" }));
   }
   const visible = rows.filter((r) => r.visibility !== "staff" || user?.role === "admin");
   return { channels: visible.map((r) => ({ id: r.id, name: r.name, kind: r.kind, slowMode: r.slowModeSeconds, category: r.category ?? null, visibility: r.visibility })) };
