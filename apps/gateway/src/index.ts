@@ -13,6 +13,11 @@ const PORT = Number(process.env.GATEWAY_PORT ?? 3002);
 const SECRET = process.env.GATEWAY_TOKEN_SECRET ?? "dev-secret";
 const HISTORY_LIMIT = 50;
 
+// Never let a stray DB error or rejected promise crash the gateway and drop
+// every client into a reconnect loop.
+process.on("unhandledRejection", (err) => console.error("[sparrow] unhandledRejection", err));
+process.on("uncaughtException", (err) => console.error("[sparrow] uncaughtException", err));
+
 interface Session {
   socket: WebSocket;
   userId: string;
@@ -45,6 +50,15 @@ function send(socket: WebSocket, msg: ServerMessage) {
 
 function broadcast(msg: ServerMessage) {
   for (const { socket } of sessions.values()) send(socket, msg);
+}
+
+async function maybeWelcome(userId: string, displayName: string): Promise<void> {
+  try {
+    const [u] = await db.select({ welcomedAt: users.welcomedAt }).from(users).where(eq(users.id, userId)).limit(1);
+    if (u && !u.welcomedAt) await welcomeNewUser(userId, displayName);
+  } catch (err) {
+    console.error("[sparrow] welcome check failed", err);
+  }
 }
 
 async function welcomeNewUser(userId: string, displayName: string): Promise<void> {
@@ -144,6 +158,7 @@ wss.on("connection", (socket) => {
       send(socket, { type: "error", reason: "invalid json" });
       return;
     }
+    try {
 
     if (msg.type === "auth") {
       const payload = verifyToken(msg.token, SECRET);
@@ -151,13 +166,13 @@ wss.on("connection", (socket) => {
         send(socket, { type: "auth.error", reason: "invalid or expired token" });
         return;
       }
-      const [u] = await db.select({ displayName: users.displayName, role: users.role, banned: users.banned, welcomedAt: users.welcomedAt }).from(users).where(eq(users.id, payload.userId));
+      const [u] = await db.select({ displayName: users.displayName, role: users.role, banned: users.banned }).from(users).where(eq(users.id, payload.userId));
       if (!u) { send(socket, { type: "auth.error", reason: "account not found" }); return; }
       if (u.banned) { send(socket, { type: "auth.error", reason: "this account has been suspended" }); return; }
       sessions.set(socket, { socket, userId: payload.userId, displayName: u.displayName, role: u.role, channelId: null });
       send(socket, { type: "auth.ok", userId: payload.userId, displayName: u.displayName });
       broadcastPresence();
-      if (!u.welcomedAt) void welcomeNewUser(payload.userId, u.displayName);
+      void maybeWelcome(payload.userId, u.displayName);
       return;
     }
 
@@ -293,6 +308,10 @@ wss.on("connection", (socket) => {
         console.error("[sparrow] failed to save message", err);
         send(socket, { type: "error", reason: "could not send message" });
       }
+    }
+    } catch (handlerErr) {
+      console.error("[sparrow] message handler error", handlerErr);
+      try { send(socket, { type: "error", reason: "something went wrong" }); } catch { /* ignore */ }
     }
   });
 
