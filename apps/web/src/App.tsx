@@ -807,6 +807,7 @@ export function App() {
   const [viewProfile, setViewProfile] = useState<PublicProfile | null>(null);
   const [rulesRequired, setRulesRequired] = useState(false);
   const [rulesText, setRulesText] = useState<string | null>(null);
+  const [ctx, setCtx] = useState<{ x: number; y: number; items: { label: string; danger?: boolean; onClick: () => void }[] } | null>(null);
   const [settingsMsg, setSettingsMsg] = useState("");
   const [settingsErr, setSettingsErr] = useState("");
 
@@ -857,6 +858,13 @@ export function App() {
     const id = setInterval(load, 45000);
     return () => { active = false; clearInterval(id); };
   }, [user, showAdmin]);
+
+  useEffect(() => {
+    if (!ctx) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setCtx(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [ctx]);
 
   function connect(token: string) {
     if (reconnectRef.current) { clearTimeout(reconnectRef.current); reconnectRef.current = null; }
@@ -1024,6 +1032,45 @@ export function App() {
   async function openUserProfile(id: string) {
     try { setViewProfile((await getUserProfile(tokenRef.current, id)).profile); }
     catch { setToast("Could not load that profile."); }
+  }
+
+  type Ctx = { preventDefault(): void; stopPropagation(): void; clientX: number; clientY: number };
+  function openMessageCtx(e: Ctx, m: ChatMessage) {
+    e.preventDefault();
+    const mine = m.authorId === user?.id;
+    const items: { label: string; danger?: boolean; onClick: () => void }[] = [];
+    items.push({ label: "Add reaction", onClick: () => setPickerFor(m.id) });
+    if (isStaff) items.push({ label: m.pinned ? "Unpin" : "Pin", onClick: () => togglePin(m) });
+    if (mine) items.push({ label: "Edit", onClick: () => startEdit(m) });
+    items.push({ label: "Copy text", onClick: () => { try { void navigator.clipboard?.writeText(m.content); } catch { /* ignore */ } } });
+    items.push({ label: "View profile", onClick: () => openUserProfile(m.authorId) });
+    if (!mine) items.push({ label: `Ignore ${m.authorName}`, onClick: () => toggleIgnore(m.authorId) });
+    if (!mine) items.push({ label: "Report", onClick: () => reportMessage(m) });
+    if (mine || isStaff) items.push({ label: "Delete", danger: true, onClick: () => deleteMsg(m) });
+    setCtx({ x: e.clientX, y: e.clientY, items });
+  }
+  function openUserCtx(e: Ctx, id: string, name: string) {
+    e.preventDefault();
+    e.stopPropagation();
+    const mine = id === user?.id;
+    const items: { label: string; danger?: boolean; onClick: () => void }[] = [{ label: "View profile", onClick: () => openUserProfile(id) }];
+    if (!mine) items.push({ label: `Ignore ${name}`, onClick: () => toggleIgnore(id) });
+    if (isStaff && !mine) {
+      items.push({ label: `Mute ${name}`, onClick: () => ctxMute(id, name) });
+      items.push({ label: `Ban ${name}`, danger: true, onClick: () => ctxBan(id, name) });
+    }
+    setCtx({ x: e.clientX, y: e.clientY, items });
+  }
+  async function ctxMute(id: string, name: string) {
+    const v = window.prompt(`Mute ${name} for how many minutes?`, "60");
+    if (v === null) return;
+    try { await muteMember(tokenRef.current, id, Math.max(1, Math.floor(Number(v) || 60))); setToast(`Muted ${name}.`); }
+    catch (e) { setToast(e instanceof Error ? e.message : "Could not mute."); }
+  }
+  async function ctxBan(id: string, name: string) {
+    if (!window.confirm(`Ban ${name}? They will be signed out and blocked.`)) return;
+    try { await banMember(tokenRef.current, id); setToast(`Banned ${name}.`); }
+    catch (e) { setToast(e instanceof Error ? e.message : "Could not ban."); }
   }
 
   function joinChannel(id: string) {
@@ -1359,7 +1406,7 @@ export function App() {
         <div className="section-label"><span>Online ({online.length})</span></div>
         <ul className="members">
           {online.map((p) => (
-            <li key={p.userId}><Avatar name={p.displayName} size={28} /><span className="dot" />{p.displayName}</li>
+            <li key={p.userId} onContextMenu={(e) => openUserCtx(e, p.userId, p.displayName)}><Avatar name={p.displayName} size={28} /><span className="dot" />{p.displayName}</li>
           ))}
         </ul>
         {offlineMembers.length > 0 && (
@@ -1367,7 +1414,7 @@ export function App() {
             <div className="section-label"><span>Offline ({offlineMembers.length})</span></div>
             <ul className="members offline">
               {offlineMembers.map((m) => (
-                <li key={m.id}><Avatar name={m.displayName} size={28} />{m.displayName}</li>
+                <li key={m.id} onContextMenu={(e) => openUserCtx(e, m.id, m.displayName)}><Avatar name={m.displayName} size={28} />{m.displayName}</li>
               ))}
             </ul>
           </>
@@ -1432,7 +1479,7 @@ export function App() {
         <div className="messages">
           {messages.map((m, i) => {
             if (m.system) {
-              return <div className="sys-msg" key={m.id}><span>{m.content}</span></div>;
+              return <div className="sys-msg" key={m.id}><span className="sys-arrow">&#8594;</span><span className="sys-text">{m.content}</span><span className="sys-time">{timeOf(m.createdAt)}</span></div>;
             }
             if (ignored.includes(m.authorId)) {
               return <div className="msg ignored-msg" key={m.id}><span className="muted small">Message hidden.</span> <button className="link small" onClick={() => toggleIgnore(m.authorId)}>Show {m.authorName}</button></div>;
@@ -1440,12 +1487,12 @@ export function App() {
             const prev = messages[i - 1];
             const grouped = i > 0 && prev?.authorId === m.authorId && !prev?.system;
             return (
-              <div className={`${grouped ? "msg grouped" : "msg"}${mentionsMe(m.content, user?.username ?? null) ? " mention-hit" : ""}`} key={m.id}>
+              <div className={`${grouped ? "msg grouped" : "msg"}${mentionsMe(m.content, user?.username ?? null) ? " mention-hit" : ""}`} key={m.id} onContextMenu={(e) => openMessageCtx(e, m)}>
                 {grouped ? <div className="msg-gutter" /> : <Avatar name={m.authorName} />}
                 <div className="msg-body">
                   {!grouped && (
                     <div className="msg-head">
-                      <button className="author author-link" onClick={() => openUserProfile(m.authorId)}>{m.authorName}</button>
+                      <button className="author author-link" onClick={() => openUserProfile(m.authorId)} onContextMenu={(e) => openUserCtx(e, m.authorId, m.authorName)}>{m.authorName}</button>
                       <span className="time">{timeOf(m.createdAt)}</span>
                       {m.pinned && <span className="pin-tag">pinned</span>}
                     </div>
@@ -1516,6 +1563,15 @@ export function App() {
       </main>
 
       {toast && <div className="toast">{toast}</div>}
+      {ctx && (
+        <div className="ctx-backdrop" onClick={() => setCtx(null)} onContextMenu={(e) => { e.preventDefault(); setCtx(null); }}>
+          <div className="ctx-menu" style={{ left: Math.min(ctx.x, window.innerWidth - 220), top: Math.min(ctx.y, window.innerHeight - (ctx.items.length * 34 + 16)) }} onClick={(e) => e.stopPropagation()}>
+            {ctx.items.map((it, i) => (
+              <button key={i} className={it.danger ? "ctx-item danger" : "ctx-item"} onClick={() => { it.onClick(); setCtx(null); }}>{it.label}</button>
+            ))}
+          </div>
+        </div>
+      )}
       {showAdmin && user && <AdminPanel token={tokenRef.current} role={user.role ?? "member"} onClose={() => setShowAdmin(false)} />}
       {showSearch && (
         <div className="modal-backdrop" onClick={() => setShowSearch(false)}>

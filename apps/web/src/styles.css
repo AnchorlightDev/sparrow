@@ -388,9 +388,18 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 .ghost.icon.has-badge { position: relative; }
 .report-badge { position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--sp-ui-danger); color: #fff; font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
 
-/* system join messages */
-.sys-msg { text-align: center; padding: 8px 12px; }
-.sys-msg span { display: inline-block; background: var(--sp-ui-surface); border: 1px solid var(--sp-ui-border); color: var(--sp-ui-text-muted); font-size: 13px; padding: 4px 14px; border-radius: 999px; }
+/* system join messages (inline, no avatar) */
+.sys-msg { display: flex; align-items: baseline; gap: 10px; padding: 4px 16px; font-size: 13.5px; color: var(--sp-ui-text-muted); }
+.sys-arrow { flex: none; width: 28px; text-align: center; color: var(--sp-ui-success); font-weight: 700; }
+.sys-text { flex: 1; }
+.sys-time { flex: none; font-size: 11px; opacity: 0.7; }
+
+/* right-click context menu */
+.ctx-backdrop { position: fixed; inset: 0; z-index: 120; }
+.ctx-menu { position: fixed; min-width: 180px; background: var(--sp-ui-surface-raised); border: 1px solid var(--sp-ui-border); border-radius: 10px; padding: 5px; box-shadow: 0 14px 40px rgba(0,0,0,0.4); z-index: 121; }
+.ctx-item { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--sp-ui-text); font-size: 14px; padding: 7px 12px; border-radius: 7px; cursor: pointer; }
+.ctx-item:hover { background: var(--sp-ui-selected); }
+.ctx-item.danger { color: var(--sp-ui-danger); }
 
 /* profiles */
 .author-link { background: none; border: 0; padding: 0; margin: 0; font: inherit; font-weight: 600; font-size: 15px; color: var(--sp-ui-text); cursor: pointer; }
