@@ -115,6 +115,24 @@ function inject(method: string, url: string, token?: string, body?: unknown) {
     expect(JSON.parse(r.body)).toHaveProperty("count");
   });
 
+  it("lets a verified member update their profile and exposes it publicly", async () => {
+    const [v] = await db.insert(users).values({ email: "v@t.co", displayName: "V", passwordHash: "x:y", role: "member", emailVerified: true }).returning();
+    const upd = await inject("PATCH", "/me/profile", tok(v.id, "member"), { bio: "hi there", pronouns: "they/them", timezone: "Australia/Sydney" });
+    expect(upd.statusCode).toBe(200);
+    expect(JSON.parse(upd.body).profile.bio).toBe("hi there");
+    const pub = await inject("GET", `/users/${v.id}`, tok(ids.member, "member"));
+    expect(pub.statusCode).toBe(200);
+    const prof = JSON.parse(pub.body).profile;
+    expect(prof.pronouns).toBe("they/them");
+    expect(prof.displayName).toBe("V");
+  });
+  it("blocks a profile update from an unverified member", async () => {
+    expect((await inject("PATCH", "/me/profile", tok(ids.member, "member"), { bio: "x" })).statusCode).toBe(403);
+  });
+  it("404s an unknown user profile", async () => {
+    expect((await inject("GET", "/users/00000000-0000-0000-0000-000000000000", tok(ids.member, "member"))).statusCode).toBe(404);
+  });
+
   it("rejects an unauthenticated request", async () => {
     expect((await inject("GET", "/admin/members")).statusCode).toBe(401);
   });

@@ -107,6 +107,9 @@ const statements = [
   `ALTER TABLE channels ADD COLUMN IF NOT EXISTS visibility text NOT NULL DEFAULT 'public'`,
   `ALTER TABLE messages ADD COLUMN IF NOT EXISTS pinned_at timestamptz`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS welcomed_at timestamptz`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS bio text`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS pronouns text`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS timezone text`,
   `ALTER TABLE messages ADD COLUMN IF NOT EXISTS system boolean NOT NULL DEFAULT false`,
   `CREATE TABLE IF NOT EXISTS blocked_words (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

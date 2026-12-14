@@ -258,7 +258,7 @@ app.get("/me", { preHandler: requireAuth }, async (req) => {
   const [row] = await db.select().from(users).where(eq(users.id, user.userId));
   if (!row) return { userId: user.userId, displayName: user.displayName };
   const nextChangeAt = row.usernameChangedAt ? row.usernameChangedAt.getTime() + COOLDOWN : 0;
-  return { user: publicUser(row), usernameChangeableAt: nextChangeAt > Date.now() ? new Date(nextChangeAt).toISOString() : null };
+  return { user: publicUser(row), usernameChangeableAt: nextChangeAt > Date.now() ? new Date(nextChangeAt).toISOString() : null, profile: { bio: row.bio ?? null, pronouns: row.pronouns ?? null, timezone: row.timezone ?? null } };
 });
 
 app.patch("/me/display-name", { preHandler: requireVerified }, async (req, reply) => {
@@ -267,6 +267,26 @@ app.patch("/me/display-name", { preHandler: requireVerified }, async (req, reply
   if (!name) return reply.code(400).send({ error: "display name required" });
   const [updated] = await db.update(users).set({ displayName: name }).where(eq(users.id, user.userId)).returning();
   return { token: issue(updated!), user: publicUser(updated!) };
+});
+
+app.patch("/me/profile", { preHandler: requireVerified }, async (req, reply) => {
+  const { user } = req as FastifyRequest & { user: TokenPayload };
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const clean = (v: unknown, max: number): string | null => (typeof v === "string" ? (v.trim().slice(0, max) || null) : null);
+  const set: { bio?: string | null; pronouns?: string | null; timezone?: string | null } = {};
+  if ("bio" in body) set.bio = clean(body.bio, 300);
+  if ("pronouns" in body) set.pronouns = clean(body.pronouns, 40);
+  if ("timezone" in body) set.timezone = clean(body.timezone, 60);
+  if (Object.keys(set).length === 0) return reply.code(400).send({ error: "nothing to update" });
+  const [u] = await db.update(users).set(set).where(eq(users.id, user.userId)).returning();
+  return { profile: { bio: u!.bio ?? null, pronouns: u!.pronouns ?? null, timezone: u!.timezone ?? null } };
+});
+
+app.get("/users/:id", { preHandler: requireAuth }, async (req, reply) => {
+  const id = (req.params as Record<string, string>).id;
+  const [u] = await db.select({ id: users.id, username: users.username, displayName: users.displayName, role: users.role, bio: users.bio, pronouns: users.pronouns, timezone: users.timezone, createdAt: users.createdAt }).from(users).where(eq(users.id, id));
+  if (!u) return reply.code(404).send({ error: "no such member" });
+  return { profile: { id: u.id, username: u.username, displayName: u.displayName, role: u.role, bio: u.bio ?? null, pronouns: u.pronouns ?? null, timezone: u.timezone ?? null, joinedAt: u.createdAt.toISOString() } };
 });
 
 app.patch("/me/username", { preHandler: requireVerified }, async (req, reply) => {

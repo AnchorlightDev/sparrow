@@ -35,9 +35,18 @@ export function login(email: string, password: string): Promise<AuthChallenge> {
   return request("/auth/login", { method: "POST", body: { email, password } });
 }
 
-export interface MeResult { user: AuthUser; usernameChangeableAt: string | null; }
+export interface Profile { bio: string | null; pronouns: string | null; timezone: string | null; }
+export interface PublicProfile { id: string; username: string | null; displayName: string; role: string; bio: string | null; pronouns: string | null; timezone: string | null; joinedAt: string; }
+export interface MeResult { user: AuthUser; usernameChangeableAt: string | null; profile: Profile; }
 export function getMe(token: string): Promise<MeResult> {
   return request("/me", { token });
+}
+
+export function updateProfile(token: string, fields: Partial<Profile>): Promise<{ profile: Profile }> {
+  return request("/me/profile", { method: "PATCH", body: fields, token });
+}
+export function getUserProfile(token: string, id: string): Promise<{ profile: PublicProfile }> {
+  return request(`/users/${id}`, { token });
 }
 
 export async function getChannels(token: string): Promise<Channel[]> {

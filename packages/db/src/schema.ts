@@ -15,6 +15,9 @@ export const users = pgTable("users", {
   mutedUntil: timestamp("muted_until", { withTimezone: true }),
   usernameChangedAt: timestamp("username_changed_at", { withTimezone: true }),
   welcomedAt: timestamp("welcomed_at", { withTimezone: true }),
+  bio: text("bio"),
+  pronouns: text("pronouns"),
+  timezone: text("timezone"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 

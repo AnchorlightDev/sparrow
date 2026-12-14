@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry } from "@sparrow/shared";
-import { register, login, getMe, getChannels, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, setMemberRole, renameChannel, deleteChannel, adminStats, setChannelSlow, setChannelKind, setChannelCategory, setChannelVisibility, adminWords, addWord, removeWord, channelPins, searchMessages, listMembers, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type PinnedMessage, type SearchResult, type RosterMember } from "./api";
+import { register, login, getMe, updateProfile, getUserProfile, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, setMemberRole, renameChannel, deleteChannel, adminStats, setChannelSlow, setChannelKind, setChannelCategory, setChannelVisibility, adminWords, addWord, removeWord, channelPins, searchMessages, listMembers, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type PinnedMessage, type SearchResult, type RosterMember, type Profile, type PublicProfile } from "./api";
 import QRCode from "qrcode";
 import { TERMS, PRIVACY, type LegalDoc } from "./legal";
 
@@ -764,6 +764,11 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [sDisplay, setSDisplay] = useState("");
   const [sUsername, setSUsername] = useState("");
+  const [profile, setProfile] = useState<Profile>({ bio: null, pronouns: null, timezone: null });
+  const [sBio, setSBio] = useState("");
+  const [sPronouns, setSPronouns] = useState("");
+  const [sTz, setSTz] = useState("");
+  const [viewProfile, setViewProfile] = useState<PublicProfile | null>(null);
   const [settingsMsg, setSettingsMsg] = useState("");
   const [settingsErr, setSettingsErr] = useState("");
 
@@ -855,10 +860,12 @@ export function App() {
 
   async function restoreSession(token: string) {
     try {
-      const { user: who } = await getMe(token);
+      const meRes = await getMe(token);
+      const who = meRes.user;
       tokenRef.current = token;
       setUser(who);
       setMe(who.displayName);
+      if (meRes.profile) setProfile(meRes.profile);
       if (!who.emailVerified) { setBooting(false); return; }
       const list = await getChannels(token);
       const general = list.find((c) => c.name === "general") ?? list[0];
@@ -940,6 +947,9 @@ export function App() {
   function openSettings() {
     setSDisplay(user?.displayName ?? "");
     setSUsername(user?.username ?? "");
+    setSBio(profile.bio ?? "");
+    setSPronouns(profile.pronouns ?? "");
+    setSTz(profile.timezone ?? "");
     setSettingsMsg("");
     setSettingsErr("");
     setShowSettings(true);
@@ -959,6 +969,20 @@ export function App() {
       applyAuth(await changeUsername(tokenRef.current, sUsername.trim()), false);
       setSettingsMsg("Username updated.");
     } catch (err) { setSettingsErr(err instanceof Error ? err.message : "Could not update"); }
+  }
+
+  async function saveProfile() {
+    setSettingsMsg(""); setSettingsErr("");
+    try {
+      const { profile: next } = await updateProfile(tokenRef.current, { bio: sBio.trim() || null, pronouns: sPronouns.trim() || null, timezone: sTz.trim() || null });
+      setProfile(next);
+      setSettingsMsg("Profile saved.");
+    } catch (err) { setSettingsErr(err instanceof Error ? err.message : "Could not update"); }
+  }
+
+  async function openUserProfile(id: string) {
+    try { setViewProfile((await getUserProfile(tokenRef.current, id)).profile); }
+    catch { setToast("Could not load that profile."); }
   }
 
   function joinChannel(id: string) {
@@ -1375,7 +1399,7 @@ export function App() {
                 <div className="msg-body">
                   {!grouped && (
                     <div className="msg-head">
-                      <span className="author">{m.authorName}</span>
+                      <button className="author author-link" onClick={() => openUserProfile(m.authorId)}>{m.authorName}</button>
                       <span className="time">{timeOf(m.createdAt)}</span>
                       {m.pinned && <span className="pin-tag">pinned</span>}
                     </div>
@@ -1492,9 +1516,43 @@ export function App() {
               </div>
               <p className="muted small">Changeable once every 30 days. When you change it, your old username is locked for 30 days.</p>
             </label>
+            <label className="field">
+              <span>Pronouns</span>
+              <input className="input" value={sPronouns} onChange={(e) => setSPronouns(e.target.value)} placeholder="e.g. she/her, they/them" />
+            </label>
+            <label className="field">
+              <span>Timezone</span>
+              <input className="input" value={sTz} onChange={(e) => setSTz(e.target.value)} placeholder="e.g. Australia/Sydney" />
+            </label>
+            <label className="field">
+              <span>About you</span>
+              <textarea className="input bio-input" value={sBio} onChange={(e) => setSBio(e.target.value)} maxLength={300} rows={3} placeholder="A short bio (up to 300 characters)" />
+            </label>
+            <button className="button block" onClick={saveProfile}>Save profile</button>
             {settingsMsg && <p className="small">{settingsMsg}</p>}
             {settingsErr && <p className="error small">{settingsErr}</p>}
             <button className="link center" onClick={() => setShowSettings(false)}>Close</button>
+          </div>
+        </div>
+      )}
+      {viewProfile && (
+        <div className="modal-backdrop" onClick={() => setViewProfile(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="profile-head">
+              <Avatar name={viewProfile.displayName} size={56} />
+              <div>
+                <h3 className="profile-name">{viewProfile.displayName}</h3>
+                {viewProfile.username && <p className="muted small profile-handle">@{viewProfile.username}</p>}
+              </div>
+            </div>
+            <div className="profile-tags">
+              {viewProfile.role !== "member" && <span className="tag">{viewProfile.role}</span>}
+              {viewProfile.pronouns && <span className="tag">{viewProfile.pronouns}</span>}
+              {viewProfile.timezone && <span className="tag">{viewProfile.timezone}</span>}
+            </div>
+            {viewProfile.bio && <p className="profile-bio">{viewProfile.bio}</p>}
+            <p className="muted small">Joined {new Date(viewProfile.joinedAt).toLocaleDateString()}</p>
+            <button className="link center" onClick={() => setViewProfile(null)}>Close</button>
           </div>
         </div>
       )}
