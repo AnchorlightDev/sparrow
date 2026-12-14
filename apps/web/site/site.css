@@ -119,3 +119,7 @@ h1, h2, h3, h4 { font-family: var(--display); font-weight: 700; letter-spacing: 
 .teaser-inner { border: 1px solid var(--border); border-radius: 18px; padding: 44px 28px; background: radial-gradient(640px 320px at 50% 0%, rgba(181,207,114,.08), transparent 70%); }
 .teaser h2 { font-size: clamp(24px, 3.5vw, 32px); margin: 0 0 10px; }
 .teaser p { color: var(--muted); max-width: 520px; margin: 0 auto 22px; font-size: 16px; }
+
+/* beta badge */
+.beta-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; background: rgba(181,207,114,.14); color: var(--signal); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+.nav .beta-badge { margin-left: -8px; align-self: center; }

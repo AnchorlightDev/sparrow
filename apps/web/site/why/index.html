@@ -9,11 +9,11 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
     <link rel="alternate icon" href="/favicon.ico?v=3" sizes="any" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3" />
-    <link rel="stylesheet" href="/site.css?v=4" />
+    <link rel="stylesheet" href="/site.css?v=5" />
   </head>
   <body>
     <nav class="nav">
-      <a class="brand" href="/"><img src="/sparrow-wordmark-dark.svg?v=3" alt="Sparrow" /></a>
+      <a class="brand" href="/"><img src="/sparrow-wordmark-dark.svg?v=3" alt="Sparrow" /></a><span class="beta-badge">Beta</span>
       <div class="nav-links">
         <a href="/why">Why Sparrow</a>
         <a href="/#features">Features</a>
@@ -88,7 +88,7 @@
       <img class="foot-logo" src="/sparrow-wordmark-dark.svg?v=3" alt="Sparrow" />
       <span class="foot-tag">Your people. Your conversations. Your freedom.</span>
       <span class="foot-links"><a href="/terms">Terms</a><a href="/privacy">Privacy</a></span>
-      <span class="foot-meta">&copy; <span id="yr"></span> Anchorlight</span>
+      <span class="foot-meta">Beta &middot; &copy; <span id="yr"></span> Anchorlight</span>
     </footer>
     <script>document.getElementById("yr").textContent = new Date().getFullYear();
       if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())).catch(()=>{});</script>

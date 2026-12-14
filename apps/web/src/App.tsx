@@ -1259,7 +1259,7 @@ export function App() {
       </nav>
       <aside className={navOpen ? "sidebar open" : "sidebar"}>
         <div className="sidebar-head">
-          <span className="ws-name">Sparrow</span>
+          <span className="ws-name">Sparrow</span><span className="beta-badge">Beta</span>
           <div className="head-actions">
             <button className="ghost icon" title="Search" onClick={() => { setSearchResults([]); setSearchQ(""); setSearched(false); setShowSearch(true); }}><IconSearch /></button>
             {isStaff && <button className="ghost icon has-badge" title="Staff tools" onClick={() => setShowAdmin(true)}><IconShield />{reportCount > 0 && <span className="report-badge">{reportCount}</span>}</button>}
@@ -1336,7 +1336,7 @@ export function App() {
         </div>
         <div className="app-foot">
           <button className="link" onClick={() => navigate("/terms")}>Terms</button> · <button className="link" onClick={() => navigate("/privacy")}>Privacy</button>
-          <div>v{APP_VERSION} · {APP_COMMIT} · © {new Date().getFullYear()} Anchorlight</div>
+          <div>Beta · v{APP_VERSION} · {APP_COMMIT} · © {new Date().getFullYear()} Anchorlight</div>
         </div>
       </aside>
       {navOpen && <div className="nav-backdrop" onClick={() => setNavOpen(false)} />}
