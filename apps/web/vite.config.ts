@@ -21,6 +21,14 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api/, /^\/ws/],
         runtimeCaching: [
           {
+            // Never let the service worker cache or intercept API / WebSocket
+            // traffic. It must always go straight to the network, otherwise a
+            // stale cached response (e.g. an empty channel list) can mask the
+            // live API. This is the authoritative rule and comes first.
+            urlPattern: ({ url }: { url: URL }) => url.hostname.startsWith("api.") || url.hostname.startsWith("ws.") || url.pathname.startsWith("/api") || url.pathname.startsWith("/ws"),
+            handler: "NetworkOnly"
+          },
+          {
             urlPattern: ({ request }: { request: Request }) => request.mode === "navigate",
             handler: "NetworkFirst",
             options: { cacheName: "html", networkTimeoutSeconds: 3 }

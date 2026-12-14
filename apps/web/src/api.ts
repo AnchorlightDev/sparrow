@@ -20,6 +20,7 @@ async function request<T>(path: string, opts: { method?: string; body?: unknown;
   const res = await fetch(`${API}${path}`, {
     method: opts.method ?? "GET",
     headers,
+    cache: "no-store",
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined
   });
   const data = await res.json().catch(() => ({}));
