@@ -23,7 +23,7 @@ async function request<T>(path: string, opts: { method?: string; body?: unknown;
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? "Request failed");
+  if (!res.ok) { const err: Error & { status?: number } = new Error((data as { error?: string }).error ?? "Request failed"); err.status = res.status; throw err; }
   return data as T;
 }
 

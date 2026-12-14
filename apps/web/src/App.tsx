@@ -821,6 +821,7 @@ export function App() {
   const reconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const keepaliveRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const reconnectAttempts = useRef(0);
+  const [connectSlow, setConnectSlow] = useState(false);
 
   useEffect(() => { document.documentElement.setAttribute("data-theme", theme); }, [theme]);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
@@ -870,11 +871,15 @@ export function App() {
     if (reconnectRef.current) { clearTimeout(reconnectRef.current); reconnectRef.current = null; }
     const socket = new WebSocket(GATEWAY_URL);
     socketRef.current = socket;
+    const slowTimer = setTimeout(() => { if (!everConnectedRef.current) { setConnectSlow(true); setBooting(false); } }, 10000);
     socket.onopen = () => socket.send(JSON.stringify({ type: "auth", token } satisfies ClientMessage));
     socket.onmessage = (event) => {
       const msg: ServerMessage = JSON.parse(event.data);
       if (msg.type === "auth.ok") {
+        clearTimeout(slowTimer);
         setConnected(true);
+        setConnectSlow(false);
+        setBooting(false);
         everConnectedRef.current = true;
         reconnectAttempts.current = 0;
         socket.send(JSON.stringify({ type: "channel.join", channelId: activeRef.current } satisfies ClientMessage));
@@ -893,6 +898,7 @@ export function App() {
       else if (msg.type === "error") { if (/muted/i.test(msg.reason)) { setMutedNotice(msg.reason); setTimeout(() => setMutedNotice(""), 8000); } else setToast(msg.reason); }
     };
     socket.onclose = () => {
+      clearTimeout(slowTimer);
       if (socketRef.current !== socket) return;
       setConnected(false);
       if (keepaliveRef.current) { clearInterval(keepaliveRef.current); keepaliveRef.current = null; }
@@ -905,28 +911,32 @@ export function App() {
   }
 
   async function restoreSession(token: string) {
+    // Resolve the session, retrying transient failures. Only a real 401 clears
+    // the token, so a flaky network on reload never forces a fresh sign-in + MFA.
+    let meRes: Awaited<ReturnType<typeof getMe>> | null = null;
+    for (let attempt = 0; attempt < 3 && !meRes; attempt++) {
+      try { meRes = await getMe(token); }
+      catch (e) {
+        if ((e as { status?: number }).status === 401) { localStorage.removeItem("sparrow.token"); setUser(null); setBooting(false); return; }
+        await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+      }
+    }
+    if (!meRes) { setBooting(false); return; } // keep the token; a later load recovers
+    const who = meRes.user;
+    tokenRef.current = token;
+    setUser(who);
+    setMe(who.displayName);
+    if (meRes.profile) setProfile(meRes.profile);
+    setRulesRequired(!!meRes.rulesRequired);
+    setRulesText(meRes.rules ?? null);
+    if (!who.emailVerified) { setBooting(false); return; }
     try {
-      const meRes = await getMe(token);
-      const who = meRes.user;
-      tokenRef.current = token;
-      setUser(who);
-      setMe(who.displayName);
-      if (meRes.profile) setProfile(meRes.profile);
-      setRulesRequired(!!meRes.rulesRequired);
-      setRulesText(meRes.rules ?? null);
-      if (!who.emailVerified) { setBooting(false); return; }
       const list = await getChannels(token);
       const general = list.find((c) => c.name === "general") ?? list[0];
-      if (!general) throw new Error("no channels");
-      activeRef.current = general.id;
-      setChannels(list);
-      setActive(general.id);
-      connect(token);
+      if (general) { activeRef.current = general.id; setChannels(list); setActive(general.id); }
       void listMembers(token).then(setRoster).catch(() => {});
-    } catch {
-      localStorage.removeItem("sparrow.token");
-      setBooting(false);
-    }
+    } catch { /* non-fatal: connect anyway and let the gateway sync */ }
+    connect(token);
   }
 
   async function enterApp(token: string, who: AuthUser) {
@@ -938,14 +948,13 @@ export function App() {
     setBooting(false);
     if (!who.emailVerified) return;
     try { const me = await getMe(token); setRulesRequired(!!me.rulesRequired); setRulesText(me.rules ?? null); if (me.profile) setProfile(me.profile); } catch { /* non-fatal */ }
-    const list = await getChannels(token);
-    const general = list.find((c) => c.name === "general") ?? list[0];
-    if (!general) throw new Error("No channels available");
-    activeRef.current = general.id;
-    setChannels(list);
-    setActive(general.id);
+    try {
+      const list = await getChannels(token);
+      const general = list.find((c) => c.name === "general") ?? list[0];
+      if (general) { activeRef.current = general.id; setChannels(list); setActive(general.id); }
+      void listMembers(token).then(setRoster).catch(() => {});
+    } catch { /* non-fatal: connect anyway */ }
     connect(token);
-    void listMembers(token).then(setRoster).catch(() => {});
   }
 
   async function submitAuth() {
@@ -1256,7 +1265,7 @@ export function App() {
       onAgree={async () => { try { await acceptRules(tokenRef.current); setRulesRequired(false); } catch { setToast("Could not record that. Try again."); } }}
       onLogout={() => { localStorage.removeItem("sparrow.token"); setUser(null); everConnectedRef.current = false; navigate("/login"); }} />;
   }
-  if (user && !connected && !everConnectedRef.current) return <LoadingScreen />;
+  if (user && !connected && !everConnectedRef.current && !connectSlow) return <LoadingScreen />;
 
   if (!connected && !everConnectedRef.current) {
     return (
