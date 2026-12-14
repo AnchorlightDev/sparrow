@@ -887,6 +887,8 @@ export function App() {
   const [connectSlow, setConnectSlow] = useState(false);
 
   useEffect(() => { document.documentElement.setAttribute("data-theme", theme); }, [theme]);
+  // Let the update manager (main.tsx) know not to auto-reload mid-message.
+  useEffect(() => { (window as unknown as { __sparrowBusy?: boolean }).__sparrowBusy = draft.trim().length > 0; }, [draft]);
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
