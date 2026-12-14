@@ -852,6 +852,13 @@ export function App() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
   useEffect(() => { if (connected) setBooting(false); }, [connected]);
+  // When the gateway connects (or reconnects) with no channels loaded, pull the
+  // list again. This recovers a stuck empty sidebar automatically once the API
+  // is healthy, without the user having to hit Retry.
+  useEffect(() => {
+    if (connected && channels.length === 0 && tokenRef.current) void syncChannels(tokenRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connected]);
 
   useEffect(() => {
     if (!(user?.role === "admin" || user?.role === "moderator")) { setReportCount(0); return; }

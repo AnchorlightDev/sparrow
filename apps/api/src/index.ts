@@ -139,8 +139,12 @@ app.post("/auth/register", async (req, reply) => {
   const existing = await db.select().from(users).where(eq(users.email, email));
   if (existing.length) return reply.code(409).send({ error: "that email is already registered" });
   const name = (displayName ?? "").trim() || uname;
+  // The very first account on a fresh Sparrow instance becomes the admin, so a
+  // self-hosted owner can run their community without setting ADMIN_EMAILS.
+  const firstUser = (await db.select({ id: users.id }).from(users).limit(1)).length === 0;
   const [user] = await db.insert(users).values({
-    email, username: uname, displayName: name, passwordHash: hashPassword(password), usernameChangedAt: new Date()
+    email, username: uname, displayName: name, passwordHash: hashPassword(password), usernameChangedAt: new Date(),
+    role: firstUser ? "admin" : "member"
   }).returning();
   void sendVerification(user!).catch((e) => app.log.error(e));
   return { enrollRequired: true, mfaToken: signMfaToken(user!), user: publicUser(user!) };
