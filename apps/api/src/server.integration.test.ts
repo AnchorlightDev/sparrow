@@ -133,6 +133,21 @@ function inject(method: string, url: string, token?: string, body?: unknown) {
     expect((await inject("GET", "/users/00000000-0000-0000-0000-000000000000", tok(ids.member, "member"))).statusCode).toBe(404);
   });
 
+  it("keeps rules editing admin-only", async () => {
+    expect((await inject("PUT", "/rules", tok(ids.mod, "moderator"), { rules: "Be kind" })).statusCode).toBe(403);
+    expect((await inject("PUT", "/rules", tok(ids.admin, "admin"), { rules: "Be kind. No spam." })).statusCode).toBe(200);
+    expect(JSON.parse((await inject("GET", "/rules", tok(ids.member, "member"))).body).rules).toContain("Be kind");
+  });
+  it("requires a member to accept the current rules", async () => {
+    const [u] = await db.insert(users).values({ email: "r@t.co", displayName: "R", passwordHash: "x:y", role: "member", emailVerified: true }).returning();
+    expect(JSON.parse((await inject("GET", "/me", tok(u.id, "member"))).body).rulesRequired).toBe(true);
+    expect((await inject("POST", "/me/accept-rules", tok(u.id, "member"))).statusCode).toBe(200);
+    expect(JSON.parse((await inject("GET", "/me", tok(u.id, "member"))).body).rulesRequired).toBe(false);
+  });
+  it("blocks accept-rules for an unverified member", async () => {
+    expect((await inject("POST", "/me/accept-rules", tok(ids.member, "member"))).statusCode).toBe(403);
+  });
+
   it("rejects an unauthenticated request", async () => {
     expect((await inject("GET", "/admin/members")).statusCode).toBe(401);
   });

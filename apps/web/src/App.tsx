@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry } from "@sparrow/shared";
-import { register, login, getMe, updateProfile, getUserProfile, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, setMemberRole, renameChannel, deleteChannel, adminStats, setChannelSlow, setChannelKind, setChannelCategory, setChannelVisibility, adminWords, addWord, removeWord, channelPins, searchMessages, listMembers, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type PinnedMessage, type SearchResult, type RosterMember, type Profile, type PublicProfile } from "./api";
+import { register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, setMemberRole, renameChannel, deleteChannel, adminStats, setChannelSlow, setChannelKind, setChannelCategory, setChannelVisibility, adminWords, addWord, removeWord, channelPins, searchMessages, listMembers, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type PinnedMessage, type SearchResult, type RosterMember, type Profile, type PublicProfile } from "./api";
 import QRCode from "qrcode";
 import { TERMS, PRIVACY, type LegalDoc } from "./legal";
 
@@ -206,6 +206,31 @@ function MfaFlow({ stage, mfaToken, email, onComplete, onBack }: {
       </div>
       <button className="link center" onClick={onBack}>Back to login</button>
     </Frame>
+  );
+}
+
+function RulesGate({ rules, onAgree, onLogout }: { rules: string | null; onAgree: () => Promise<void>; onLogout: () => void }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="landing">
+      <section className="hero">
+        <SkyBackground />
+        <div className="hero-content">
+          <img className="hero-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
+          <h1 className="hero-title">A safe place to gather.</h1>
+          <p className="hero-sub">Please read and agree to the community rules before you join in.</p>
+        </div>
+      </section>
+      <section className="auth">
+        <div className="auth-card">
+          <img className="auth-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
+          <h2 className="auth-title">Community rules</h2>
+          <div className="rules-box">{rules}</div>
+          <button className="button block" disabled={busy} onClick={async () => { setBusy(true); try { await onAgree(); } finally { setBusy(false); } }}>{busy ? "Please wait..." : "I agree and continue"}</button>
+          <button className="link center" onClick={onLogout}>Log out</button>
+        </div>
+      </section>
+    </div>
   );
 }
 
@@ -547,7 +572,8 @@ function Spark({ data }: { data: { day: string; count: number }[] }) {
 
 function AdminPanel({ token, role, onClose }: { token: string; role: string; onClose: () => void }) {
   const isAdmin = role === "admin";
-  const [tab, setTab] = useState<"reports" | "members" | "stats" | "filter">("reports");
+  const [tab, setTab] = useState<"reports" | "members" | "stats" | "filter" | "rules">("reports");
+  const [rulesDraft, setRulesDraft] = useState("");
   const [reports, setReports] = useState<AdminReport[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
@@ -564,6 +590,7 @@ function AdminPanel({ token, role, onClose }: { token: string; role: string; onC
     if (tab === "reports") loadReports();
     else if (tab === "members") loadMembers();
     else if (tab === "stats") loadStats();
+    else if (tab === "rules") { getRules(token).then((r) => setRulesDraft(r.rules ?? "")).catch(() => { /* ignore */ }); }
     else loadWords();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
@@ -591,6 +618,7 @@ function AdminPanel({ token, role, onClose }: { token: string; role: string; onC
           <button className={tab === "members" ? "active" : ""} onClick={() => setTab("members")}>Members</button>
           {isAdmin && <button className={tab === "stats" ? "active" : ""} onClick={() => setTab("stats")}>Analytics</button>}
           {isAdmin && <button className={tab === "filter" ? "active" : ""} onClick={() => setTab("filter")}>Filter</button>}
+          {isAdmin && <button className={tab === "rules" ? "active" : ""} onClick={() => setTab("rules")}>Rules</button>}
         </div>
         {msg && <p className="small">{msg}</p>}
         {tab === "reports" && (reports.length === 0 ? <p className="muted small">No open reports.</p> : (
@@ -673,6 +701,14 @@ function AdminPanel({ token, role, onClose }: { token: string; role: string; onC
                 {words.map((w) => (<li key={w.id}><span>{w.word}</span><button className="msg-act danger" onClick={() => removeW(w.id)}>Remove</button></li>))}
               </ul>
             )}
+          </div>
+        )}
+
+        {tab === "rules" && (
+          <div className="filter-tab">
+            <p className="muted small">Members must agree to these rules before they can post. Saving changes asks everyone to agree again. Leave blank to turn the gate off.</p>
+            <textarea className="input bio-input" rows={10} value={rulesDraft} onChange={(e) => setRulesDraft(e.target.value)} placeholder="Write your community rules here." />
+            <button className="button" onClick={async () => { try { await setRules(token, rulesDraft); setMsg("Rules saved."); } catch (e) { setMsg(e instanceof Error ? e.message : "Could not save"); } }}>Save rules</button>
           </div>
         )}
         <button className="link center" onClick={onClose}>Close</button>
@@ -769,6 +805,8 @@ export function App() {
   const [sPronouns, setSPronouns] = useState("");
   const [sTz, setSTz] = useState("");
   const [viewProfile, setViewProfile] = useState<PublicProfile | null>(null);
+  const [rulesRequired, setRulesRequired] = useState(false);
+  const [rulesText, setRulesText] = useState<string | null>(null);
   const [settingsMsg, setSettingsMsg] = useState("");
   const [settingsErr, setSettingsErr] = useState("");
 
@@ -866,6 +904,8 @@ export function App() {
       setUser(who);
       setMe(who.displayName);
       if (meRes.profile) setProfile(meRes.profile);
+      setRulesRequired(!!meRes.rulesRequired);
+      setRulesText(meRes.rules ?? null);
       if (!who.emailVerified) { setBooting(false); return; }
       const list = await getChannels(token);
       const general = list.find((c) => c.name === "general") ?? list[0];
@@ -889,6 +929,7 @@ export function App() {
     setAuthStage("form");
     setBooting(false);
     if (!who.emailVerified) return;
+    try { const me = await getMe(token); setRulesRequired(!!me.rulesRequired); setRulesText(me.rules ?? null); if (me.profile) setProfile(me.profile); } catch { /* non-fatal */ }
     const list = await getChannels(token);
     const general = list.find((c) => c.name === "general") ?? list[0];
     if (!general) throw new Error("No channels available");
@@ -1161,6 +1202,11 @@ export function App() {
     return <VerifyWall email={user.email}
       onCheck={async () => { try { const { user: fresh } = await getMe(tokenRef.current); if (fresh.emailVerified) { await enterApp(tokenRef.current, fresh); } else { setToast("Not verified yet. Check your inbox and spam."); } } catch { setToast("Could not check right now."); } }}
       onResend={async () => { try { await resendVerification(user.email); setToast("Verification email sent."); } catch { setToast("Could not send right now."); } }}
+      onLogout={() => { localStorage.removeItem("sparrow.token"); setUser(null); everConnectedRef.current = false; navigate("/login"); }} />;
+  }
+  if (user && user.emailVerified && rulesRequired) {
+    return <RulesGate rules={rulesText}
+      onAgree={async () => { try { await acceptRules(tokenRef.current); setRulesRequired(false); } catch { setToast("Could not record that. Try again."); } }}
       onLogout={() => { localStorage.removeItem("sparrow.token"); setUser(null); everConnectedRef.current = false; navigate("/login"); }} />;
   }
   if (user && !connected && !everConnectedRef.current) return <LoadingScreen />;

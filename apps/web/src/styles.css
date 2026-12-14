@@ -404,3 +404,6 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 
 /* beta badge */
 .beta-badge { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: rgba(181, 207, 114, 0.16); color: var(--sp-ui-primary); font-size: 10px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; vertical-align: middle; }
+
+/* community rules gate */
+.rules-box { max-height: 40vh; overflow-y: auto; white-space: pre-wrap; background: var(--sp-ui-surface); border: 1px solid var(--sp-ui-border); border-radius: 12px; padding: 14px 16px; font-size: 14px; line-height: 1.6; color: var(--sp-ui-text); margin: 0 0 16px; }

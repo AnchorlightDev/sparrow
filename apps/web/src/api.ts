@@ -37,7 +37,7 @@ export function login(email: string, password: string): Promise<AuthChallenge> {
 
 export interface Profile { bio: string | null; pronouns: string | null; timezone: string | null; }
 export interface PublicProfile { id: string; username: string | null; displayName: string; role: string; bio: string | null; pronouns: string | null; timezone: string | null; joinedAt: string; }
-export interface MeResult { user: AuthUser; usernameChangeableAt: string | null; profile: Profile; }
+export interface MeResult { user: AuthUser; usernameChangeableAt: string | null; profile: Profile; rules: string | null; rulesRequired: boolean; }
 export function getMe(token: string): Promise<MeResult> {
   return request("/me", { token });
 }
@@ -47,6 +47,16 @@ export function updateProfile(token: string, fields: Partial<Profile>): Promise<
 }
 export function getUserProfile(token: string, id: string): Promise<{ profile: PublicProfile }> {
   return request(`/users/${id}`, { token });
+}
+
+export function getRules(token: string): Promise<{ rules: string | null; updatedAt: string | null }> {
+  return request("/rules", { token });
+}
+export function setRules(token: string, rules: string): Promise<{ rules: string | null; updatedAt: string | null }> {
+  return request("/rules", { method: "PUT", body: { rules }, token });
+}
+export function acceptRules(token: string): Promise<{ ok: boolean }> {
+  return request("/me/accept-rules", { method: "POST", token });
 }
 
 export async function getChannels(token: string): Promise<Channel[]> {

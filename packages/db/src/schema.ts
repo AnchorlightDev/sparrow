@@ -18,6 +18,7 @@ export const users = pgTable("users", {
   bio: text("bio"),
   pronouns: text("pronouns"),
   timezone: text("timezone"),
+  rulesAcceptedAt: timestamp("rules_accepted_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 
@@ -33,6 +34,8 @@ export const workspaces = pgTable("workspaces", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
+  rules: text("rules"),
+  rulesUpdatedAt: timestamp("rules_updated_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 

@@ -258,7 +258,27 @@ app.get("/me", { preHandler: requireAuth }, async (req) => {
   const [row] = await db.select().from(users).where(eq(users.id, user.userId));
   if (!row) return { userId: user.userId, displayName: user.displayName };
   const nextChangeAt = row.usernameChangedAt ? row.usernameChangedAt.getTime() + COOLDOWN : 0;
-  return { user: publicUser(row), usernameChangeableAt: nextChangeAt > Date.now() ? new Date(nextChangeAt).toISOString() : null, profile: { bio: row.bio ?? null, pronouns: row.pronouns ?? null, timezone: row.timezone ?? null } };
+  const [ws] = await db.select({ rules: workspaces.rules, rulesUpdatedAt: workspaces.rulesUpdatedAt }).from(workspaces).where(eq(workspaces.slug, "main"));
+  const hasRules = !!(ws?.rules && ws.rules.trim());
+  const accepted = !!(row.rulesAcceptedAt && ws?.rulesUpdatedAt && row.rulesAcceptedAt.getTime() >= ws.rulesUpdatedAt.getTime());
+  return { user: publicUser(row), usernameChangeableAt: nextChangeAt > Date.now() ? new Date(nextChangeAt).toISOString() : null, profile: { bio: row.bio ?? null, pronouns: row.pronouns ?? null, timezone: row.timezone ?? null }, rules: ws?.rules ?? null, rulesRequired: hasRules && !accepted };
+});
+
+app.get("/rules", { preHandler: requireAuth }, async () => {
+  const [ws] = await db.select({ rules: workspaces.rules, rulesUpdatedAt: workspaces.rulesUpdatedAt }).from(workspaces).where(eq(workspaces.slug, "main"));
+  return { rules: ws?.rules ?? null, updatedAt: ws?.rulesUpdatedAt ? ws.rulesUpdatedAt.toISOString() : null };
+});
+
+app.put("/rules", { preHandler: requireAdmin }, async (req) => {
+  const rules = (((req.body ?? {}) as Record<string, string>).rules ?? "").trim() || null;
+  const [ws] = await db.update(workspaces).set({ rules, rulesUpdatedAt: new Date() }).where(eq(workspaces.slug, "main")).returning();
+  return { rules: ws?.rules ?? null, updatedAt: ws?.rulesUpdatedAt ? ws.rulesUpdatedAt.toISOString() : null };
+});
+
+app.post("/me/accept-rules", { preHandler: requireVerified }, async (req) => {
+  const { user } = req as FastifyRequest & { user: TokenPayload };
+  await db.update(users).set({ rulesAcceptedAt: new Date() }).where(eq(users.id, user.userId));
+  return { ok: true };
 });
 
 app.patch("/me/display-name", { preHandler: requireVerified }, async (req, reply) => {

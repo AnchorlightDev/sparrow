@@ -1,6 +1,6 @@
 import { WebSocketServer, WebSocket } from "ws";
 import { and, desc, eq, isNull, inArray } from "drizzle-orm";
-import { db, messages, users, messageReactions, channels, blockedWords } from "@sparrow/db";
+import { db, messages, users, messageReactions, channels, blockedWords, workspaces } from "@sparrow/db";
 import { verifyToken } from "@sparrow/shared/token";
 import type { ClientMessage, ServerMessage, PresenceEntry, ChatMessage, ReactionCount } from "@sparrow/shared";
 import { containsBlockedWord, joinMessage } from "@sparrow/shared";
@@ -25,9 +25,16 @@ const sessions = new Map<WebSocket, Session>();
 const lastSend = new Map<string, number>();
 
 let bannedWordCache: string[] = [];
+let rulesUpdatedAtCache = 0;
+let rulesExistCache = false;
 async function refreshBannedWords(): Promise<void> {
   try { const rows = await db.select({ word: blockedWords.word }).from(blockedWords); bannedWordCache = rows.map((r) => r.word); }
   catch (err) { console.error("[sparrow] word list refresh failed", err); }
+  try {
+    const [ws] = await db.select({ rules: workspaces.rules, rulesUpdatedAt: workspaces.rulesUpdatedAt }).from(workspaces).where(eq(workspaces.slug, "main")).limit(1);
+    rulesExistCache = !!(ws?.rules && ws.rules.trim());
+    rulesUpdatedAtCache = ws?.rulesUpdatedAt ? ws.rulesUpdatedAt.getTime() : 0;
+  } catch (err) { console.error("[sparrow] rules refresh failed", err); }
 }
 void refreshBannedWords();
 setInterval(() => void refreshBannedWords(), 20000);
@@ -245,9 +252,10 @@ wss.on("connection", (socket) => {
     }
 
     if (msg.type === "message.send") {
-      const [u] = await db.select({ banned: users.banned, mutedUntil: users.mutedUntil, emailVerified: users.emailVerified }).from(users).where(eq(users.id, session.userId));
+      const [u] = await db.select({ banned: users.banned, mutedUntil: users.mutedUntil, emailVerified: users.emailVerified, rulesAcceptedAt: users.rulesAcceptedAt }).from(users).where(eq(users.id, session.userId));
       if (u?.banned) { send(socket, { type: "error", reason: "your account has been suspended" }); socket.close(); return; }
       if (!u?.emailVerified) { send(socket, { type: "error", reason: "please verify your email before sending messages" }); return; }
+      if (rulesExistCache && (!u?.rulesAcceptedAt || u.rulesAcceptedAt.getTime() < rulesUpdatedAtCache)) { send(socket, { type: "error", reason: "please accept the community rules before posting" }); return; }
       if (u?.mutedUntil && u.mutedUntil.getTime() > Date.now()) { send(socket, { type: "error", reason: "you are currently muted and cannot send messages" }); return; }
       if (containsBlockedWord(msg.content, bannedWordCache)) { send(socket, { type: "error", reason: "your message contains a word that is not allowed here" }); return; }
       if (session.role !== "admin" && session.role !== "moderator") {

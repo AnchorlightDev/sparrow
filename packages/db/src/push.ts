@@ -110,6 +110,9 @@ const statements = [
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS bio text`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS pronouns text`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS timezone text`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS rules_accepted_at timestamptz`,
+  `ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS rules text`,
+  `ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS rules_updated_at timestamptz`,
   `ALTER TABLE messages ADD COLUMN IF NOT EXISTS system boolean NOT NULL DEFAULT false`,
   `CREATE TABLE IF NOT EXISTS blocked_words (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
