@@ -2,9 +2,10 @@ import Fastify from "fastify";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import { eq, and, gt, asc, desc, sql, isNotNull, isNull, ilike } from "drizzle-orm";
-import { db, users, messages, workspaces, channels, usernameLocks, emailTokens, mfaRecoveryCodes, mfaEmailCodes, reports, blockedWords } from "@sparrow/db";
+import { db, users, roles, messages, workspaces, channels, usernameLocks, emailTokens, mfaRecoveryCodes, mfaEmailCodes, reports, blockedWords } from "@sparrow/db";
 import { signToken, verifyToken, type TokenPayload } from "@sparrow/shared/token";
 import type { User } from "@sparrow/shared";
+import { hasPerm, isStaff, cleanPermissions, roleKey, PERMISSION_KEYS } from "@sparrow/shared";
 import { env } from "./env.js";
 import { hashPassword, verifyPassword } from "./auth.js";
 import { randomBytes } from "node:crypto";
@@ -89,23 +90,60 @@ async function requireAuth(req: FastifyRequest, reply: FastifyReply): Promise<vo
 }
 
 
+type Actor = TokenPayload & { perms?: string[]; rank?: number; roleName?: string };
+
+function safeParse(json: string): string[] {
+  try { const v = JSON.parse(json); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; }
+}
+
+// Resolve a role name to its permission set and rank from the roles table.
+async function permsForRole(roleName: string): Promise<{ perms: string[]; rank: number }> {
+  const [r] = await db.select({ permissions: roles.permissions, rank: roles.rank }).from(roles).where(eq(roles.name, roleName)).limit(1);
+  if (!r) return { perms: [], rank: roleName === "admin" ? 100 : roleName === "moderator" ? 50 : 0 };
+  let perms: string[] = [];
+  try { const parsed = JSON.parse(r.permissions); if (Array.isArray(parsed)) perms = parsed.filter((x) => typeof x === "string"); } catch { /* keep [] */ }
+  return { perms, rank: r.rank };
+}
+
+// Load the caller's live role, perms and rank from the DB and attach to req.
+async function loadActor(req: FastifyRequest): Promise<Actor | null> {
+  const base = (req as FastifyRequest & { user?: TokenPayload }).user;
+  if (!base) return null;
+  const [row] = await db.select({ role: users.role }).from(users).where(eq(users.id, base.userId));
+  const roleName = row?.role ?? "member";
+  const { perms, rank } = await permsForRole(roleName);
+  const actor: Actor = { ...base, roleName, role: roleName, perms, rank };
+  (req as FastifyRequest & { user: Actor }).user = actor;
+  return actor;
+}
+
+// Gate an endpoint on a single permission key (administrator always passes).
+function requirePermission(key: string) {
+  return async (req: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    await requireAuth(req, reply);
+    if (reply.sent) return;
+    const actor = await loadActor(req);
+    if (!actor || !hasPerm(actor.perms ?? [], key)) { await reply.code(403).send({ error: "you do not have permission to do that" }); }
+  };
+}
+
+// Gate on "has any staff power" (shows moderation surfaces).
+async function requireAnyStaff(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+  await requireAuth(req, reply);
+  if (reply.sent) return;
+  const actor = await loadActor(req);
+  if (!actor || !isStaff(actor.perms ?? [])) { await reply.code(403).send({ error: "staff only" }); }
+}
+
 async function requireAdmin(req: FastifyRequest, reply: FastifyReply): Promise<void> {
-  const header = req.headers.authorization;
-  const token = header?.startsWith("Bearer ") ? header.slice(7) : null;
-  const payload = token ? verifyToken(token, env.TOKEN_SECRET) : null;
-  if (!payload || payload.scope === "mfa") { await reply.code(401).send({ error: "unauthorized" }); return; }
-  if (payload.role !== "admin") { await reply.code(403).send({ error: "admins only" }); return; }
-  (req as FastifyRequest & { user: TokenPayload }).user = payload;
+  await requireAuth(req, reply);
+  if (reply.sent) return;
+  const actor = await loadActor(req);
+  if (!actor || !hasPerm(actor.perms ?? [], "administrator")) { await reply.code(403).send({ error: "administrators only" }); }
 }
 
 async function requireStaff(req: FastifyRequest, reply: FastifyReply): Promise<void> {
-  await requireAuth(req, reply);
-  if (reply.sent) return;
-  const { user } = req as FastifyRequest & { user: TokenPayload };
-  const [row] = await db.select({ role: users.role }).from(users).where(eq(users.id, user.userId));
-  const role = row?.role ?? "member";
-  if (role !== "admin" && role !== "moderator") { await reply.code(403).send({ error: "staff only" }); return; }
-  (req as FastifyRequest & { user: TokenPayload }).user = { ...user, role };
+  await requireAnyStaff(req, reply);
 }
 
 async function maybePromote(user: { id: string; email: string; role: string }): Promise<void> {
@@ -265,7 +303,9 @@ app.get("/me", { preHandler: requireAuth }, async (req) => {
   const [ws] = await db.select({ rules: workspaces.rules, rulesUpdatedAt: workspaces.rulesUpdatedAt }).from(workspaces).where(eq(workspaces.slug, "main"));
   const hasRules = !!(ws?.rules && ws.rules.trim());
   const accepted = !!(row.rulesAcceptedAt && ws?.rulesUpdatedAt && row.rulesAcceptedAt.getTime() >= ws.rulesUpdatedAt.getTime());
-  return { user: publicUser(row), usernameChangeableAt: nextChangeAt > Date.now() ? new Date(nextChangeAt).toISOString() : null, profile: { bio: row.bio ?? null, pronouns: row.pronouns ?? null, timezone: row.timezone ?? null }, rules: ws?.rules ?? null, rulesRequired: hasRules && !accepted };
+  const { perms, rank } = await permsForRole(row.role);
+  const [rdef] = await db.select({ label: roles.label, color: roles.color }).from(roles).where(eq(roles.name, row.role)).limit(1);
+  return { user: publicUser(row), usernameChangeableAt: nextChangeAt > Date.now() ? new Date(nextChangeAt).toISOString() : null, profile: { bio: row.bio ?? null, pronouns: row.pronouns ?? null, timezone: row.timezone ?? null }, rules: ws?.rules ?? null, rulesRequired: hasRules && !accepted, permissions: perms, rank, roleLabel: rdef?.label ?? row.role, roleColor: rdef?.color ?? null };
 });
 
 app.get("/rules", { preHandler: requireAuth }, async () => {
@@ -273,7 +313,7 @@ app.get("/rules", { preHandler: requireAuth }, async () => {
   return { rules: ws?.rules ?? null, updatedAt: ws?.rulesUpdatedAt ? ws.rulesUpdatedAt.toISOString() : null };
 });
 
-app.put("/rules", { preHandler: requireAdmin }, async (req) => {
+app.put("/rules", { preHandler: requirePermission("manage_rules") }, async (req) => {
   const rules = (((req.body ?? {}) as Record<string, string>).rules ?? "").trim() || null;
   const [ws] = await db.update(workspaces).set({ rules, rulesUpdatedAt: new Date() }).where(eq(workspaces.slug, "main")).returning();
   return { rules: ws?.rules ?? null, updatedAt: ws?.rulesUpdatedAt ? ws.rulesUpdatedAt.toISOString() : null };
@@ -347,6 +387,7 @@ app.patch("/me/username", { preHandler: requireVerified }, async (req, reply) =>
 
 app.get("/channels", { preHandler: requireAuth }, async (req) => {
   const user = (req as FastifyRequest & { user?: TokenPayload }).user;
+  const canSeeStaff = user ? hasPerm((await permsForRole(((await db.select({ role: users.role }).from(users).where(eq(users.id, user.userId)))[0]?.role) ?? "member")).perms, "view_staff_channels") : false;
   // Resilient read: if the newer columns (category/visibility) are missing in a
   // lagging production schema, fall back to the core columns so the channel
   // list never silently goes empty. A blank sidebar is far worse than briefly
@@ -362,7 +403,7 @@ app.get("/channels", { preHandler: requireAuth }, async (req) => {
     const core = await db.select({ id: channels.id, name: channels.name, kind: channels.kind }).from(channels);
     rows = core.map((r) => ({ ...r, slowModeSeconds: 0, category: null, visibility: "public" }));
   }
-  const visible = rows.filter((r) => r.visibility !== "staff" || user?.role === "admin");
+  const visible = rows.filter((r) => r.visibility !== "staff" || canSeeStaff);
   return { channels: visible.map((r) => ({ id: r.id, name: r.name, kind: r.kind, slowMode: r.slowModeSeconds, category: r.category ?? null, visibility: r.visibility })) };
 });
 
@@ -372,7 +413,8 @@ app.post("/channels", { preHandler: requireVerified }, async (req, reply) => {
   const clean = (name ?? "").trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
   if (!clean) return reply.code(400).send({ error: "channel name required" });
   const user = (req as FastifyRequest & { user?: TokenPayload }).user;
-  const vis = body.visibility === "staff" && user?.role === "admin" ? "staff" : "public";
+  const creatorPerms = user ? (await permsForRole(((await db.select({ role: users.role }).from(users).where(eq(users.id, user.userId)))[0]?.role) ?? "member")).perms : [];
+  const vis = body.visibility === "staff" && hasPerm(creatorPerms, "view_staff_channels") ? "staff" : "public";
   const kind = body.kind === "announcement" ? "announcement" : "text";
   let cat = typeof body.category === "string" && body.category.trim() ? body.category.trim().slice(0, 40) : null;
   // "System" is reserved for built-in channels; don't let new channels claim it.
@@ -398,7 +440,7 @@ app.post("/reports", { preHandler: requireVerified }, async (req, reply) => {
   return { ok: true };
 });
 
-app.get("/admin/reports", { preHandler: requireStaff }, async () => {
+app.get("/admin/reports", { preHandler: requirePermission("view_reports") }, async () => {
   const rows = await db.select().from(reports).where(eq(reports.status, "open")).orderBy(desc(reports.createdAt));
   const out = [];
   for (const r of rows) {
@@ -418,73 +460,164 @@ app.get("/admin/reports", { preHandler: requireStaff }, async () => {
   return { reports: out };
 });
 
-app.get("/admin/reports/count", { preHandler: requireStaff }, async () => {
+app.get("/admin/reports/count", { preHandler: requirePermission("view_reports") }, async () => {
   const rows = (await db.execute(sql`select count(*)::int as c from reports where status = 'open'`)) as unknown as Array<{ c: number }>;
   return { count: Number(rows[0]?.c ?? 0) };
 });
 
-app.post("/admin/reports/:id/resolve", { preHandler: requireStaff }, async (req) => {
+app.post("/admin/reports/:id/resolve", { preHandler: requirePermission("view_reports") }, async (req) => {
   const { user } = req as FastifyRequest & { user: TokenPayload };
   const id = (req.params as Record<string, string>).id;
   await db.update(reports).set({ status: "resolved", handledBy: user.userId, handledAt: new Date() }).where(eq(reports.id, id));
   return { ok: true };
 });
 
-app.get("/admin/members", { preHandler: requireStaff }, async () => {
+app.get("/admin/members", { preHandler: requireAnyStaff }, async () => {
   const rows = await db.select({ id: users.id, username: users.username, displayName: users.displayName, role: users.role, banned: users.banned, mutedUntil: users.mutedUntil, createdAt: users.createdAt }).from(users).orderBy(desc(users.createdAt));
-  return { members: rows.map((r) => ({ ...r, mutedUntil: r.mutedUntil ? r.mutedUntil.toISOString() : null, createdAt: r.createdAt.toISOString() })) };
+  const defs = await db.select({ name: roles.name, label: roles.label, color: roles.color, rank: roles.rank }).from(roles);
+  const byName = new Map(defs.map((d) => [d.name, d]));
+  return { members: rows.map((r) => {
+    const d = byName.get(r.role);
+    return { ...r, roleLabel: d?.label ?? r.role, roleColor: d?.color ?? null, rank: d?.rank ?? 0, mutedUntil: r.mutedUntil ? r.mutedUntil.toISOString() : null, createdAt: r.createdAt.toISOString() };
+  }) };
 });
 
-async function guardTarget(id: string, reply: FastifyReply, actorRole: string): Promise<boolean> {
+// ---- Roles & permissions ----
+app.get("/roles", { preHandler: requireAuth }, async () => {
+  const rows = await db.select().from(roles).orderBy(desc(roles.rank));
+  return { roles: rows.map((r) => ({ id: r.id, name: r.name, label: r.label, color: r.color ?? null, rank: r.rank, permissions: safeParse(r.permissions), isSystem: r.isSystem })) };
+});
+
+app.post("/admin/roles", { preHandler: requirePermission("manage_roles") }, async (req, reply) => {
+  const actor = (req as FastifyRequest & { user: Actor }).user;
+  const actorRank = actor.rank ?? 0;
+  const actorAdmin = hasPerm(actor.perms ?? [], "administrator");
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const label = String(body.label ?? "").trim();
+  if (!label) return reply.code(400).send({ error: "role name is required" });
+  const name = roleKey(label);
+  if (!name) return reply.code(400).send({ error: "role name must contain letters or numbers" });
+  const perms = cleanPermissions(body.permissions);
+  if (perms.includes("administrator") && !actorAdmin) return reply.code(400).send({ error: "only an administrator can grant the administrator permission" });
+  const rank = Math.max(0, Math.min(99, Math.round(Number(body.rank ?? 1) || 1)));
+  if (!actorAdmin && rank >= actorRank) return reply.code(400).send({ error: "you cannot create a role at or above your own rank" });
+  const color = typeof body.color === "string" && /^#[0-9a-fA-F]{6}$/.test(body.color) ? body.color : null;
+  const [ws] = await db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.slug, "main"));
+  if (!ws) return reply.code(500).send({ error: "no workspace" });
+  const existing = await db.select({ id: roles.id }).from(roles).where(and(eq(roles.workspaceId, ws.id), eq(roles.name, name)));
+  if (existing.length) return reply.code(409).send({ error: "a role with that name already exists" });
+  const [created] = await db.insert(roles).values({ workspaceId: ws.id, name, label, color, rank, permissions: JSON.stringify(perms), isSystem: false }).returning();
+  return { role: { id: created!.id, name: created!.name, label: created!.label, color: created!.color ?? null, rank: created!.rank, permissions: perms, isSystem: false } };
+});
+
+app.patch("/admin/roles/:id", { preHandler: requirePermission("manage_roles") }, async (req, reply) => {
+  const id = (req.params as Record<string, string>).id;
+  const actor = (req as FastifyRequest & { user: Actor }).user;
+  const actorRank = actor.rank ?? 0;
+  const actorAdmin = hasPerm(actor.perms ?? [], "administrator");
+  const [role] = await db.select().from(roles).where(eq(roles.id, id));
+  if (!role) return reply.code(404).send({ error: "no such role" });
+  if (!actorAdmin && role.rank >= actorRank) return reply.code(400).send({ error: "you cannot edit a role at or above your own rank" });
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const patch: Record<string, unknown> = {};
+  if (typeof body.label === "string" && body.label.trim() && !role.isSystem) patch.label = body.label.trim();
+  if (typeof body.color === "string" && /^#[0-9a-fA-F]{6}$/.test(body.color)) patch.color = body.color;
+  if (body.color === null) patch.color = null;
+  if (body.permissions !== undefined) {
+    const perms = cleanPermissions(body.permissions);
+    const hadAdmin = safeParse(role.permissions).includes("administrator");
+    if (perms.includes("administrator") && !hadAdmin && !actorAdmin) return reply.code(400).send({ error: "only an administrator can grant the administrator permission" });
+    patch.permissions = JSON.stringify(perms);
+  }
+  if (body.rank !== undefined && !role.isSystem) {
+    const rank = Math.max(0, Math.min(99, Math.round(Number(body.rank) || 0)));
+    if (!actorAdmin && rank >= actorRank) return reply.code(400).send({ error: "you cannot set a rank at or above your own" });
+    patch.rank = rank;
+  }
+  if (!Object.keys(patch).length) return { ok: true };
+  await db.update(roles).set(patch).where(eq(roles.id, id));
+  const [updated] = await db.select().from(roles).where(eq(roles.id, id));
+  return { role: { id: updated!.id, name: updated!.name, label: updated!.label, color: updated!.color ?? null, rank: updated!.rank, permissions: safeParse(updated!.permissions), isSystem: updated!.isSystem } };
+});
+
+app.delete("/admin/roles/:id", { preHandler: requirePermission("manage_roles") }, async (req, reply) => {
+  const id = (req.params as Record<string, string>).id;
+  const actor = (req as FastifyRequest & { user: Actor }).user;
+  const actorRank = actor.rank ?? 0;
+  const actorAdmin = hasPerm(actor.perms ?? [], "administrator");
+  const [role] = await db.select().from(roles).where(eq(roles.id, id));
+  if (!role) return reply.code(404).send({ error: "no such role" });
+  if (role.isSystem) return reply.code(400).send({ error: "built-in roles cannot be deleted" });
+  if (!actorAdmin && role.rank >= actorRank) return reply.code(400).send({ error: "you cannot delete a role at or above your own rank" });
+  // Move anyone holding this role back to member.
+  await db.update(users).set({ role: "member" }).where(eq(users.role, role.name));
+  await db.delete(roles).where(eq(roles.id, id));
+  return { ok: true };
+});
+
+async function guardTarget(id: string, reply: FastifyReply, actorRank: number): Promise<boolean> {
   const [t] = await db.select({ role: users.role }).from(users).where(eq(users.id, id));
   if (!t) { await reply.code(404).send({ error: "no such member" }); return false; }
-  if (t.role === "admin") { await reply.code(400).send({ error: "you cannot moderate an admin" }); return false; }
-  if (t.role === "moderator" && actorRole !== "admin") { await reply.code(400).send({ error: "only an admin can moderate a moderator" }); return false; }
+  const { perms: tperms, rank: trank } = await permsForRole(t.role);
+  if (hasPerm(tperms, "administrator")) { await reply.code(400).send({ error: "you cannot moderate an administrator" }); return false; }
+  if (trank >= actorRank) { await reply.code(400).send({ error: "you cannot moderate someone at or above your own rank" }); return false; }
   return true;
 }
 
-app.post("/admin/members/:id/mute", { preHandler: requireStaff }, async (req, reply) => {
+app.post("/admin/members/:id/mute", { preHandler: requirePermission("mute_members") }, async (req, reply) => {
   const id = (req.params as Record<string, string>).id;
   const actor = (req as FastifyRequest & { user: TokenPayload }).user;
-  if (!(await guardTarget(id, reply, actor.role ?? "member"))) return;
+  if (!(await guardTarget(id, reply, (actor as { rank?: number }).rank ?? 0))) return;
   const minutes = Math.max(1, Number(((req.body ?? {}) as Record<string, unknown>).minutes ?? 60));
   const until = new Date(Date.now() + minutes * 60 * 1000);
   await db.update(users).set({ mutedUntil: until }).where(eq(users.id, id));
   return { ok: true, mutedUntil: until.toISOString() };
 });
 
-app.post("/admin/members/:id/unmute", { preHandler: requireStaff }, async (req) => {
+app.post("/admin/members/:id/unmute", { preHandler: requirePermission("mute_members") }, async (req) => {
   const id = (req.params as Record<string, string>).id;
   await db.update(users).set({ mutedUntil: null }).where(eq(users.id, id));
   return { ok: true };
 });
 
-app.post("/admin/members/:id/ban", { preHandler: requireStaff }, async (req, reply) => {
+app.post("/admin/members/:id/ban", { preHandler: requirePermission("ban_members") }, async (req, reply) => {
   const id = (req.params as Record<string, string>).id;
   const actor = (req as FastifyRequest & { user: TokenPayload }).user;
-  if (!(await guardTarget(id, reply, actor.role ?? "member"))) return;
+  if (!(await guardTarget(id, reply, (actor as { rank?: number }).rank ?? 0))) return;
   await db.update(users).set({ banned: true }).where(eq(users.id, id));
   return { ok: true };
 });
 
-app.post("/admin/members/:id/unban", { preHandler: requireStaff }, async (req) => {
+app.post("/admin/members/:id/unban", { preHandler: requirePermission("ban_members") }, async (req) => {
   const id = (req.params as Record<string, string>).id;
   await db.update(users).set({ banned: false }).where(eq(users.id, id));
   return { ok: true };
 });
 
-app.post("/admin/members/:id/role", { preHandler: requireAdmin }, async (req, reply) => {
+app.post("/admin/members/:id/role", { preHandler: requirePermission("manage_roles") }, async (req, reply) => {
   const id = (req.params as Record<string, string>).id;
-  const role = (((req.body ?? {}) as Record<string, string>).role ?? "").toLowerCase();
-  if (role !== "member" && role !== "moderator") return reply.code(400).send({ error: "role must be member or moderator" });
-  const [t] = await db.select({ role: users.role }).from(users).where(eq(users.id, id));
-  if (!t) return reply.code(404).send({ error: "no such member" });
-  if (t.role === "admin") return reply.code(400).send({ error: "you cannot change an admin's role" });
-  await db.update(users).set({ role }).where(eq(users.id, id));
-  return { ok: true, role };
+  const actor = (req as FastifyRequest & { user: Actor }).user;
+  const actorRank = actor.rank ?? 0;
+  const actorAdmin = hasPerm(actor.perms ?? [], "administrator");
+  const roleName = (((req.body ?? {}) as Record<string, string>).role ?? "").trim().toLowerCase();
+  const [target] = await db.select({ role: users.role }).from(users).where(eq(users.id, id));
+  if (!target) return reply.code(404).send({ error: "no such member" });
+  const cur = await permsForRole(target.role);
+  // Can't change someone who outranks or matches you (unless you are an admin above them).
+  if (!actorAdmin && cur.rank >= actorRank) return reply.code(400).send({ error: "you cannot change the role of someone at or above your own rank" });
+  if (hasPerm(cur.perms, "administrator") && !actorAdmin) return reply.code(400).send({ error: "you cannot change an administrator's role" });
+  const [newRole] = await db.select({ name: roles.name, rank: roles.rank, permissions: roles.permissions }).from(roles).where(eq(roles.name, roleName)).limit(1);
+  if (!newRole) return reply.code(400).send({ error: "no such role" });
+  let newPerms: string[] = [];
+  try { newPerms = JSON.parse(newRole.permissions); } catch { /* [] */ }
+  // Can't hand out a role at or above your own rank, or an administrator role, unless you are an admin.
+  if (!actorAdmin && newRole.rank >= actorRank) return reply.code(400).send({ error: "you cannot assign a role at or above your own rank" });
+  if (hasPerm(newPerms, "administrator") && !actorAdmin) return reply.code(400).send({ error: "only an administrator can assign the administrator permission" });
+  await db.update(users).set({ role: newRole.name }).where(eq(users.id, id));
+  return { ok: true, role: newRole.name };
 });
 
-app.patch("/channels/:id", { preHandler: requireAdmin }, async (req, reply) => {
+app.patch("/channels/:id", { preHandler: requirePermission("manage_channels") }, async (req, reply) => {
   const id = (req.params as Record<string, string>).id;
   const body = (req.body ?? {}) as Record<string, unknown>;
   const set: { name?: string; slowModeSeconds?: number; kind?: string; category?: string | null; visibility?: string } = {};
@@ -531,25 +664,25 @@ app.get("/channels/:id/pins", { preHandler: requireAuth }, async (req) => {
   return { pins: rows.map((r) => ({ id: r.id, content: r.content, authorName: r.authorName, createdAt: r.createdAt.toISOString() })) };
 });
 
-app.get("/admin/words", { preHandler: requireAdmin }, async () => {
+app.get("/admin/words", { preHandler: requirePermission("manage_words") }, async () => {
   const rows = await db.select().from(blockedWords).orderBy(blockedWords.word);
   return { words: rows.map((r) => ({ id: r.id, word: r.word })) };
 });
 
-app.post("/admin/words", { preHandler: requireAdmin }, async (req, reply) => {
+app.post("/admin/words", { preHandler: requirePermission("manage_words") }, async (req, reply) => {
   const word = (((req.body ?? {}) as Record<string, string>).word ?? "").trim().toLowerCase();
   if (!word) return reply.code(400).send({ error: "word required" });
   await db.insert(blockedWords).values({ word }).onConflictDoNothing();
   return { ok: true };
 });
 
-app.delete("/admin/words/:id", { preHandler: requireAdmin }, async (req) => {
+app.delete("/admin/words/:id", { preHandler: requirePermission("manage_words") }, async (req) => {
   const id = (req.params as Record<string, string>).id;
   await db.delete(blockedWords).where(eq(blockedWords.id, id));
   return { ok: true };
 });
 
-app.delete("/channels/:id", { preHandler: requireAdmin }, async (req, reply) => {
+app.delete("/channels/:id", { preHandler: requirePermission("manage_channels") }, async (req, reply) => {
   const id = (req.params as Record<string, string>).id;
   const [ch] = await db.select().from(channels).where(eq(channels.id, id));
   if (!ch) return reply.code(404).send({ error: "no such channel" });
@@ -558,7 +691,7 @@ app.delete("/channels/:id", { preHandler: requireAdmin }, async (req, reply) => 
   return { ok: true };
 });
 
-app.get("/admin/stats", { preHandler: requireAdmin }, async () => {
+app.get("/admin/stats", { preHandler: requirePermission("view_analytics") }, async () => {
   const members = (await db.execute(sql`select count(*)::int as c from users`)) as unknown as Array<{ c: number }>;
   const msgs = (await db.execute(sql`select count(*)::int as c from messages where deleted_at is null`)) as unknown as Array<{ c: number }>;
   const chans = (await db.execute(sql`select count(*)::int as c from channels`)) as unknown as Array<{ c: number }>;
@@ -588,6 +721,17 @@ async function bootstrap() {
     // Backfill: group the default channel under the built-in System category.
     try { await db.update(channels).set({ category: "System" }).where(eq(channels.id, existing[0]!.id)); } catch { /* column may lag; harmless */ }
   }
+  // Seed the built-in roles (idempotent). These define what admin/moderator/
+  // member mean in terms of permissions; custom roles are added on top.
+  const systemRoles = [
+    { name: "admin", label: "Admin", color: "#B5CF72", rank: 100, permissions: JSON.stringify(["administrator"]) },
+    { name: "moderator", label: "Moderator", color: "#6EA8FF", rank: 50, permissions: JSON.stringify(["manage_channels", "manage_messages", "mute_members", "ban_members", "view_reports", "view_staff_channels"]) },
+    { name: "member", label: "Member", color: null, rank: 0, permissions: JSON.stringify([]) }
+  ];
+  for (const r of systemRoles) {
+    await db.insert(roles).values({ workspaceId: ws.id, name: r.name, label: r.label, color: r.color, rank: r.rank, permissions: r.permissions, isSystem: true }).onConflictDoNothing();
+  }
+
   // Ensure the instance always has an owner. If no admin exists yet (e.g. the
   // owner registered before first-user-admin existed), promote the earliest
   // account. Idempotent: does nothing once any admin is present.

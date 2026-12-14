@@ -114,6 +114,18 @@ const statements = [
   `ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS rules text`,
   `ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS rules_updated_at timestamptz`,
   `ALTER TABLE messages ADD COLUMN IF NOT EXISTS system boolean NOT NULL DEFAULT false`,
+  `CREATE TABLE IF NOT EXISTS roles (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    workspace_id uuid NOT NULL,
+    name text NOT NULL,
+    label text NOT NULL,
+    color text,
+    rank integer NOT NULL DEFAULT 0,
+    permissions text NOT NULL DEFAULT '[]',
+    is_system boolean NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS roles_ws_name_unique ON roles (workspace_id, name)`,
   `CREATE TABLE IF NOT EXISTS blocked_words (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     word text NOT NULL UNIQUE,

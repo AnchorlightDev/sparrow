@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry } from "@sparrow/shared";
-import { register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, setMemberRole, renameChannel, deleteChannel, adminStats, setChannelSlow, setChannelKind, setChannelCategory, setChannelVisibility, adminWords, addWord, removeWord, channelPins, searchMessages, listMembers, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type PinnedMessage, type SearchResult, type RosterMember, type Profile, type PublicProfile } from "./api";
+import { hasPerm, isStaff as permIsStaff, PERMISSIONS } from "@sparrow/shared";
+import { register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, setMemberRole, renameChannel, deleteChannel, adminStats, setChannelSlow, setChannelKind, setChannelCategory, setChannelVisibility, adminWords, addWord, removeWord, channelPins, searchMessages, listMembers, getRoles, createRole, updateRole, deleteRole, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type PinnedMessage, type SearchResult, type RosterMember, type Profile, type PublicProfile } from "./api";
 import QRCode from "qrcode";
 import { TERMS, PRIVACY, type LegalDoc } from "./legal";
 
@@ -570,9 +571,11 @@ function Spark({ data }: { data: { day: string; count: number }[] }) {
   );
 }
 
-function AdminPanel({ token, role, onClose }: { token: string; role: string; onClose: () => void }) {
-  const isAdmin = role === "admin";
-  const [tab, setTab] = useState<"reports" | "members" | "stats" | "filter" | "rules">("reports");
+function AdminPanel({ token, perms, onClose }: { token: string; perms: string[]; onClose: () => void }) {
+  const can = (k: string) => hasPerm(perms, k);
+  const [tab, setTab] = useState<"reports" | "members" | "roles" | "stats" | "filter" | "rules">(can("view_reports") ? "reports" : "members");
+  const [roles, setRoles] = useState<Role[]>([]);
+  const [editingRole, setEditingRole] = useState<null | { id?: string; label: string; color: string; rank: number; permissions: string[]; isSystem: boolean }>(null);
   const [rulesDraft, setRulesDraft] = useState("");
   const [reports, setReports] = useState<AdminReport[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
@@ -585,10 +588,12 @@ function AdminPanel({ token, role, onClose }: { token: string; role: string; onC
   async function loadMembers() { try { setMembers(await adminMembers(token)); } catch { /* ignore */ } }
   async function loadStats() { try { setStats(await adminStats(token)); } catch { /* ignore */ } }
   async function loadWords() { try { setWords(await adminWords(token)); } catch { /* ignore */ } }
+  async function loadRoles() { try { setRoles(await getRoles(token)); } catch { /* ignore */ } }
 
   useEffect(() => {
     if (tab === "reports") loadReports();
-    else if (tab === "members") loadMembers();
+    else if (tab === "members") { loadMembers(); loadRoles(); }
+    else if (tab === "roles") loadRoles();
     else if (tab === "stats") loadStats();
     else if (tab === "rules") { getRules(token).then((r) => setRulesDraft(r.rules ?? "")).catch(() => { /* ignore */ }); }
     else loadWords();
@@ -606,7 +611,20 @@ function AdminPanel({ token, role, onClose }: { token: string; role: string; onC
   async function unmute(m: Member) { await unmuteMember(token, m.id); loadMembers(); }
   async function ban(m: Member) { if (!window.confirm(`Ban ${m.username ?? m.displayName}? They will be signed out and blocked.`)) return; await banMember(token, m.id); setMsg("Member banned"); loadMembers(); }
   async function unban(m: Member) { await unbanMember(token, m.id); loadMembers(); }
-  async function setRole(m: Member, r: string) { await setMemberRole(token, m.id, r); setMsg(`${m.username ?? m.displayName} is now ${r === "moderator" ? "a moderator" : "a member"}`); loadMembers(); }
+  async function setRole(m: Member, r: string) { try { const res = await setMemberRole(token, m.id, r); const label = roles.find((x) => x.name === res.role)?.label ?? res.role; setMsg(`${m.username ?? m.displayName} is now ${label}`); loadMembers(); } catch (e) { setMsg(e instanceof Error ? e.message : "Could not change role"); } }
+  async function saveRole() {
+    if (!editingRole) return;
+    try {
+      const body = { label: editingRole.label.trim(), color: editingRole.color || null, rank: editingRole.rank, permissions: editingRole.permissions };
+      if (editingRole.id) await updateRole(token, editingRole.id, body); else await createRole(token, body);
+      setEditingRole(null); setMsg("Role saved."); loadRoles();
+    } catch (e) { setMsg(e instanceof Error ? e.message : "Could not save role"); }
+  }
+  async function removeRole(r: Role) {
+    if (!window.confirm(`Delete the ${r.label} role? Members with it become regular members.`)) return;
+    try { await deleteRole(token, r.id); setMsg("Role deleted."); loadRoles(); loadMembers(); } catch (e) { setMsg(e instanceof Error ? e.message : "Could not delete role"); }
+  }
+  function togglePerm(key: string) { setEditingRole((er) => er ? { ...er, permissions: er.permissions.includes(key) ? er.permissions.filter((x) => x !== key) : [...er.permissions, key] } : er); }
   async function addW() { const w = newWord.trim(); if (!w) return; await addWord(token, w); setNewWord(""); loadWords(); }
   async function removeW(id: string) { await removeWord(token, id); loadWords(); }
 
@@ -614,11 +632,12 @@ function AdminPanel({ token, role, onClose }: { token: string; role: string; onC
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal admin" onClick={(e) => e.stopPropagation()}>
         <div className="admin-tabs">
-          <button className={tab === "reports" ? "active" : ""} onClick={() => setTab("reports")}>Reports</button>
+          {can("view_reports") && <button className={tab === "reports" ? "active" : ""} onClick={() => setTab("reports")}>Reports</button>}
           <button className={tab === "members" ? "active" : ""} onClick={() => setTab("members")}>Members</button>
-          {isAdmin && <button className={tab === "stats" ? "active" : ""} onClick={() => setTab("stats")}>Analytics</button>}
-          {isAdmin && <button className={tab === "filter" ? "active" : ""} onClick={() => setTab("filter")}>Filter</button>}
-          {isAdmin && <button className={tab === "rules" ? "active" : ""} onClick={() => setTab("rules")}>Rules</button>}
+          {can("manage_roles") && <button className={tab === "roles" ? "active" : ""} onClick={() => setTab("roles")}>Roles</button>}
+          {can("view_analytics") && <button className={tab === "stats" ? "active" : ""} onClick={() => setTab("stats")}>Analytics</button>}
+          {can("manage_words") && <button className={tab === "filter" ? "active" : ""} onClick={() => setTab("filter")}>Filter</button>}
+          {can("manage_rules") && <button className={tab === "rules" ? "active" : ""} onClick={() => setTab("rules")}>Rules</button>}
         </div>
         {msg && <p className="small">{msg}</p>}
         {tab === "reports" && (reports.length === 0 ? <p className="muted small">No open reports.</p> : (
@@ -642,8 +661,7 @@ function AdminPanel({ token, role, onClose }: { token: string; role: string; onC
                 <div className="admin-row-main">
                   <span className="admin-row-title">
                     {m.username ? `@${m.username}` : m.displayName}
-                    {m.role === "admin" && <span className="tag">admin</span>}
-                    {m.role === "moderator" && <span className="tag">mod</span>}
+                    {m.role !== "member" && <span className="tag" style={m.roleColor ? { background: `${m.roleColor}2e`, color: m.roleColor } : undefined}>{m.roleLabel ?? m.role}</span>}
                     {m.banned && <span className="tag danger">banned</span>}
                     {muted(m) && <span className="tag">muted</span>}
                   </span>
@@ -651,20 +669,62 @@ function AdminPanel({ token, role, onClose }: { token: string; role: string; onC
                 </div>
                 {m.role !== "admin" && (
                   <div className="admin-actions">
-                    {muted(m)
+                    {can("mute_members") && (muted(m)
                       ? <button className="button sm" onClick={() => unmute(m)}>Unmute</button>
-                      : <button className="button sm" onClick={() => mute(m)}>Mute</button>}
-                    {m.banned
+                      : <button className="button sm" onClick={() => mute(m)}>Mute</button>)}
+                    {can("ban_members") && (m.banned
                       ? <button className="button sm" onClick={() => unban(m)}>Unban</button>
-                      : <button className="button sm danger" onClick={() => ban(m)}>Ban</button>}
-                    {isAdmin && (m.role === "moderator"
-                      ? <button className="button sm" onClick={() => setRole(m, "member")}>Remove mod</button>
-                      : <button className="button sm" onClick={() => setRole(m, "moderator")}>Make mod</button>)}
+                      : <button className="button sm danger" onClick={() => ban(m)}>Ban</button>)}
+                    {can("manage_roles") && (
+                      <select className="input role-select" value={m.role} onChange={(e) => setRole(m, e.target.value)}>
+                        {roles.map((r) => <option key={r.id} value={r.name}>{r.label}</option>)}
+                      </select>
+                    )}
                   </div>
                 )}
               </li>
             ))}
           </ul>
+        )}
+        {tab === "roles" && (
+          <div className="roles-tab">
+            <div className="roles-head">
+              <p className="muted small">Roles bundle permissions. A member's role sets what they can do; higher rank means more authority.</p>
+              <button className="button sm" onClick={() => setEditingRole({ label: "", color: "#B5CF72", rank: 1, permissions: [], isSystem: false })}>New role</button>
+            </div>
+            <ul className="role-list">
+              {roles.map((r) => (
+                <li key={r.id}>
+                  <span className="role-chip"><span className="role-dot" style={{ background: r.color ?? "#555" }} />{r.label}</span>
+                  <span className="muted small">rank {r.rank} · {r.permissions.includes("administrator") ? "all permissions" : `${r.permissions.length} permission${r.permissions.length === 1 ? "" : "s"}`}{r.isSystem ? " · built-in" : ""}</span>
+                  <button className="button sm" onClick={() => setEditingRole({ id: r.id, label: r.label, color: r.color ?? "#B5CF72", rank: r.rank, permissions: r.permissions, isSystem: r.isSystem })}>Edit</button>
+                </li>
+              ))}
+            </ul>
+            {editingRole && (
+              <div className="role-editor">
+                <h4 className="stats-h">{editingRole.id ? "Edit role" : "New role"}</h4>
+                <label className="field"><span>Name</span><input className="input" value={editingRole.label} disabled={editingRole.isSystem} onChange={(e) => setEditingRole({ ...editingRole, label: e.target.value })} placeholder="e.g. Helper" /></label>
+                <div className="role-editor-row">
+                  <label className="field role-color-field"><span>Colour</span><input className="input role-color" type="color" value={editingRole.color} onChange={(e) => setEditingRole({ ...editingRole, color: e.target.value })} /></label>
+                  <label className="field"><span>Rank</span><input className="input" type="number" min={0} max={99} value={editingRole.rank} disabled={editingRole.isSystem} onChange={(e) => setEditingRole({ ...editingRole, rank: Number(e.target.value) })} /></label>
+                </div>
+                <div className="perm-list">
+                  {PERMISSIONS.map((perm) => (
+                    <label key={perm.key} className="perm-item">
+                      <input type="checkbox" checked={editingRole.permissions.includes(perm.key)} onChange={() => togglePerm(perm.key)} />
+                      <span className="perm-main"><span className="perm-label">{perm.label}</span><span className="muted small">{perm.desc}</span></span>
+                    </label>
+                  ))}
+                </div>
+                <div className="role-editor-actions">
+                  <button className="button" onClick={saveRole}>Save role</button>
+                  <button className="link" onClick={() => setEditingRole(null)}>Cancel</button>
+                  {editingRole.id && !editingRole.isSystem && <button className="link danger" onClick={() => { const r = roles.find((x) => x.id === editingRole.id); if (r) removeRole(r); setEditingRole(null); }}>Delete role</button>}
+                </div>
+              </div>
+            )}
+          </div>
         )}
         {tab === "stats" && stats && (
           <div className="stats">
@@ -760,6 +820,7 @@ export function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [channels, setChannels] = useState<Channel[]>([]);
   const [channelsError, setChannelsError] = useState(false);
+  const [perms, setPerms] = useState<string[]>([]);
   const [active, setActive] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [online, setOnline] = useState<PresenceEntry[]>([]);
@@ -861,7 +922,7 @@ export function App() {
   }, [connected]);
 
   useEffect(() => {
-    if (!(user?.role === "admin" || user?.role === "moderator")) { setReportCount(0); return; }
+    if (!hasPerm(perms, "view_reports")) { setReportCount(0); return; }
     let active = true;
     const load = async () => { try { const n = await reportsCount(tokenRef.current); if (active) setReportCount(n); } catch { /* ignore */ } };
     load();
@@ -967,6 +1028,7 @@ export function App() {
     tokenRef.current = token;
     setUser(who);
     setMe(who.displayName);
+    setPerms(meRes.permissions ?? []);
     if (meRes.profile) setProfile(meRes.profile);
     setRulesRequired(!!meRes.rulesRequired);
     setRulesText(meRes.rules ?? null);
@@ -983,7 +1045,7 @@ export function App() {
     setAuthStage("form");
     setBooting(false);
     if (!who.emailVerified) return;
-    try { const me = await getMe(token); setRulesRequired(!!me.rulesRequired); setRulesText(me.rules ?? null); if (me.profile) setProfile(me.profile); } catch { /* non-fatal */ }
+    try { const me = await getMe(token); setRulesRequired(!!me.rulesRequired); setRulesText(me.rules ?? null); if (me.profile) setProfile(me.profile); setPerms(me.permissions ?? []); } catch { /* non-fatal */ }
     await syncChannels(token);
     connect(token);
   }
@@ -1080,13 +1142,13 @@ export function App() {
     const mine = m.authorId === user?.id;
     const items: { label: string; danger?: boolean; onClick: () => void }[] = [];
     items.push({ label: "Add reaction", onClick: () => setPickerFor(m.id) });
-    if (isStaff) items.push({ label: m.pinned ? "Unpin" : "Pin", onClick: () => togglePin(m) });
+    if (can("manage_messages")) items.push({ label: m.pinned ? "Unpin" : "Pin", onClick: () => togglePin(m) });
     if (mine) items.push({ label: "Edit", onClick: () => startEdit(m) });
     items.push({ label: "Copy text", onClick: () => { try { void navigator.clipboard?.writeText(m.content); } catch { /* ignore */ } } });
     items.push({ label: "View profile", onClick: () => openUserProfile(m.authorId) });
     if (!mine) items.push({ label: `Ignore ${m.authorName}`, onClick: () => toggleIgnore(m.authorId) });
     if (!mine) items.push({ label: "Report", onClick: () => reportMessage(m) });
-    if (mine || isStaff) items.push({ label: "Delete", danger: true, onClick: () => deleteMsg(m) });
+    if (mine || can("manage_messages")) items.push({ label: "Delete", danger: true, onClick: () => deleteMsg(m) });
     setCtx({ x: e.clientX, y: e.clientY, items });
   }
   function openUserCtx(e: Ctx, id: string, name: string) {
@@ -1095,9 +1157,9 @@ export function App() {
     const mine = id === user?.id;
     const items: { label: string; danger?: boolean; onClick: () => void }[] = [{ label: "View profile", onClick: () => openUserProfile(id) }];
     if (!mine) items.push({ label: `Ignore ${name}`, onClick: () => toggleIgnore(id) });
-    if (isStaff && !mine) {
-      items.push({ label: `Mute ${name}`, onClick: () => ctxMute(id, name) });
-      items.push({ label: `Ban ${name}`, danger: true, onClick: () => ctxBan(id, name) });
+    if (!mine && (can("mute_members") || can("ban_members"))) {
+      if (can("mute_members")) items.push({ label: `Mute ${name}`, onClick: () => ctxMute(id, name) });
+      if (can("ban_members")) items.push({ label: `Ban ${name}`, danger: true, onClick: () => ctxBan(id, name) });
     }
     setCtx({ x: e.clientX, y: e.clientY, items });
   }
@@ -1276,7 +1338,8 @@ export function App() {
   const activeChannel = channels.find((c) => c.id === active);
   const isAnnouncement = activeChannel?.kind === "announcement";
   const canPost = !!user?.emailVerified && !(isAnnouncement && user?.role !== "admin");
-  const isStaff = user?.role === "admin" || user?.role === "moderator";
+  const can = (key: string) => hasPerm(perms, key);
+  const isStaff = permIsStaff(perms);
 
   const resetToken = window.location.pathname.startsWith("/reset")
     ? new URLSearchParams(window.location.search).get("token")
@@ -1486,7 +1549,7 @@ export function App() {
           </div>
           <div className="channel-head-right">
             {isAnnouncement && <span className="slow-tag">announcement</span>}
-            {user?.role === "admin" && <button className="ghost icon" title={isAnnouncement ? "Make text channel" : "Make announcement channel"} onClick={toggleAnnouncement}><IconMegaphone /></button>}
+            {can("manage_channels") && <button className="ghost icon" title={isAnnouncement ? "Make text channel" : "Make announcement channel"} onClick={toggleAnnouncement}><IconMegaphone /></button>}
             <div className="pin-anchor">
               <button className="ghost icon" title="Pinned messages" onClick={openPins}><IconPin /></button>
               {showPins && (
@@ -1509,8 +1572,8 @@ export function App() {
               )}
             </div>
             {(channels.find((c) => c.id === active)?.slowMode ?? 0) > 0 && <span className="slow-tag">slow {channels.find((c) => c.id === active)?.slowMode}s</span>}
-            {user?.role === "admin" && <button className="ghost icon" title="Slow mode" onClick={setSlowModeFor}><IconClock /></button>}
-            {user?.role === "admin" && <button className="ghost icon" title="Manage channel" onClick={manageChannel}><IconGear /></button>}
+            {can("manage_channels") && <button className="ghost icon" title="Slow mode" onClick={setSlowModeFor}><IconClock /></button>}
+            {can("manage_channels") && <button className="ghost icon" title="Manage channel" onClick={manageChannel}><IconGear /></button>}
             <span className="channel-meta">Self-hosted community</span>
           </div>
         </header>
@@ -1567,12 +1630,12 @@ export function App() {
                 </div>
                 <div className="msg-actions">
                   <button className="msg-act" title="React" onClick={() => setPickerFor(pickerFor === m.id ? "" : m.id)}><IconSmile /></button>
-                  {isStaff && <button className="msg-act" title={m.pinned ? "Unpin" : "Pin"} onClick={() => togglePin(m)}><IconPin /></button>}
+                  {can("manage_messages") && <button className="msg-act" title={m.pinned ? "Unpin" : "Pin"} onClick={() => togglePin(m)}><IconPin /></button>}
                   {m.authorId === user?.id
                     ? <button className="msg-act" title="Edit" onClick={() => startEdit(m)}><IconPencil /></button>
                     : <button className="msg-act" title="Report" onClick={() => reportMessage(m)}><IconFlag /></button>}
                   {m.authorId !== user?.id && <button className="msg-act" title="Ignore this person" onClick={() => toggleIgnore(m.authorId)}><IconEyeOff /></button>}
-                  {(m.authorId === user?.id || isStaff) && <button className="msg-act danger" title="Delete" onClick={() => deleteMsg(m)}><IconTrash /></button>}
+                  {(m.authorId === user?.id || can("manage_messages")) && <button className="msg-act danger" title="Delete" onClick={() => deleteMsg(m)}><IconTrash /></button>}
                 </div>
                 {pickerFor === m.id && (
                   <div className="emoji-picker">
@@ -1617,7 +1680,7 @@ export function App() {
           </div>
         </div>
       )}
-      {showAdmin && user && <AdminPanel token={tokenRef.current} role={user.role ?? "member"} onClose={() => setShowAdmin(false)} />}
+      {showAdmin && user && <AdminPanel token={tokenRef.current} perms={perms} onClose={() => setShowAdmin(false)} />}
       {showSearch && (
         <div className="modal-backdrop" onClick={() => setShowSearch(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
@@ -1672,7 +1735,7 @@ export function App() {
                 ))}
               </datalist>
             </label>
-            {user?.role === "admin" && (
+            {can("view_staff_channels") && (
               <label className="staff-toggle"><input type="checkbox" checked={newChStaff} onChange={(e) => setNewChStaff(e.target.checked)} /> Staff only</label>
             )}
             {addError && <p className="error small">{addError}</p>}

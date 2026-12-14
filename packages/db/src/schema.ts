@@ -39,6 +39,18 @@ export const workspaces = pgTable("workspaces", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 
+export const roles = pgTable("roles", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").notNull(),
+  name: text("name").notNull(),                       // stable key, lowercase (users.role references this)
+  label: text("label").notNull(),                     // display label
+  color: text("color"),                               // hex, optional
+  rank: integer("rank").notNull().default(0),         // hierarchy; higher = more powerful
+  permissions: text("permissions").notNull().default("[]"), // JSON array of permission keys
+  isSystem: boolean("is_system").notNull().default(false),  // admin/moderator/member cannot be deleted
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
 export const memberships = pgTable("memberships", {
   workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),

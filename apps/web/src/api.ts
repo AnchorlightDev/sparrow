@@ -37,7 +37,7 @@ export function login(email: string, password: string): Promise<AuthChallenge> {
 
 export interface Profile { bio: string | null; pronouns: string | null; timezone: string | null; }
 export interface PublicProfile { id: string; username: string | null; displayName: string; role: string; bio: string | null; pronouns: string | null; timezone: string | null; joinedAt: string; }
-export interface MeResult { user: AuthUser; usernameChangeableAt: string | null; profile: Profile; rules: string | null; rulesRequired: boolean; }
+export interface MeResult { user: AuthUser; usernameChangeableAt: string | null; profile: Profile; rules: string | null; rulesRequired: boolean; permissions: string[]; rank: number; roleLabel: string; roleColor: string | null; }
 export function getMe(token: string): Promise<MeResult> {
   return request("/me", { token });
 }
@@ -125,7 +125,7 @@ export function resolveReport(token: string, id: string): Promise<{ ok: boolean 
   return request(`/admin/reports/${id}/resolve`, { method: "POST", token });
 }
 
-export interface Member { id: string; username: string | null; displayName: string; role: string; banned: boolean; mutedUntil: string | null; createdAt: string; }
+export interface Member { id: string; username: string | null; displayName: string; role: string; roleLabel?: string; roleColor?: string | null; rank?: number; banned: boolean; mutedUntil: string | null; createdAt: string; }
 export async function adminMembers(token: string): Promise<Member[]> {
   return (await request<{ members: Member[] }>("/admin/members", { token })).members;
 }
@@ -140,6 +140,21 @@ export function banMember(token: string, id: string): Promise<{ ok: boolean }> {
 }
 export function unbanMember(token: string, id: string): Promise<{ ok: boolean }> {
   return request(`/admin/members/${id}/unban`, { method: "POST", token });
+}
+
+export interface Role { id: string; name: string; label: string; color: string | null; rank: number; permissions: string[]; isSystem: boolean; }
+
+export async function getRoles(token: string): Promise<Role[]> {
+  return (await request<{ roles: Role[] }>("/roles", { token })).roles;
+}
+export async function createRole(token: string, body: { label: string; color?: string | null; rank?: number; permissions?: string[] }): Promise<Role> {
+  return (await request<{ role: Role }>("/admin/roles", { method: "POST", body, token })).role;
+}
+export async function updateRole(token: string, id: string, body: { label?: string; color?: string | null; rank?: number; permissions?: string[] }): Promise<Role> {
+  return (await request<{ role: Role }>(`/admin/roles/${id}`, { method: "PATCH", body, token })).role;
+}
+export async function deleteRole(token: string, id: string): Promise<{ ok: boolean }> {
+  return request(`/admin/roles/${id}`, { method: "DELETE", token });
 }
 
 export function setMemberRole(token: string, id: string, role: string): Promise<{ ok: boolean; role: string }> {

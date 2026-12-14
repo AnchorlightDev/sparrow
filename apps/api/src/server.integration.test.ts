@@ -166,6 +166,37 @@ function inject(method: string, url: string, token?: string, body?: unknown) {
     expect(JSON.parse(res.body).channel.category).toBe(null);
   });
 
+  it("exposes the built-in roles", async () => {
+    const body = JSON.parse((await inject("GET", "/roles", tok(ids.member, "member"))).body);
+    const names = body.roles.map((r: any) => r.name).sort();
+    expect(names).toEqual(expect.arrayContaining(["admin", "member", "moderator"]));
+    expect(body.roles.find((r: any) => r.name === "admin").permissions).toContain("administrator");
+    expect(body.roles.every((r: any) => r.isSystem)).toBe(true);
+  });
+
+  it("lets an admin create a custom role and a holder use its permission", async () => {
+    const create = await inject("POST", "/admin/roles", tok(ids.admin, "admin"), { label: "Helper", rank: 10, permissions: ["mute_members"] });
+    expect(create.statusCode).toBe(200);
+    expect(JSON.parse(create.body).role.name).toBe("helper");
+
+    const [holder] = await db.insert(users).values({ email: "helper@t.co", displayName: "Helper", passwordHash: "x:y", role: "helper", emailVerified: true }).returning();
+    const [victim] = await db.insert(users).values({ email: "vic@t.co", displayName: "Vic", passwordHash: "x:y", role: "member", emailVerified: true }).returning();
+
+    // Holder has mute_members -> can mute a lower-ranked member.
+    expect((await inject("POST", `/admin/members/${victim.id}/mute`, tok(holder.id, "helper"), { minutes: 5 })).statusCode).toBe(200);
+    // A plain member has no permission -> blocked.
+    expect((await inject("POST", `/admin/members/${victim.id}/mute`, tok(ids.member, "member"), { minutes: 5 })).statusCode).toBe(403);
+  });
+
+  it("stops a non-admin from granting administrator and system roles cannot be deleted", async () => {
+    // Moderator lacks manage_roles entirely.
+    expect((await inject("POST", "/admin/roles", tok(ids.mod, "moderator"), { label: "X", permissions: [] })).statusCode).toBe(403);
+    // Admin cannot delete a built-in role.
+    const roles = JSON.parse((await inject("GET", "/roles", tok(ids.admin, "admin"))).body).roles;
+    const sys = roles.find((r: any) => r.name === "moderator");
+    expect((await inject("DELETE", `/admin/roles/${sys.id}`, tok(ids.admin, "admin"))).statusCode).toBe(400);
+  });
+
   it("rejects an unauthenticated request", async () => {
     expect((await inject("GET", "/admin/members")).statusCode).toBe(401);
   });

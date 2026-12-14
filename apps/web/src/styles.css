@@ -456,3 +456,24 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
   .auth-title { font-size: 23px; }
   .auth-lede { margin-bottom: 18px; }
 }
+
+/* ---------- roles & permissions ---------- */
+.role-select { padding: 6px 8px; font-size: 13px; width: auto; min-width: 120px; }
+.roles-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.role-list { list-style: none; padding: 0; margin: 0 0 14px; display: grid; gap: 8px; }
+.role-list li { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 10px 12px; border: 1px solid var(--sp-ui-border); border-radius: 10px; background: var(--sp-ui-surface); }
+.role-chip { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
+.role-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.role-editor { border: 1px solid var(--sp-ui-border); border-radius: 12px; padding: 16px; background: var(--sp-ui-surface); margin-top: 6px; }
+.role-editor-row { display: flex; gap: 12px; }
+.role-editor-row .field { flex: 1; }
+.role-color-field { max-width: 120px; }
+.role-color { padding: 4px; height: 38px; cursor: pointer; }
+.perm-list { display: grid; gap: 6px; margin: 12px 0; }
+.perm-item { display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+.perm-item:hover { background: var(--sp-ui-selected); }
+.perm-item input { margin-top: 3px; }
+.perm-main { display: flex; flex-direction: column; gap: 1px; }
+.perm-label { font-size: 14px; font-weight: 600; }
+.role-editor-actions { display: flex; align-items: center; gap: 14px; }
+.link.danger { color: var(--sp-ui-danger, #e5484d); }
