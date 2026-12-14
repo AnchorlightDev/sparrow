@@ -1124,6 +1124,15 @@ export function App() {
     socketRef.current?.send(JSON.stringify({ type: "channel.join", channelId: id } satisfies ClientMessage));
   }
 
+  function closeAdd() {
+    setShowAdd(false);
+    setNewCh("");
+    setNewChCat("");
+    setNewChKind("text");
+    setNewChStaff(false);
+    setAddError("");
+  }
+
   async function addChannel() {
     setAddError("");
     const name = newCh.trim();
@@ -1134,6 +1143,7 @@ export function App() {
       setShowAdd(false);
       setNewCh("");
       setNewChCat("");
+      setNewChKind("text");
       setNewChStaff(false);
       joinChannel(channel.id);
     } catch (err) {
@@ -1438,39 +1448,6 @@ export function App() {
             <button className="link small" onClick={() => { if (tokenRef.current) void syncChannels(tokenRef.current); }}>Retry</button>
           </div>
         )}
-        {showAdd && (
-          <div className="add-row">
-            <label className="add-field">
-              <span className="add-label">Name</span>
-              <input className="input" autoFocus placeholder="new-channel" value={newCh}
-                onChange={(e) => setNewCh(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") addChannel(); if (e.key === "Escape") { setShowAdd(false); setNewCh(""); } }} />
-            </label>
-            <label className="add-field">
-              <span className="add-label">Type</span>
-              <select className="input" value={newChKind} onChange={(e) => setNewChKind(e.target.value)}>
-                <option value="text">Text</option>
-                <option value="announcement">Announcement</option>
-              </select>
-            </label>
-            <label className="add-field">
-              <span className="add-label">Category</span>
-              <input className="input" placeholder="Optional" list="sp-cat-list" value={newChCat}
-                onChange={(e) => setNewChCat(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") addChannel(); if (e.key === "Escape") { setShowAdd(false); } }} />
-              <datalist id="sp-cat-list">
-                {Array.from(new Set(channels.map((c) => (c.category ?? "").trim()).filter((v) => v && v !== "System"))).map((cat) => (
-                  <option key={cat} value={cat} />
-                ))}
-              </datalist>
-            </label>
-            {user?.role === "admin" && (
-              <label className="staff-toggle"><input type="checkbox" checked={newChStaff} onChange={(e) => setNewChStaff(e.target.checked)} /> Staff only</label>
-            )}
-            <div className="add-actions"><button className="button small" onClick={addChannel}>Create</button></div>
-            {addError && <p className="error small">{addError}</p>}
-          </div>
-        )}
         <div className="section-label"><span>Online ({online.length})</span></div>
         <ul className="members">
           {online.map((p) => (
@@ -1667,6 +1644,43 @@ export function App() {
         </div>
       )}
 
+      {showAdd && (
+        <div className="modal-backdrop" onClick={closeAdd}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3 className="modal-title">Create channel</h3>
+            <label className="field">
+              <span>Name</span>
+              <input className="input" autoFocus placeholder="new-channel" value={newCh}
+                onChange={(e) => setNewCh(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") addChannel(); if (e.key === "Escape") closeAdd(); }} />
+            </label>
+            <label className="field">
+              <span>Type</span>
+              <select className="input" value={newChKind} onChange={(e) => setNewChKind(e.target.value)}>
+                <option value="text">Text</option>
+                <option value="announcement">Announcement</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>Category</span>
+              <input className="input" placeholder="Optional" list="sp-cat-list" value={newChCat}
+                onChange={(e) => setNewChCat(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") addChannel(); if (e.key === "Escape") closeAdd(); }} />
+              <datalist id="sp-cat-list">
+                {Array.from(new Set(channels.map((c) => (c.category ?? "").trim()).filter((v) => v && v !== "System"))).map((cat) => (
+                  <option key={cat} value={cat} />
+                ))}
+              </datalist>
+            </label>
+            {user?.role === "admin" && (
+              <label className="staff-toggle"><input type="checkbox" checked={newChStaff} onChange={(e) => setNewChStaff(e.target.checked)} /> Staff only</label>
+            )}
+            {addError && <p className="error small">{addError}</p>}
+            <button className="button block" onClick={addChannel}>Create</button>
+            <button className="link center" onClick={closeAdd}>Cancel</button>
+          </div>
+        </div>
+      )}
       {showSettings && (
         <div className="modal-backdrop" onClick={() => setShowSettings(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>

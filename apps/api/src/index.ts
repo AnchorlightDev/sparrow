@@ -1,7 +1,7 @@
 import Fastify from "fastify";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
-import { eq, and, gt, desc, sql, isNotNull, isNull, ilike } from "drizzle-orm";
+import { eq, and, gt, asc, desc, sql, isNotNull, isNull, ilike } from "drizzle-orm";
 import { db, users, messages, workspaces, channels, usernameLocks, emailTokens, mfaRecoveryCodes, mfaEmailCodes, reports, blockedWords } from "@sparrow/db";
 import { signToken, verifyToken, type TokenPayload } from "@sparrow/shared/token";
 import type { User } from "@sparrow/shared";
@@ -585,6 +585,14 @@ async function bootstrap() {
   } else if (!existing[0]!.category) {
     // Backfill: group the default channel under the built-in System category.
     try { await db.update(channels).set({ category: "System" }).where(eq(channels.id, existing[0]!.id)); } catch { /* column may lag; harmless */ }
+  }
+  // Ensure the instance always has an owner. If no admin exists yet (e.g. the
+  // owner registered before first-user-admin existed), promote the earliest
+  // account. Idempotent: does nothing once any admin is present.
+  const admin = await db.select({ id: users.id }).from(users).where(eq(users.role, "admin")).limit(1);
+  if (!admin.length) {
+    const [oldest] = await db.select({ id: users.id }).from(users).orderBy(asc(users.createdAt)).limit(1);
+    if (oldest) await db.update(users).set({ role: "admin" }).where(eq(users.id, oldest.id));
   }
 }
 
