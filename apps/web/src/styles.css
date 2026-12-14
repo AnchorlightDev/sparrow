@@ -425,3 +425,6 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 
 /* System category: the built-in group that holds #general */
 .cat-system .cat-head { color: var(--sp-ui-accent); }
+
+/* Channel list: failed-to-load retry notice */
+.ch-reload { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }

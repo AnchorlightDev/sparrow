@@ -759,6 +759,7 @@ export function App() {
   const [me, setMe] = useState("");
   const [user, setUser] = useState<AuthUser | null>(null);
   const [channels, setChannels] = useState<Channel[]>([]);
+  const [channelsError, setChannelsError] = useState(false);
   const [active, setActive] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [online, setOnline] = useState<PresenceEntry[]>([]);
@@ -911,6 +912,38 @@ export function App() {
     };
   }
 
+  // Load the channel list with automatic retry. An empty list is abnormal
+  // (general always exists), so we treat empty or a failed request the same:
+  // surface a retry affordance and keep retrying in the background, so an open
+  // client heals itself once the API recovers without needing a reload.
+  const channelSyncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  async function syncChannels(token: string, attempt = 0): Promise<void> {
+    try {
+      const list = await getChannels(token);
+      if (list.length) {
+        if (!activeRef.current) {
+          const general = list.find((c) => c.name === "general") ?? list[0];
+          if (general) { activeRef.current = general.id; setActive(general.id); }
+        }
+        setChannels(list);
+        setChannelsError(false);
+      } else {
+        setChannelsError(true);
+        if (attempt < 5) {
+          if (channelSyncTimer.current) clearTimeout(channelSyncTimer.current);
+          channelSyncTimer.current = setTimeout(() => void syncChannels(token, attempt + 1), Math.min(2000 * (attempt + 1), 8000));
+        }
+      }
+      void listMembers(token).then(setRoster).catch(() => {});
+    } catch {
+      setChannelsError(true);
+      if (attempt < 5) {
+        if (channelSyncTimer.current) clearTimeout(channelSyncTimer.current);
+        channelSyncTimer.current = setTimeout(() => void syncChannels(token, attempt + 1), Math.min(2000 * (attempt + 1), 8000));
+      }
+    }
+  }
+
   async function restoreSession(token: string) {
     // Resolve the session, retrying transient failures. Only a real 401 clears
     // the token, so a flaky network on reload never forces a fresh sign-in + MFA.
@@ -931,12 +964,7 @@ export function App() {
     setRulesRequired(!!meRes.rulesRequired);
     setRulesText(meRes.rules ?? null);
     if (!who.emailVerified) { setBooting(false); return; }
-    try {
-      const list = await getChannels(token);
-      const general = list.find((c) => c.name === "general") ?? list[0];
-      if (general) { activeRef.current = general.id; setChannels(list); setActive(general.id); }
-      void listMembers(token).then(setRoster).catch(() => {});
-    } catch { /* non-fatal: connect anyway and let the gateway sync */ }
+    await syncChannels(token);
     connect(token);
   }
 
@@ -949,12 +977,7 @@ export function App() {
     setBooting(false);
     if (!who.emailVerified) return;
     try { const me = await getMe(token); setRulesRequired(!!me.rulesRequired); setRulesText(me.rules ?? null); if (me.profile) setProfile(me.profile); } catch { /* non-fatal */ }
-    try {
-      const list = await getChannels(token);
-      const general = list.find((c) => c.name === "general") ?? list[0];
-      if (general) { activeRef.current = general.id; setChannels(list); setActive(general.id); }
-      void listMembers(token).then(setRoster).catch(() => {});
-    } catch { /* non-fatal: connect anyway */ }
+    await syncChannels(token);
     connect(token);
   }
 
@@ -1402,6 +1425,12 @@ export function App() {
             </>
           );
         })()}
+        {channelsError && channels.length === 0 && (
+          <div className="ch-reload">
+            <span className="muted small">Couldn't load channels.</span>
+            <button className="link small" onClick={() => { if (tokenRef.current) void syncChannels(tokenRef.current); }}>Retry</button>
+          </div>
+        )}
         {showAdd && (
           <div className="add-row">
             <label className="add-field">
