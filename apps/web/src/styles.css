@@ -428,3 +428,31 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 
 /* Channel list: failed-to-load retry notice */
 .ch-reload { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
+
+/* ---------- mobile login: one cohesive screen ---------- */
+@media (max-width: 600px) {
+  /* The whole screen becomes the brand gradient; the form card floats on it. */
+  .landing {
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+    background: radial-gradient(760px 420px at 50% -6%, rgba(181, 207, 114, 0.16), transparent 62%), linear-gradient(170deg, #202124 0%, #18191B 60%, #101113 100%);
+  }
+  /* Calm the motion on small screens so the headline stays crisp. */
+  .landing .sky .cloud,
+  .landing .sky .bird-path { display: none; }
+
+  .hero { flex: none; padding: 32px 22px 12px; background: transparent; }
+  .hero-content { max-width: none; }
+  .hero-logo { height: 26px; margin-bottom: 18px; }
+  .hero-title { font-size: 26px; line-height: 1.1; margin: 0 0 8px; }
+  .hero-sub { font-size: 14px; line-height: 1.45; opacity: 0.8; margin: 0; }
+  .hero-points, .hero-foot, .hero-pip { display: none; }
+
+  .auth { flex: 1; background: transparent; padding: 16px 18px 28px; place-items: start stretch; }
+  .auth-card { background: var(--sp-ui-surface-raised); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.42); padding: 22px 18px; }
+  /* Brand is already shown in the header above, so drop the in-card logo. */
+  .auth-logo { display: none; }
+  .auth-title { font-size: 23px; }
+  .auth-lede { margin-bottom: 18px; }
+}
