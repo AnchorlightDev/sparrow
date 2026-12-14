@@ -343,7 +343,19 @@ app.patch("/me/username", { preHandler: requireVerified }, async (req, reply) =>
 
 app.get("/channels", { preHandler: requireAuth }, async (req) => {
   const user = (req as FastifyRequest & { user?: TokenPayload }).user;
-  const rows = await db.select({ id: channels.id, name: channels.name, kind: channels.kind, slowModeSeconds: channels.slowModeSeconds, category: channels.category, visibility: channels.visibility }).from(channels);
+  // Resilient read: if the newer columns (category/visibility) are missing in a
+  // lagging production schema, fall back to the core columns so the channel
+  // list never silently goes empty. A blank sidebar is far worse than briefly
+  // losing categories until the schema catches up.
+  type ChRow = { id: string; name: string; kind: string; slowModeSeconds: number; category: string | null; visibility: string };
+  let rows: ChRow[];
+  try {
+    rows = await db.select({ id: channels.id, name: channels.name, kind: channels.kind, slowModeSeconds: channels.slowModeSeconds, category: channels.category, visibility: channels.visibility }).from(channels);
+  } catch (err) {
+    req.log.error({ err }, "channels: full select failed, falling back to core columns");
+    const core = await db.select({ id: channels.id, name: channels.name, kind: channels.kind, slowModeSeconds: channels.slowModeSeconds }).from(channels);
+    rows = core.map((r) => ({ ...r, category: null, visibility: "public" }));
+  }
   const visible = rows.filter((r) => r.visibility !== "staff" || user?.role === "admin");
   return { channels: visible.map((r) => ({ id: r.id, name: r.name, kind: r.kind, slowMode: r.slowModeSeconds, category: r.category ?? null, visibility: r.visibility })) };
 });

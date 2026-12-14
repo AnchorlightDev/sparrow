@@ -121,12 +121,25 @@ const statements = [
   )`
 ];
 
+// Apply each statement independently so one failure (a column that already
+// exists in an incompatible shape, a transient error) can never stop the
+// statements that follow it. A partial schema was the cause of channels and
+// other new columns silently going missing in production. We never fail the
+// process here: the API must still start so it can serve, and the next deploy
+// re-runs every statement. All statements are idempotent (IF NOT EXISTS).
+let failed = 0;
 try {
-  for (const statement of statements) await sql.unsafe(statement);
-  console.log("[sparrow] schema is up to date");
-} catch (err) {
-  console.error("[sparrow] schema push failed:", err);
-  process.exitCode = 1;
+  for (const statement of statements) {
+    try {
+      await sql.unsafe(statement);
+    } catch (err) {
+      failed++;
+      const first = statement.trim().split("\n")[0];
+      console.error(`[sparrow] schema statement failed: ${first} ::`, err);
+    }
+  }
+  if (failed === 0) console.log("[sparrow] schema is up to date");
+  else console.error(`[sparrow] schema push finished with ${failed} failed statement(s); API will start anyway`);
 } finally {
   await sql.end();
 }
