@@ -14,6 +14,7 @@ export const users = pgTable("users", {
   banned: boolean("banned").notNull().default(false),
   mutedUntil: timestamp("muted_until", { withTimezone: true }),
   usernameChangedAt: timestamp("username_changed_at", { withTimezone: true }),
+  welcomedAt: timestamp("welcomed_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 
@@ -57,6 +58,7 @@ export const messages = pgTable("messages", {
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
   editedAt: timestamp("edited_at", { withTimezone: true }),
   pinnedAt: timestamp("pinned_at", { withTimezone: true }),
+  system: boolean("system").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 

@@ -1361,11 +1361,14 @@ export function App() {
         )}
         <div className="messages">
           {messages.map((m, i) => {
+            if (m.system) {
+              return <div className="sys-msg" key={m.id}><span>{m.content}</span></div>;
+            }
             if (ignored.includes(m.authorId)) {
               return <div className="msg ignored-msg" key={m.id}><span className="muted small">Message hidden.</span> <button className="link small" onClick={() => toggleIgnore(m.authorId)}>Show {m.authorName}</button></div>;
             }
             const prev = messages[i - 1];
-            const grouped = i > 0 && prev?.authorId === m.authorId;
+            const grouped = i > 0 && prev?.authorId === m.authorId && !prev?.system;
             return (
               <div className={`${grouped ? "msg grouped" : "msg"}${mentionsMe(m.content, user?.username ?? null) ? " mention-hit" : ""}`} key={m.id}>
                 {grouped ? <div className="msg-gutter" /> : <Avatar name={m.authorName} />}

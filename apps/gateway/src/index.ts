@@ -3,7 +3,7 @@ import { and, desc, eq, isNull, inArray } from "drizzle-orm";
 import { db, messages, users, messageReactions, channels, blockedWords } from "@sparrow/db";
 import { verifyToken } from "@sparrow/shared/token";
 import type { ClientMessage, ServerMessage, PresenceEntry, ChatMessage, ReactionCount } from "@sparrow/shared";
-import { containsBlockedWord } from "@sparrow/shared";
+import { containsBlockedWord, joinMessage } from "@sparrow/shared";
 
 // Realtime gateway: verify the signed token from the API, track presence and
 // the channel each client is viewing, persist messages to Postgres, and deliver
@@ -40,6 +40,25 @@ function broadcast(msg: ServerMessage) {
   for (const { socket } of sessions.values()) send(socket, msg);
 }
 
+async function welcomeNewUser(userId: string, displayName: string): Promise<void> {
+  try {
+    await db.update(users).set({ welcomedAt: new Date() }).where(eq(users.id, userId));
+    const [gen] = await db.select({ id: channels.id }).from(channels).where(eq(channels.name, "general")).limit(1);
+    if (!gen) return;
+    const [row] = await db.insert(messages).values({ channelId: gen.id, authorId: userId, content: joinMessage(displayName), system: true }).returning();
+    if (!row) return;
+    broadcastToChannel(gen.id, {
+      type: "message.new",
+      message: { id: row.id, channelId: gen.id, authorId: userId, authorName: displayName, content: row.content, createdAt: row.createdAt.toISOString(), system: true }
+    });
+    for (const other of sessions.values()) {
+      if (other.channelId !== gen.id) send(other.socket, { type: "channel.activity", channelId: gen.id });
+    }
+  } catch (err) {
+    console.error("[sparrow] welcome message failed", err);
+  }
+}
+
 function broadcastToChannel(channelId: string, msg: ServerMessage) {
   for (const session of sessions.values()) {
     if (session.channelId === channelId) send(session.socket, msg);
@@ -73,6 +92,7 @@ async function loadHistory(channelId: string): Promise<ChatMessage[]> {
       createdAt: messages.createdAt,
       editedAt: messages.editedAt,
       pinnedAt: messages.pinnedAt,
+      system: messages.system,
       authorName: users.displayName
     })
     .from(messages)
@@ -101,6 +121,7 @@ async function loadHistory(channelId: string): Promise<ChatMessage[]> {
     createdAt: r.createdAt.toISOString(),
     editedAt: r.editedAt ? r.editedAt.toISOString() : null,
     pinned: !!r.pinnedAt,
+    system: !!r.system,
     reactions: toReactions(byMsg.get(r.id))
   }));
 }
@@ -123,12 +144,13 @@ wss.on("connection", (socket) => {
         send(socket, { type: "auth.error", reason: "invalid or expired token" });
         return;
       }
-      const [u] = await db.select({ displayName: users.displayName, role: users.role, banned: users.banned }).from(users).where(eq(users.id, payload.userId));
+      const [u] = await db.select({ displayName: users.displayName, role: users.role, banned: users.banned, welcomedAt: users.welcomedAt }).from(users).where(eq(users.id, payload.userId));
       if (!u) { send(socket, { type: "auth.error", reason: "account not found" }); return; }
       if (u.banned) { send(socket, { type: "auth.error", reason: "this account has been suspended" }); return; }
       sessions.set(socket, { socket, userId: payload.userId, displayName: u.displayName, role: u.role, channelId: null });
       send(socket, { type: "auth.ok", userId: payload.userId, displayName: u.displayName });
       broadcastPresence();
+      if (!u.welcomedAt) void welcomeNewUser(payload.userId, u.displayName);
       return;
     }
 

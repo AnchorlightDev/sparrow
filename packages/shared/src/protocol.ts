@@ -17,6 +17,7 @@ export interface ChatMessage {
   editedAt?: string | null;
   reactions?: ReactionCount[];
   pinned?: boolean;
+  system?: boolean;
 }
 
 // Messages sent from a client up to the gateway.
