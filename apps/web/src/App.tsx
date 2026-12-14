@@ -794,6 +794,7 @@ export function App() {
   const [newCh, setNewCh] = useState("");
   const [newChCat, setNewChCat] = useState("");
   const [newChStaff, setNewChStaff] = useState(false);
+  const [newChKind, setNewChKind] = useState("text");
   const [addError, setAddError] = useState("");
   const [collapsedCats, setCollapsedCats] = useState<Record<string, boolean>>({});
 
@@ -1098,7 +1099,7 @@ export function App() {
     const name = newCh.trim();
     if (!name) return;
     try {
-      const channel = await createChannel(tokenRef.current, name, { category: newChCat.trim() || null, visibility: newChStaff ? "staff" : "public" });
+      const channel = await createChannel(tokenRef.current, name, { category: newChCat.trim() || null, visibility: newChStaff ? "staff" : "public", kind: newChKind });
       setChannels((prev) => prev.some((c) => c.id === channel.id) ? prev : [...prev, channel]);
       setShowAdd(false);
       setNewCh("");
@@ -1381,30 +1382,52 @@ export function App() {
             </div>
           );
           const ungrouped = channels.filter((c) => !((c.category ?? "").trim()));
-          const cats = Array.from(new Set(channels.map((c) => (c.category ?? "").trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+          const allCats = Array.from(new Set(channels.map((c) => (c.category ?? "").trim()).filter(Boolean)));
+          const systemCats = allCats.filter((c) => c === "System");
+          const otherCats = allCats.filter((c) => c !== "System").sort((a, b) => a.localeCompare(b));
+          const renderCat = (cat: string) => (
+            <div key={cat} className={cat === "System" ? "cat-group cat-system" : "cat-group"}>
+              <button className="cat-head" onClick={() => setCollapsedCats((m) => ({ ...m, [cat]: !m[cat] }))}>
+                <span className={collapsedCats[cat] ? "cat-caret collapsed" : "cat-caret"}>›</span>
+                <span>{cat}</span>
+              </button>
+              {!collapsedCats[cat] && channels.filter((c) => (c.category ?? "").trim() === cat).map(renderCh)}
+            </div>
+          );
           return (
             <>
+              {systemCats.map(renderCat)}
               {ungrouped.map(renderCh)}
-              {cats.map((cat) => (
-                <div key={cat} className="cat-group">
-                  <button className="cat-head" onClick={() => setCollapsedCats((m) => ({ ...m, [cat]: !m[cat] }))}>
-                    <span className={collapsedCats[cat] ? "cat-caret collapsed" : "cat-caret"}>›</span>
-                    <span>{cat}</span>
-                  </button>
-                  {!collapsedCats[cat] && channels.filter((c) => (c.category ?? "").trim() === cat).map(renderCh)}
-                </div>
-              ))}
+              {otherCats.map(renderCat)}
             </>
           );
         })()}
         {showAdd && (
           <div className="add-row">
-            <input className="input" autoFocus placeholder="new-channel" value={newCh}
-              onChange={(e) => setNewCh(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") addChannel(); if (e.key === "Escape") { setShowAdd(false); setNewCh(""); } }} />
-            <input className="input" placeholder="category (optional)" value={newChCat}
-              onChange={(e) => setNewChCat(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") addChannel(); if (e.key === "Escape") { setShowAdd(false); } }} />
+            <label className="add-field">
+              <span className="add-label">Name</span>
+              <input className="input" autoFocus placeholder="new-channel" value={newCh}
+                onChange={(e) => setNewCh(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") addChannel(); if (e.key === "Escape") { setShowAdd(false); setNewCh(""); } }} />
+            </label>
+            <label className="add-field">
+              <span className="add-label">Type</span>
+              <select className="input" value={newChKind} onChange={(e) => setNewChKind(e.target.value)}>
+                <option value="text">Text</option>
+                <option value="announcement">Announcement</option>
+              </select>
+            </label>
+            <label className="add-field">
+              <span className="add-label">Category</span>
+              <input className="input" placeholder="Optional" list="sp-cat-list" value={newChCat}
+                onChange={(e) => setNewChCat(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") addChannel(); if (e.key === "Escape") { setShowAdd(false); } }} />
+              <datalist id="sp-cat-list">
+                {Array.from(new Set(channels.map((c) => (c.category ?? "").trim()).filter((v) => v && v !== "System"))).map((cat) => (
+                  <option key={cat} value={cat} />
+                ))}
+              </datalist>
+            </label>
             {user?.role === "admin" && (
               <label className="staff-toggle"><input type="checkbox" checked={newChStaff} onChange={(e) => setNewChStaff(e.target.checked)} /> Staff only</label>
             )}

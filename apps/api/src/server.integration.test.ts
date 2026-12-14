@@ -148,6 +148,24 @@ function inject(method: string, url: string, token?: string, body?: unknown) {
     expect((await inject("POST", "/me/accept-rules", tok(ids.member, "member"))).statusCode).toBe(403);
   });
 
+  it("puts the default general channel in the System category", async () => {
+    const body = JSON.parse((await inject("GET", "/channels", tok(ids.admin, "admin"))).body);
+    const general = body.channels.find((c: any) => c.name === "general");
+    expect(general?.category).toBe("System");
+  });
+  it("creates an announcement channel from the type field", async () => {
+    const v = await db.insert(users).values({ email: "cc@t.co", displayName: "CC", passwordHash: "x:y", role: "admin", emailVerified: true }).returning();
+    const res = await inject("POST", "/channels", tok(v[0].id, "admin"), { name: "notices", kind: "announcement" });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body).channel.kind).toBe("announcement");
+  });
+  it("does not let a new channel claim the reserved System category", async () => {
+    const v = await db.insert(users).values({ email: "cc2@t.co", displayName: "CC2", passwordHash: "x:y", role: "admin", emailVerified: true }).returning();
+    const res = await inject("POST", "/channels", tok(v[0].id, "admin"), { name: "random", category: "system" });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body).channel.category).toBe(null);
+  });
+
   it("rejects an unauthenticated request", async () => {
     expect((await inject("GET", "/admin/members")).statusCode).toBe(401);
   });

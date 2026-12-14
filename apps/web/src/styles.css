@@ -416,3 +416,12 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 
 /* community rules gate */
 .rules-box { max-height: 40vh; overflow-y: auto; white-space: pre-wrap; background: var(--sp-ui-surface); border: 1px solid var(--sp-ui-border); border-radius: 12px; padding: 14px 16px; font-size: 14px; line-height: 1.6; color: var(--sp-ui-text); margin: 0 0 16px; }
+
+/* Channel-create dialog: labelled fields */
+.add-row { display: flex; flex-direction: column; gap: 8px; }
+.add-field { display: flex; flex-direction: column; gap: 3px; }
+.add-label { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--sp-ui-text-muted); }
+.add-row select.input { appearance: none; -webkit-appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--sp-ui-text-muted) 50%), linear-gradient(135deg, var(--sp-ui-text-muted) 50%, transparent 50%); background-position: calc(100% - 16px) center, calc(100% - 11px) center; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; padding-right: 28px; cursor: pointer; }
+
+/* System category: the built-in group that holds #general */
+.cat-system .cat-head { color: var(--sp-ui-accent); }

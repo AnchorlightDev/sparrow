@@ -367,12 +367,15 @@ app.post("/channels", { preHandler: requireVerified }, async (req, reply) => {
   if (!clean) return reply.code(400).send({ error: "channel name required" });
   const user = (req as FastifyRequest & { user?: TokenPayload }).user;
   const vis = body.visibility === "staff" && user?.role === "admin" ? "staff" : "public";
-  const cat = typeof body.category === "string" && body.category.trim() ? body.category.trim().slice(0, 40) : null;
+  const kind = body.kind === "announcement" ? "announcement" : "text";
+  let cat = typeof body.category === "string" && body.category.trim() ? body.category.trim().slice(0, 40) : null;
+  // "System" is reserved for built-in channels; don't let new channels claim it.
+  if (cat && cat.toLowerCase() === "system") cat = null;
   const [ws] = await db.select().from(workspaces).where(eq(workspaces.slug, "main"));
   if (!ws) return reply.code(500).send({ error: "no workspace" });
   const existing = await db.select().from(channels).where(and(eq(channels.workspaceId, ws.id), eq(channels.name, clean)));
   if (existing.length) return reply.code(409).send({ error: "that channel already exists" });
-  const [chan] = await db.insert(channels).values({ workspaceId: ws.id, name: clean, category: cat, visibility: vis }).returning();
+  const [chan] = await db.insert(channels).values({ workspaceId: ws.id, name: clean, category: cat, visibility: vis, kind }).returning();
   return { channel: { id: chan!.id, name: chan!.name, kind: chan!.kind, slowMode: 0, category: chan!.category ?? null, visibility: chan!.visibility } };
 });
 
@@ -573,7 +576,12 @@ async function bootstrap() {
   const [ws] = await db.select().from(workspaces).where(eq(workspaces.slug, "main"));
   if (!ws) throw new Error("failed to create default workspace");
   const existing = await db.select().from(channels).where(and(eq(channels.workspaceId, ws.id), eq(channels.name, "general")));
-  if (!existing.length) await db.insert(channels).values({ workspaceId: ws.id, name: "general" });
+  if (!existing.length) {
+    await db.insert(channels).values({ workspaceId: ws.id, name: "general", category: "System" });
+  } else if (!existing[0]!.category) {
+    // Backfill: group the default channel under the built-in System category.
+    try { await db.update(channels).set({ category: "System" }).where(eq(channels.id, existing[0]!.id)); } catch { /* column may lag; harmless */ }
+  }
 }
 
 export { app, bootstrap };

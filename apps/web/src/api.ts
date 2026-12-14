@@ -63,8 +63,8 @@ export async function getChannels(token: string): Promise<Channel[]> {
   return (await request<{ channels: Channel[] }>("/channels", { token })).channels;
 }
 
-export async function createChannel(token: string, name: string, opts: { category?: string | null; visibility?: string } = {}): Promise<Channel> {
-  return (await request<{ channel: Channel }>("/channels", { method: "POST", body: { name, category: opts.category ?? null, visibility: opts.visibility ?? "public" }, token })).channel;
+export async function createChannel(token: string, name: string, opts: { category?: string | null; visibility?: string; kind?: string } = {}): Promise<Channel> {
+  return (await request<{ channel: Channel }>("/channels", { method: "POST", body: { name, category: opts.category ?? null, visibility: opts.visibility ?? "public", kind: opts.kind ?? "text" }, token })).channel;
 }
 
 export function changeUsername(token: string, username: string): Promise<AuthResult> {
