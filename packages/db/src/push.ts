@@ -203,6 +203,17 @@ const statements = [
   `ALTER TABLE blocked_words ADD COLUMN IF NOT EXISTS workspace_id uuid REFERENCES workspaces(id) ON DELETE CASCADE`,
   `ALTER TABLE blocked_words DROP CONSTRAINT IF EXISTS blocked_words_word_key`,
   `CREATE UNIQUE INDEX IF NOT EXISTS blocked_words_scope_unique ON blocked_words (coalesce(workspace_id, '00000000-0000-0000-0000-000000000000'::uuid), word)`,
+  `CREATE TABLE IF NOT EXISTS warnings (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    workspace_id uuid REFERENCES workspaces(id) ON DELETE SET NULL,
+    aviary boolean NOT NULL DEFAULT false,
+    issued_by uuid REFERENCES users(id) ON DELETE SET NULL,
+    reason text NOT NULL,
+    acknowledged_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS warnings_user ON warnings (user_id, created_at DESC)`,
   // Runs once, all or nothing: everyone who was on Sparrow before nests existed
   // moves into the home nest with the role, mute and history they already had.
   // It must never run again, or people who later leave would be put back.

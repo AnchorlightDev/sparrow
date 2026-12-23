@@ -328,6 +328,55 @@ async function login(who: string) {
       expect((await call("GET", "/me", "cat")).status).toBe(200);
     });
 
+    it("warns someone, in one nest or everywhere, until they say they read it", async () => {
+      const pending = async (who: string) => (await call("GET", "/me/warnings", who)).json.warnings;
+      const warn = (who: string, target: string, body: unknown = { reason: "be kind" }) => call("POST", `/admin/members/${id[target]}/warnings`, who, body, id.nest);
+      expect((await call("POST", `/admin/members/${id.keeper}/warnings`, "bob", { reason: "no" }, id.home)).status).toBe(403);
+      expect((await warn("bob", "ada")).status).toBe(403); // an ordinary member
+      expect((await warn("ada", "dan")).status).toBe(404); // not in this nest
+      expect((await warn("ada", "bob", { reason: "  " })).status).toBe(400);
+      expect((await call("POST", `/aviary/people/${id.bob}/warnings`, "ada", { reason: "no" })).status).toBe(403);
+      expect((await call("POST", `/aviary/people/${id.keeper}/warnings`, "warden", { reason: "no" })).status).toBe(403);
+
+      const bob = await login("bob");
+      expect((await warn("ada", "bob")).status).toBe(200);
+      await gateway.onBusEvent({ type: "user", userId: id.bob });
+      await bob.wait((x) => x.type === "me.changed");
+      expect((await call("POST", `/aviary/people/${id.bob}/warnings`, "warden", { reason: "everywhere" })).status).toBe(200);
+      const [first, second] = await pending("bob");
+      expect(first).toMatchObject({ reason: "be kind", aviary: false, nestName: "Ada's nest" });
+      expect(second).toMatchObject({ reason: "everywhere", aviary: true, nestName: null });
+      expect(JSON.stringify([first, second])).not.toMatch(/issuedBy|warden|"ada"/); // never who sent it
+
+      await call("POST", `/me/warnings/${first.id}/acknowledge`, "cat"); // someone else's
+      expect(await pending("bob")).toHaveLength(2);
+      await call("POST", `/me/warnings/${first.id}/acknowledge`, "bob");
+      expect((await pending("bob")).map((w: any) => w.id)).toEqual([second.id]);
+
+      // A nest sees only its own warnings, the Aviary sees them all.
+      const inNest = (await call("GET", `/admin/members/${id.bob}/warnings`, "ada", undefined, id.nest)).json.warnings;
+      expect(inNest).toHaveLength(1);
+      expect(inNest[0]).toMatchObject({ issuedBy: "ada", acknowledgedAt: expect.any(String) });
+      expect((await call("GET", `/admin/members/${id.bob}/warnings`, "bob", undefined, id.nest)).status).toBe(403);
+      expect((await call("GET", `/aviary/people/${id.bob}/warnings`, "warden")).json.warnings).toHaveLength(2);
+      const counts = async () => [
+        (await call("GET", "/admin/members", "ada", undefined, id.nest)).json.members.find((x: any) => x.id === id.bob).warnings,
+        (await call("GET", "/aviary/people?q=bob", "warden")).json.people[0].warnings,
+        (await call("GET", "/aviary/people?q=cat", "warden")).json.people[0].warnings
+      ];
+      expect(await counts()).toEqual([1, 2, 0]);
+
+      const drop = (warning: string, who = "ada") => call("DELETE", `/admin/members/${id.bob}/warnings/${warning}`, who, undefined, id.nest);
+      expect((await drop(second.id)).status).toBe(404); // the Aviary's, not this nest's
+      expect((await drop(first.id, "bob")).status).toBe(403);
+      expect((await drop(first.id)).status).toBe(200);
+      expect((await call("DELETE", `/aviary/people/${id.bob}/warnings/${second.id}`, "warden")).status).toBe(200);
+      expect(await counts()).toEqual([0, 0, 0]);
+      expect(await pending("bob")).toEqual([]);
+      const log = (await call("GET", "/admin/audit", "ada", undefined, id.nest)).json.entries.map((e: any) => e.action);
+      expect(log).toEqual(expect.arrayContaining(["member.warn", "member.unwarn"]));
+    });
+
     it("protects Aviary staff from each other and always leaves a keeper", async () => {
       for (const who of ["keeper", "warden2"]) expect((await call("POST", `/aviary/people/${id[who]}/suspend`, "warden", { reason: "coup" })).status).toBe(403);
       expect((await call("POST", `/aviary/people/${id.keeper}/role`, "keeper", { role: "member" })).status).toBe(400);

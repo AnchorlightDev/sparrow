@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { PresenceEntry, PresenceStatus } from "@sparrow/shared";
-import { adminAudit, channelPins, deleteChannel, searchMessages, updateChannel, type AuditEntry, type Channel, type PinnedMessage, type RosterMember, type SearchResult } from "./api";
+import { adminAudit, channelPins, deleteChannel, searchMessages, updateChannel, type AuditEntry, type Channel, type PinnedMessage, type RosterMember, type SearchResult, type PendingWarning, type Warning } from "./api";
 import { Avatar, STATUS_LABEL, roleStyle, whenOf } from "./ui";
 
 export const errorText = (e: unknown, fallback: string) => { const t = e instanceof Error ? e.message : fallback; return t.charAt(0).toUpperCase() + t.slice(1); };
@@ -223,7 +223,7 @@ export function PinsPopover({ token, channelId, name, onOpen, onClose }: { token
 export const ACTIONS: Record<string, string> = {
   "nest.create": "started", "nest.update": "changed the settings of", "nest.owner": "handed over", "nest.close": "closed", "nest.reopen": "reopened", "nest.delete": "deleted the nest",
   "invite.create": "made an invite link", "invite.cancel": "cancelled an invite link", "member.remove": "removed", "message.delete": "removed a message by", "channel.read": "read",
-  "person.suspend": "suspended", "person.restore": "restored", "person.mute": "muted everywhere", "person.unmute": "unmuted everywhere", "person.role": "changed the Aviary role of", "settings.nests": "changed the settings",
+  "person.suspend": "suspended", "person.restore": "restored", "person.mute": "muted everywhere", "person.unmute": "unmuted everywhere", "person.warn": "warned", "person.unwarn": "withdrew a warning for", "member.warn": "warned", "member.unwarn": "withdrew a warning for", "person.role": "changed the Aviary role of", "settings.nests": "changed the settings",
   "channel.create": "created", "channel.update": "changed", "channel.delete": "deleted", "member.ban": "banned", "member.unban": "unbanned", "member.mute": "muted", "member.unmute": "unmuted",
   "member.role": "changed the role of", "role.create": "created the role", "role.update": "changed the role", "role.delete": "deleted the role",
   "filter.add": "added to the word filter:", "filter.remove": "removed from the word filter:", "rules.update": "updated the community rules", "report.resolve": "resolved a report"
@@ -236,4 +236,45 @@ export function AuditLog({ token }: { token: string }) {
   if (!rows) return <p className="muted small">Loading...</p>;
   if (!rows.length) return <p className="muted small">Nothing yet. Staff actions will be listed here.</p>;
   return <ul className="audit-list">{rows.map((r) => <li key={r.id}><span><strong>{r.actorName}</strong> {ACTIONS[r.action] ?? r.action} {r.target}{r.detail && <span className="muted"> ({r.detail})</span>}</span><time className="muted small">{whenOf(r.createdAt)}</time></li>)}</ul>;
+}
+
+// Every warning someone has had, for staff.
+export function WarningList({ load, withdraw, onChanged }: { load: () => Promise<Warning[]>; withdraw?: (id: string) => Promise<unknown>; onChanged: () => void }) {
+  const [rows, setRows] = useState<Warning[] | null>(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState("");
+  useEffect(() => { let live = true; load().then((r) => { if (live) setRows(r); }, (e) => { if (live) setErr(errorText(e, "Could not load warnings")); }); return () => { live = false; }; }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  async function take(id: string) {
+    setBusy(id); setErr("");
+    try { await withdraw!(id); setRows((r) => r?.filter((w) => w.id !== id) ?? null); onChanged(); } catch (e) { setErr(errorText(e, "Could not withdraw it")); }
+    setBusy("");
+  }
+  return (
+    <div className="warnings">
+      {err && <p className="error small">{err}</p>}
+      {!rows && !err && <p className="muted small">Loading...</p>}
+      {rows && !rows.length && <p className="muted small">No warnings.</p>}
+      <ul>{rows?.map((w) => (
+        <li key={w.id}>
+          <p>{w.reason}</p>
+          <p className="muted small">From {w.issuedBy ?? "a former member"} {w.aviary ? "in the Aviary" : `in ${w.nestName ?? "a deleted nest"}`}, {whenOf(w.createdAt)}. {w.acknowledgedAt ? `Read ${whenOf(w.acknowledgedAt)}.` : "Not read yet."} {withdraw && <button className="link" disabled={!!busy} onClick={() => void take(w.id)}>Withdraw</button>}</p>
+        </li>
+      ))}</ul>
+    </div>
+  );
+}
+
+// Shown to the person warned. It stays until they say they have read it.
+export function WarningNotice({ warning, onRead }: { warning: PendingWarning; onRead: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const from = warning.aviary ? "the team who look after this Sparrow" : `the staff of ${warning.nestName ?? "a nest that has since been deleted"}`;
+  const read = async () => { setBusy(true); setErr(""); try { await onRead(); } catch (e) { setErr(errorText(e, "Could not save that, try again")); setBusy(false); } };
+  return (
+    <Modal title="You have been given a warning" onClose={() => {}}>
+      <div className="ask-body"><p>This is from {from}, {whenOf(warning.createdAt)}.</p><p className="quote">{warning.reason}</p><p className="muted small">You can still read and post. More warnings may lead to a mute or a ban.</p></div>
+      {err && <p className="error small">{err}</p>}
+      <button className="button block" autoFocus disabled={busy} onClick={() => void read()}>I have read this</button>
+    </Modal>
+  );
 }

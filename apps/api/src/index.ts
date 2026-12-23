@@ -9,10 +9,11 @@ import {
 import { signToken, verifyToken, fileUrl } from "@sparrow/shared/token";
 import type { User } from "@sparrow/shared";
 import { hasPerm, canViewChannel, cleanPermissions, isAviaryStaff, roleKey, RESERVED_USERNAMES } from "@sparrow/shared";
-import { UUID, accessOf, appRoleOf, audit, homeNest, loadNest, nameOf, requireAnyStaff, requireAuth, requireMember, requirePermission, requireVerified, userId } from "./access.js";
+import { UUID, accessOf, appRoleOf, audit, guardTarget, homeNest, loadNest, nameOf, requireAnyStaff, requireAuth, requireMember, requirePermission, requireVerified, userId } from "./access.js";
 import { registerAviary } from "./aviary.js";
 import { registerCommunity } from "./community.js";
 import { ensureHomeNest, registerNests } from "./nests.js";
+import { registerWarnings } from "./warnings.js";
 import { env } from "./env.js";
 import { hashPassword, verifyPassword } from "./auth.js";
 import { randomBytes } from "node:crypto";
@@ -395,7 +396,8 @@ app.post("/admin/reports/:id/resolve", { preHandler: requirePermission("view_rep
 app.get("/admin/members", { preHandler: requireAnyStaff }, async (req) => {
   const { workspaceId } = accessOf(req);
   const [ws] = await db.select({ ownerId: workspaces.ownerId }).from(workspaces).where(eq(workspaces.id, workspaceId));
-  const rows = await db.select({ id: users.id, username: users.username, displayName: users.displayName, role: memberships.role, banned: memberships.banned, mutedUntil: memberships.mutedUntil, createdAt: memberships.joinedAt, roleLabel: roles.label, roleColor: roles.color, rank: roles.rank })
+  const rows = await db.select({ id: users.id, username: users.username, displayName: users.displayName, role: memberships.role, banned: memberships.banned, mutedUntil: memberships.mutedUntil, createdAt: memberships.joinedAt, roleLabel: roles.label, roleColor: roles.color, rank: roles.rank,
+    warnings: sql<number>`(select count(*) from warnings w where w.user_id = ${users.id} and w.workspace_id = ${memberships.workspaceId})::int` })
     .from(memberships).innerJoin(users, eq(memberships.userId, users.id)).leftJoin(roles, and(eq(roles.workspaceId, memberships.workspaceId), eq(roles.name, memberships.role)))
     .where(eq(memberships.workspaceId, workspaceId)).orderBy(desc(memberships.joinedAt));
   return { members: rows.map((r) => ({ ...r, owner: r.id === ws?.ownerId, roleLabel: r.roleLabel ?? r.role, rank: r.rank ?? 0, mutedUntil: r.mutedUntil?.toISOString() ?? null, createdAt: r.createdAt.toISOString() })) };
@@ -476,18 +478,6 @@ app.delete("/admin/roles/:id", { preHandler: requirePermission("manage_roles") }
 });
 
 // Everything below acts on a membership in the caller's own nest.
-
-async function guardTarget(req: Parameters<typeof accessOf>[0], reply: FastifyReply): Promise<string | null> {
-  const id = (req.params as { id: string }).id;
-  const { workspaceId, rank, owner } = accessOf(req);
-  const refuse = async (code: number, error: string) => { await reply.code(code).send({ error }); return null; };
-  const t = UUID.test(id) ? await accessTo(id, workspaceId) : null;
-  if (!t) return refuse(404, "no such member");
-  if (t.owner) return refuse(400, "you cannot moderate the nest's owner");
-  if (!owner && hasPerm(t.perms, "administrator")) return refuse(400, "you cannot moderate an administrator");
-  if (t.rank >= rank) return refuse(400, "you cannot moderate someone at or above your own rank");
-  return id;
-}
 
 app.post("/admin/members/:id/mute", { preHandler: requirePermission("mute_members") }, async (req, reply) => {
   const id = await guardTarget(req, reply);
@@ -603,6 +593,7 @@ app.get("/admin/stats", { preHandler: requirePermission("view_analytics") }, asy
 registerNests(app);
 registerCommunity(app);
 registerAviary(app);
+registerWarnings(app);
 
 async function bootstrap() {
   const home = await ensureHomeNest();

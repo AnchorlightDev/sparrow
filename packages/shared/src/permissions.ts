@@ -11,7 +11,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: "manage_roles", label: "Manage roles", desc: "Create, edit, delete and assign roles." },
   { key: "manage_channels", label: "Manage channels", desc: "Create, rename, configure and delete channels." },
   { key: "manage_messages", label: "Manage messages", desc: "Delete and pin anyone's messages." },
-  { key: "mute_members", label: "Mute members", desc: "Temporarily mute members." },
+  { key: "mute_members", label: "Warn and mute members", desc: "Give warnings, and temporarily mute members." },
   { key: "ban_members", label: "Ban members", desc: "Remove, ban and unban members." },
   { key: "manage_rules", label: "Manage rules", desc: "Edit the nest's rules." },
   { key: "manage_words", label: "Manage word filter", desc: "Edit the blocked-word list." },

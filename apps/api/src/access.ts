@@ -102,3 +102,24 @@ export async function nameOf(id: string): Promise<string> {
   const [u] = await db.select({ username: users.username, displayName: users.displayName }).from(users).where(eq(users.id, id));
   return u ? (u.username ? `@${u.username}` : u.displayName) : "someone";
 }
+
+// The member in the URL, if the caller outranks them in the nest being used.
+export async function guardTarget(req: FastifyRequest, reply: FastifyReply): Promise<string | null> {
+  const id = (req.params as { id: string }).id;
+  const { workspaceId, rank, owner } = accessOf(req);
+  const refuse = async (code: number, error: string) => { await reply.code(code).send({ error }); return null; };
+  const t = UUID.test(id) ? await accessTo(id, workspaceId) : null;
+  if (!t) return refuse(404, "no such member");
+  if (t.owner) return refuse(400, "you cannot moderate the nest's owner");
+  if (!owner && hasPerm(t.perms, "administrator")) return refuse(400, "you cannot moderate an administrator");
+  if (t.rank >= rank) return refuse(400, "you cannot moderate someone at or above your own rank");
+  return id;
+}
+// The person in the URL, if the caller outranks them app-wide.
+export async function aviarySubject(req: FastifyRequest, reply: FastifyReply, id = params(req).id) {
+  const [u] = id && UUID.test(id) ? await db.select().from(users).where(eq(users.id, id)) : [];
+  if (!u) { await reply.code(404).send({ error: "no such person" }); return null; }
+  if (u.id === userId(req)) { await reply.code(400).send({ error: "you cannot do that to yourself" }); return null; }
+  if (appRank(u.appRole) >= appRank(appRoleOf(req))) { await reply.code(403).send({ error: "you cannot act on Aviary staff at or above your own role" }); return null; }
+  return u;
+}

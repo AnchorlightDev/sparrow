@@ -133,13 +133,20 @@ export function resolveReport(token: string, id: string): Promise<{ ok: boolean 
   return request(`/admin/reports/${id}/resolve`, { method: "POST", token });
 }
 
-export interface Member { owner?: boolean; id: string; username: string | null; displayName: string; role: string; roleLabel?: string; roleColor?: string | null; rank?: number; banned: boolean; mutedUntil: string | null; createdAt: string; }
+export interface Member { owner?: boolean; id: string; username: string | null; displayName: string; role: string; roleLabel?: string; roleColor?: string | null; rank?: number; banned: boolean; mutedUntil: string | null; createdAt: string; warnings?: number; }
 export async function adminMembers(token: string): Promise<Member[]> {
   return (await request<{ members: Member[] }>("/admin/members", { token })).members;
 }
 export function muteMember(token: string, id: string, minutes: number): Promise<{ ok: boolean }> {
   return request(`/admin/members/${id}/mute`, { method: "POST", body: { minutes }, token });
 }
+export interface PendingWarning { id: string; reason: string; aviary: boolean; nestName: string | null; createdAt: string; }
+export interface Warning extends PendingWarning { issuedBy: string | null; acknowledgedAt: string | null; }
+export async function myWarnings(token: string): Promise<PendingWarning[]> { return (await request<{ warnings: PendingWarning[] }>("/me/warnings", { token })).warnings; }
+export function acknowledgeWarning(token: string, id: string): Promise<{ ok: boolean }> { return request(`/me/warnings/${id}/acknowledge`, { method: "POST", token }); }
+export async function memberWarnings(token: string, id: string): Promise<Warning[]> { return (await request<{ warnings: Warning[] }>(`/admin/members/${id}/warnings`, { token })).warnings; }
+export function warnMember(token: string, id: string, reason: string): Promise<{ ok: boolean }> { return request(`/admin/members/${id}/warnings`, { method: "POST", body: { reason }, token }); }
+export function withdrawWarning(token: string, id: string, warningId: string): Promise<{ ok: boolean }> { return request(`/admin/members/${id}/warnings/${warningId}`, { method: "DELETE", token }); }
 export function unmuteMember(token: string, id: string): Promise<{ ok: boolean }> {
   return request(`/admin/members/${id}/unmute`, { method: "POST", token });
 }
@@ -275,7 +282,7 @@ export interface AviaryNestDetail {
   members: { id: string; displayName: string; username: string | null; appRole: string; suspended: boolean; role: string; roleLabel: string; banned: boolean; mutedUntil: string | null; joinedAt: string }[];
 }
 export interface AviaryReport { id: string; reason: string; createdAt: string; handledAt: string | null; handledBy: string | null; nestId: string | null; nestName: string | null; channelId: string | null; channelName: string | null; messageId: string | null; content: string | null; removed: boolean; reporterName: string | null; reportedUserId: string | null; reportedName: string | null; reportedSuspended: boolean | null; }
-export interface AviaryPerson { id: string; displayName: string; username: string | null; email: string | null; appRole: string; suspended: boolean; mutedUntil: string | null; createdAt: string; nests: number; reports: number; }
+export interface AviaryPerson { id: string; displayName: string; username: string | null; email: string | null; appRole: string; suspended: boolean; mutedUntil: string | null; createdAt: string; nests: number; reports: number; warnings: number; }
 export interface AviaryLogEntry { id: string; action: string; target: string | null; detail: string | null; actorName: string; nestName: string | null; createdAt: string; }
 
 export function aviary(token: string) {
@@ -299,6 +306,9 @@ export function aviary(token: string) {
     people: async (q: string, show: string, page: number) => { const r = await get<{ people: AviaryPerson[]; more: boolean }>("/people", { q, show, page }); return { rows: r.people, more: r.more }; },
     personNests: async (id: string) => (await get<{ nests: { id: string; name: string; role: string; banned: boolean }[] }>(`/people/${id}/nests`)).nests,
     suspend: (id: string, reason: string) => send("POST", `/people/${id}/suspend`, { reason }),
+    warnings: async (id: string) => (await get<{ warnings: Warning[] }>(`/people/${id}/warnings`)).warnings,
+    warn: (id: string, reason: string) => send("POST", `/people/${id}/warnings`, { reason }),
+    withdraw: (id: string, warningId: string) => send("DELETE", `/people/${id}/warnings/${warningId}`),
     restore: (id: string) => send("POST", `/people/${id}/restore`),
     mute: (id: string, minutes: number) => send("POST", `/people/${id}/mute`, { minutes }),
     setRole: (id: string, role: string) => send("POST", `/people/${id}/role`, { role }),

@@ -66,13 +66,13 @@ A living list. Order within each group is rough, not a commitment. Deferred item
 - Invite links with an expiry and a limit on uses
 - The Aviary: overview, reports from every nest, nest and people management, a word filter for everywhere, and a log of everything keepers and wardens do
 - Remove a member from a nest without banning them
+- Warnings: staff give a reason, the member has to say they have read it, and staff can see the history or withdraw it
 
 ### Building next
 
 - Web push notifications while Sparrow is closed, with per-channel preferences
 - Per-channel permissions on top of the moderator role
 - Profile banners
-- Warnings as a named moderation action
 
 ### Community and events
 

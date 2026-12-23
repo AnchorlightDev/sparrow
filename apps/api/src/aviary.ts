@@ -10,7 +10,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { db, accessTo, appSettings, auditLog, blockedWords, channels, loadAccess, loadMessages, memberships, messages, publish, reports, roles, users, workspaces } from "@sparrow/db";
 import { APP_ROLE_LABEL, appRank, type AppRole } from "@sparrow/shared";
 import { env } from "./env.js";
-import { HOME_SLUG, UUID, appRoleOf, auditAviary, body, cleanText, nameOf, params, query, requireAviary, userId } from "./access.js";
+import { HOME_SLUG, UUID, appRoleOf, auditAviary, aviarySubject as subject, body, cleanText, nameOf, params, query, requireAviary, userId } from "./access.js";
 import { deleteNest, findNest, giveNest, nestCreation } from "./nests.js";
 
 const PAGE = 50;
@@ -24,14 +24,6 @@ export function registerAviary(app: FastifyInstance): void {
     const ws = await findNest(params(req).id);
     if (!ws) await reply.code(404).send({ error: "no such nest" });
     return ws;
-  }
-  // The person in the URL, if the caller outranks them app-wide.
-  async function subject(req: FastifyRequest, reply: FastifyReply, id = params(req).id) {
-    const [u] = id && UUID.test(id) ? await db.select().from(users).where(eq(users.id, id)) : [];
-    if (!u) { await reply.code(404).send({ error: "no such person" }); return null; }
-    if (u.id === userId(req)) { await reply.code(400).send({ error: "you cannot do that to yourself" }); return null; }
-    if (appRank(u.appRole) >= appRank(appRoleOf(req))) { await reply.code(403).send({ error: "you cannot act on Aviary staff at or above your own role" }); return null; }
-    return u;
   }
 
   // ---------- overview ----------
@@ -209,7 +201,8 @@ export function registerAviary(app: FastifyInstance): void {
     const rows = await db.select({
       id: users.id, displayName: users.displayName, username: users.username, email: users.email, appRole: users.appRole, suspended: users.banned, mutedUntil: users.mutedUntil, createdAt: users.createdAt,
       nests: sql<number>`(select count(*) from memberships mb where mb.user_id = users.id and not mb.banned)::int`,
-      reports: sql<number>`(select count(*) from reports r where r.reported_user_id = users.id)::int`
+      reports: sql<number>`(select count(*) from reports r where r.reported_user_id = users.id)::int`,
+      warnings: sql<number>`(select count(*) from warnings w where w.user_id = users.id)::int`
     }).from(users).where(and(
       q ? or(ilike(users.displayName, like(q)), ilike(users.username, like(q.replace(/^@/, ""))), isKeeper ? ilike(users.email, like(q)) : undefined) : undefined,
       show === "suspended" ? eq(users.banned, true) : show === "staff" ? inArray(users.appRole, ["warden", "keeper"]) : undefined

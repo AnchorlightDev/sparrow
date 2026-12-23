@@ -5,15 +5,15 @@ import { APP_ROLE_LABEL, appRank } from "@sparrow/shared";
 import {
   aviary, fileHref, type AviaryLogEntry, type AviaryNest, type AviaryNestDetail, type AviaryOverview, type AviaryPerson, type AviaryReport, type BlockedWord
 } from "./api";
-import { ACTIONS, Modal, errorText } from "./Panels";
+import { ACTIONS, Modal, WarningList, errorText } from "./Panels";
 import { Avatar, NestMark, Spark, sizeOf, whenOf } from "./ui";
 
 type Tab = "overview" | "reports" | "nests" | "people" | "words" | "log" | "settings";
 const TABS: [Tab, string][] = [["overview", "Overview"], ["reports", "Reports"], ["nests", "Nests"], ["people", "People"], ["words", "Word filter"], ["log", "Log"], ["settings", "Settings"]];
 
 // One dialog for anything that needs a reason, a number or a second thought.
-interface Question { title: string; body: ReactNode; label?: string; kind?: "text" | "minutes"; match?: string; button: string; danger?: boolean; run: (value: string) => Promise<unknown>; done: string; }
-function Ask({ q, onDone, onClose }: { q: Question; onDone: (text: string) => void; onClose: () => void }) {
+export interface Question { title: string; body: ReactNode; label?: string; kind?: "text" | "minutes"; match?: string; button: string; danger?: boolean; run: (value: string) => Promise<unknown>; done: string; }
+export function Ask({ q, onDone, onClose }: { q: Question; onDone: (text: string) => void; onClose: () => void }) {
   const [value, setValue] = useState(q.kind === "minutes" ? "60" : "");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -81,7 +81,11 @@ export function Aviary({ token, me, onReports, onMenu, onClose }: { token: strin
     title: `Suspend ${p.displayName}?`, body: <p>They will be signed out and locked out of every nest until someone restores the account. Their messages stay where they are.</p>,
     label: "Reason, for the Aviary log", button: "Suspend account", danger: true, run: (v) => api.suspend(p.id, v), done: `${handle(p)} is suspended.`
   });
-  const props = { api, keeper, me, stamp, ask: setQ, changed, suspend, openNest: (id: string) => { setTab("nests"); setNestId(id); setNote(""); }, read: setReading };
+  const warn = (p: { id: string; displayName: string; username: string | null }): Question => ({
+    title: `Warn ${p.displayName}?`, body: <p>They will see your reason as soon as they open Sparrow, and have to say they have read it. They are not told who sent it.</p>,
+    label: "Reason, shown to them", button: "Send warning", run: (v) => api.warn(p.id, v), done: `${handle(p)} has been warned.`
+  });
+  const props = { api, keeper, me, stamp, ask: setQ, changed, suspend, warn, openNest: (id: string) => { setTab("nests"); setNestId(id); setNote(""); }, read: setReading };
 
   return (
     <main className="main aviary">
@@ -112,7 +116,7 @@ export function Aviary({ token, me, onReports, onMenu, onClose }: { token: strin
 interface Shared {
   api: ReturnType<typeof aviary>; keeper: boolean; me: { id: string; appRole: string }; stamp: number;
   ask: (q: Question) => void; changed: (text: string) => void; suspend: (p: { id: string; displayName: string; username: string | null }) => Question;
-  openNest: (id: string) => void; read: (c: { id: string; name: string; around?: string }) => void;
+  warn: Shared["suspend"]; openNest: (id: string) => void; read: (c: { id: string; name: string; around?: string }) => void;
 }
 
 function Overview({ api, stamp, go }: Shared & { go: (t: Tab) => void }) {
@@ -136,7 +140,7 @@ function Overview({ api, stamp, go }: Shared & { go: (t: Tab) => void }) {
   );
 }
 
-function Reports({ api, stamp, me, ask, changed, suspend, openNest, read }: Shared) {
+function Reports({ api, stamp, me, ask, changed, suspend, warn, openNest, read }: Shared) {
   const [resolved, setResolved] = useState(false);
   const list = usePages<AviaryReport>((p) => api.reports(resolved, p), [resolved, stamp]);
   return (
@@ -154,6 +158,7 @@ function Reports({ api, stamp, me, ask, changed, suspend, openNest, read }: Shar
             <div className="acts">
               {r.messageId && r.channelId && !r.removed && <button className="ghost" onClick={() => read({ id: r.channelId!, name: r.channelName ?? "", around: r.messageId! })}>See it in place</button>}
               {r.messageId && !r.removed && <button className="ghost" onClick={() => ask({ title: "Remove this message?", body: <p>It disappears for everyone in the nest.</p>, button: "Remove message", danger: true, run: () => api.removeMessage(r.messageId!), done: "Message removed." })}>Remove message</button>}
+              {r.reportedUserId && r.reportedUserId !== me.id && !r.reportedSuspended && <button className="ghost" onClick={() => ask(warn({ id: r.reportedUserId!, displayName: r.reportedName ?? "this person", username: null }))}>Warn</button>}
               {r.reportedUserId && r.reportedUserId !== me.id && !r.reportedSuspended && <button className="ghost" onClick={() => ask(suspend({ id: r.reportedUserId!, displayName: r.reportedName ?? "this person", username: null }))}>Suspend</button>}
               {!resolved && <button className="button sm" onClick={() => void api.resolve(r.id).then(() => changed("Report handled."), (e) => changed(errorText(e, "Could not save that")))}>Mark handled</button>}
             </div>
@@ -234,10 +239,11 @@ function NestView({ id, api, keeper, me, stamp, ask, suspend, read, back }: Shar
   );
 }
 
-function People({ api, keeper, me, stamp, ask, suspend, openNest }: Shared) {
+function People({ api, keeper, me, stamp, ask, changed, suspend, warn, openNest }: Shared) {
   const [find, setFind] = useState("");
   const [show, setShow] = useState<"" | "suspended" | "staff">("");
   const [nests, setNests] = useState<{ id: string; list: { id: string; name: string; role: string; banned: boolean }[] } | null>(null);
+  const [warned, setWarned] = useState("");
   const list = usePages<AviaryPerson>((p) => api.people(find, show, p), [find, show, stamp]);
   const role = (p: AviaryPerson, next: "member" | "warden" | "keeper") => ask({
     title: next === "member" ? `Take ${p.displayName} off the Aviary?` : `Make ${p.displayName} a ${next}?`,
@@ -259,11 +265,13 @@ function People({ api, keeper, me, stamp, ask, suspend, openNest }: Shared) {
               <Avatar name={p.displayName} size={36} />
               <div className="grow">
                 <p><strong>{p.displayName}</strong> {p.username && <span className="muted">@{p.username}</span>}{p.appRole !== "member" && <span className="note">{p.appRole}</span>}{p.suspended && <span className="note bad">suspended</span>}{muted && <span className="note bad">muted until {whenOf(p.mutedUntil!)}</span>}</p>
-                <p className="muted small">{p.email && `${p.email}. `}Joined {whenOf(p.createdAt)}. <button className="link" onClick={() => (nests?.id === p.id ? setNests(null) : void api.personNests(p.id).then((l) => setNests({ id: p.id, list: l })))}>{p.nests} {p.nests === 1 ? "nest" : "nests"}</button>.{p.reports > 0 && ` Reported ${p.reports} ${p.reports === 1 ? "time" : "times"}.`}</p>
+                <p className="muted small">{p.email && `${p.email}. `}Joined {whenOf(p.createdAt)}. <button className="link" onClick={() => (nests?.id === p.id ? setNests(null) : void api.personNests(p.id).then((l) => setNests({ id: p.id, list: l })))}>{p.nests} {p.nests === 1 ? "nest" : "nests"}</button>.{p.reports > 0 && ` Reported ${p.reports} ${p.reports === 1 ? "time" : "times"}.`}{p.warnings > 0 && <> <button className="link" aria-expanded={warned === p.id} onClick={() => setWarned(warned === p.id ? "" : p.id)}>{p.warnings} {p.warnings === 1 ? "warning" : "warnings"}</button>.</>}</p>
+                {warned === p.id && <WarningList key={stamp} load={() => api.warnings(p.id)} withdraw={above ? undefined : (w) => api.withdraw(p.id, w)} onChanged={() => changed("Warning withdrawn.")} />}
                 {nests?.id === p.id && <ul className="nest-chips">{nests.list.map((n) => <li key={n.id}><button className="ghost" onClick={() => openNest(n.id)}>{n.name}{n.role !== "member" && `, ${n.role}`}{n.banned && ", banned"}</button></li>)}{!nests.list.length && <li className="muted small">Not in any nest.</li>}</ul>}
               </div>
               <div className="acts">
                 {keeper && p.id !== me.id && !p.suspended && <select className="input role-select" aria-label={`Aviary role for ${p.displayName}`} value={p.appRole} onChange={(e) => role(p, e.target.value as "member")}><option value="member">Member</option><option value="warden">Warden</option><option value="keeper">Keeper</option></select>}
+                {!above && !p.suspended && <button className="ghost" onClick={() => ask(warn(p))}>Warn</button>}
                 {!above && !p.suspended && (muted
                   ? <button className="ghost" onClick={() => ask({ title: `Unmute ${p.displayName}?`, body: <p>They can post again in every nest that has not muted them itself.</p>, button: "Unmute", run: () => api.mute(p.id, 0), done: `${handle(p)} can post again.` })}>Unmute</button>
                   : <button className="ghost" onClick={() => ask({ title: `Mute ${p.displayName} everywhere?`, body: <p>They can still read, but cannot post in any nest.</p>, label: "For how many minutes", kind: "minutes", button: "Mute", run: (v) => api.mute(p.id, Math.floor(Number(v))), done: `${handle(p)} is muted in every nest.` })}>Mute</button>)}

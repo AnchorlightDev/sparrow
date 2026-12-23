@@ -164,6 +164,18 @@ export const reports = pgTable("reports", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 
+// Given by nest staff for one nest, or by Aviary staff for the whole app.
+export const warnings = pgTable("warnings", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  workspaceId: uuid("workspace_id").references(() => workspaces.id, { onDelete: "set null" }),
+  aviary: boolean("aviary").notNull().default(false), // tells an app-wide warning from one whose nest was deleted
+  issuedBy: uuid("issued_by").references(() => users.id, { onDelete: "set null" }),
+  reason: text("reason").notNull(),
+  acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
 export const messageReactions = pgTable("message_reactions", {
   id: uuid("id").primaryKey().defaultRandom(),
   messageId: uuid("message_id").notNull().references(() => messages.id, { onDelete: "cascade" }),

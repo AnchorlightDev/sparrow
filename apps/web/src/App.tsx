@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry, PresenceStatus } from "@sparrow/shared";
 import { canPostIn, hasPerm, isAviaryStaff, isStaff as permIsStaff, PERMISSIONS } from "@sparrow/shared";
-import { register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createChannel, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile } from "./api";
+import { register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createChannel, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
 import { Composer, clearDrafts, draftFor, type Draft } from "./Composer";
 import { MessageList } from "./MessageList";
-import { AuditLog, ChannelSettings, MemberPanel, PinsPopover, QuickSwitcher, SearchDialog, StatusPicker, ThreadDialog } from "./Panels";
-import { Aviary } from "./Aviary";
+import { AuditLog, ChannelSettings, MemberPanel, PinsPopover, QuickSwitcher, SearchDialog, StatusPicker, ThreadDialog, WarningList, WarningNotice } from "./Panels";
+import { Ask, Aviary, type Question } from "./Aviary";
 import { AddNest, InviteDialog, NestRail, NestSettings, NoNest } from "./Nests";
 import { squareAvatar } from "./upload";
 import { Avatar, IconGear, IconMoon, IconPeople, IconPin, IconSearch, IconShield, IconSun, IconThread, Spark, mentionsMe } from "./ui";
@@ -458,6 +458,11 @@ function barPct(n: number, all: { count: number }[]): number {
   return Math.round((n / max) * 100);
 }
 
+const warnQuestion = (token: string, id: string, name: string): Question => ({
+  title: `Warn ${name}?`, body: <p>They will see your reason straight away and have to say they have read it. They are told it came from the staff of this nest, not from you.</p>,
+  label: "Reason, shown to them", button: "Send warning", run: (v) => warnMember(token, id, v), done: `Warned ${name}.`
+});
+
 function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: string[]; owner: boolean; onClose: () => void }) {
   const can = (k: string) => hasPerm(perms, k);
   const [tab, setTab] = useState<"reports" | "members" | "roles" | "stats" | "filter" | "rules" | "audit">(can("view_reports") ? "reports" : "members");
@@ -469,6 +474,8 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
   const [stats, setStats] = useState<Stats | null>(null);
   const [words, setWords] = useState<BlockedWord[]>([]);
   const [newWord, setNewWord] = useState("");
+  const [warning, setWarning] = useState<Question | null>(null);
+  const [warned, setWarned] = useState("");
   const [msg, setMsg] = useState("");
 
   async function loadReports() { try { setReports(await adminReports(token)); } catch { /* ignore */ } }
@@ -495,6 +502,7 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
     if (!mins || mins < 1) return;
     await muteMember(token, m.id, mins); setMsg(`Muted ${m.username ?? m.displayName}`); loadMembers();
   }
+  const warn = (id: string, name: string) => setWarning(warnQuestion(token, id, name));
   async function unmute(m: Member) { await unmuteMember(token, m.id); loadMembers(); }
   async function ban(m: Member) { if (!window.confirm(`Ban ${m.username ?? m.displayName}? They lose access to this nest, and invites will not let them back in.`)) return; await banMember(token, m.id); setMsg("Member banned"); loadMembers(); }
   async function remove(m: Member) { if (!window.confirm(`Remove ${m.username ?? m.displayName} from this nest? They can come back with a new invite.`)) return; try { await removeMember(token, m.id); setMsg("Member removed"); } catch (e) { setMsg(e instanceof Error ? e.message : "Could not remove"); } loadMembers(); }
@@ -517,6 +525,7 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
   async function removeW(id: string) { await removeWord(token, id); loadWords(); }
 
   return (
+    <>
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal admin" onClick={(e) => e.stopPropagation()}>
         <div className="admin-tabs">
@@ -538,7 +547,10 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
                   <p className="muted small">{r.reason}</p>
                   {r.messageContent && <p className="quote">{r.messageContent}</p>}
                 </div>
-                <button className="button sm" onClick={() => resolve(r.id)}>Resolve</button>
+                <div className="admin-actions">
+                  {can("mute_members") && r.reportedUserId && <button className="button sm" onClick={() => warn(r.reportedUserId!, r.reportedName ?? "this member")}>Warn</button>}
+                  <button className="button sm" onClick={() => resolve(r.id)}>Resolve</button>
+                </div>
               </li>
             ))}
           </ul>
@@ -546,7 +558,7 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
         {tab === "members" && (
           <ul className="admin-list">
             {members.map((m) => (
-              <li key={m.id}>
+              <li key={m.id} className={warned === m.id ? "with-warnings" : undefined}>
                 <div className="admin-row-main">
                   <span className="admin-row-title">
                     {m.username ? `@${m.username}` : m.displayName}
@@ -555,10 +567,11 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
                     {m.banned && <span className="tag danger">banned</span>}
                     {muted(m) && <span className="tag">muted</span>}
                   </span>
-                  <p className="muted small">{m.displayName}</p>
+                  <p className="muted small">{m.displayName}{can("mute_members") && !!m.warnings && <>. <button className="link" aria-expanded={warned === m.id} onClick={() => setWarned(warned === m.id ? "" : m.id)}>{m.warnings} {m.warnings === 1 ? "warning" : "warnings"}</button></>}</p>
                 </div>
                 {!m.owner && (m.role !== "admin" || owner) && (
                   <div className="admin-actions">
+                    {can("mute_members") && !m.banned && <button className="button sm" onClick={() => warn(m.id, m.username ?? m.displayName)}>Warn</button>}
                     {can("mute_members") && (muted(m)
                       ? <button className="button sm" onClick={() => unmute(m)}>Unmute</button>
                       : <button className="button sm" onClick={() => mute(m)}>Mute</button>)}
@@ -573,6 +586,7 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
                     )}
                   </div>
                 )}
+                {warned === m.id && <WarningList key={m.warnings} load={() => memberWarnings(token, m.id)} withdraw={(w) => withdrawWarning(token, m.id, w)} onChanged={() => { setMsg("Warning withdrawn"); if (m.warnings === 1) setWarned(""); void loadMembers(); }} />}
               </li>
             ))}
           </ul>
@@ -666,6 +680,8 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
         <button className="link center" onClick={onClose}>Close</button>
       </div>
     </div>
+    {warning && <Ask q={warning} onDone={(text) => { setWarning(null); setMsg(text); setWarned(""); void loadMembers(); }} onClose={() => setWarning(null)} />}
+    </>
   );
 }
 
@@ -750,6 +766,8 @@ export function App() {
   const socketRef = useRef<WebSocket | null>(null);
   const tokenRef = useRef<string>("");
   const activeRef = useRef<string>("");
+  const [warnings, setWarnings] = useState<PendingWarning[]>([]);
+  const [asking, setAsking] = useState<Question | null>(null);
   const nestRef = useRef<{ id: string; closed: boolean }>({ id: "", closed: false });
   const lastChannel = useRef<Record<string, string>>({}); // where you were in each nest
   const typingTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
@@ -875,6 +893,8 @@ export function App() {
     if (!at) return;
     try { const list = await listMembers(tokenRef.current); if (nestRef.current.id === at) setRoster(list); } catch { /* the next change catches up */ }
   }
+  async function loadWarnings() { try { setWarnings(await myWarnings(tokenRef.current)); } catch { /* the next event or reload catches up */ } }
+  useEffect(() => { if (connected) void loadWarnings(); }, [connected]); // eslint-disable-line react-hooks/exhaustive-deps
   async function refreshMe() {
     const at = nestRef.current.id;
     try {
@@ -1079,7 +1099,7 @@ export function App() {
       else if (msg.type === "nests.changed") void syncNests();
       else if (msg.type === "channels.changed") void syncChannels(tokenRef.current);
       else if (msg.type === "roster.changed") refreshRoster();
-      else if (msg.type === "me.changed") void refreshMe();
+      else if (msg.type === "me.changed") { void refreshMe(); void loadWarnings(); }
       else if (msg.type === "message.edited") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, content: msg.content, editedAt: msg.editedAt } : m))); }
       else if (msg.type === "message.reactions") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, reactions: msg.reactions } : m))); }
       else if (msg.type === "message.pinned") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, pinned: msg.pinned } : m))); }
@@ -1289,6 +1309,7 @@ export function App() {
     const items: { label: string; danger?: boolean; onClick: () => void }[] = [{ label: "View profile", onClick: () => openUserProfile(id) }];
     if (!mine) items.push({ label: `Ignore ${name}`, onClick: () => toggleIgnore(id) });
     if (!mine && (can("mute_members") || can("ban_members"))) {
+      if (can("mute_members")) items.push({ label: `Warn ${name}`, onClick: () => setAsking(warnQuestion(tokenRef.current, id, name)) });
       if (can("mute_members")) items.push({ label: `Mute ${name}`, onClick: () => ctxMute(id, name) });
       if (can("ban_members")) items.push({ label: `Ban ${name}`, danger: true, onClick: () => ctxBan(id, name) });
     }
@@ -1705,6 +1726,8 @@ export function App() {
         </div>
       )}
       {showAdmin && user && <AdminPanel token={tokenRef.current} perms={perms} owner={!!nest?.owner} onClose={() => setShowAdmin(false)} />}
+      {asking && <Ask q={asking} onDone={(text) => { setAsking(null); setToast(text); }} onClose={() => setAsking(null)} />}
+      {warnings[0] && <WarningNotice key={warnings[0].id} warning={warnings[0]} onRead={async () => { const { id } = warnings[0]!; await acknowledgeWarning(tokenRef.current, id); setWarnings((w) => w.filter((x) => x.id !== id)); }} />}
       {addNest && <AddNest token={tokenRef.current} code={addNest.code} canCreate={canStartNest} onClose={() => setAddNest(null)}
         onDone={(id) => { setAddNest(null); if (inAviary) navigate("/"); void syncNests(id); }} />}
       {nestDialog === "invite" && nest && <InviteDialog token={tokenRef.current} nest={nest} onClose={() => setNestDialog(null)} />}
