@@ -203,6 +203,7 @@ const statements = [
   `ALTER TABLE blocked_words ADD COLUMN IF NOT EXISTS workspace_id uuid REFERENCES workspaces(id) ON DELETE CASCADE`,
   `ALTER TABLE blocked_words DROP CONSTRAINT IF EXISTS blocked_words_word_key`,
   `CREATE UNIQUE INDEX IF NOT EXISTS blocked_words_scope_unique ON blocked_words (coalesce(workspace_id, '00000000-0000-0000-0000-000000000000'::uuid), word)`,
+  `ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS automod text NOT NULL DEFAULT '{}'`,
   `CREATE TABLE IF NOT EXISTS warnings (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -8,7 +8,7 @@ import {
 } from "@sparrow/db";
 import { signToken, verifyToken, fileUrl } from "@sparrow/shared/token";
 import type { User } from "@sparrow/shared";
-import { hasPerm, canViewChannel, cleanPermissions, isAviaryStaff, roleKey, RESERVED_USERNAMES } from "@sparrow/shared";
+import { hasPerm, canViewChannel, cleanAutoMod, cleanPermissions, isAviaryStaff, roleKey, RESERVED_USERNAMES } from "@sparrow/shared";
 import { UUID, accessOf, appRoleOf, audit, guardTarget, homeNest, loadNest, nameOf, requireAnyStaff, requireAuth, requireMember, requirePermission, requireVerified, userId } from "./access.js";
 import { registerAviary } from "./aviary.js";
 import { registerCommunity } from "./community.js";
@@ -567,6 +567,20 @@ app.delete("/admin/words/:id", { preHandler: requirePermission("manage_words") }
   if (gone) await audit(req, "filter.remove", gone.word);
   await publish({ type: "settings" });
   return { ok: true };
+});
+
+app.get("/admin/automod", { preHandler: requirePermission("manage_words") }, async (req) => {
+  const [ws] = await db.select({ automod: workspaces.automod }).from(workspaces).where(eq(workspaces.id, accessOf(req).workspaceId));
+  return { automod: cleanAutoMod(ws?.automod) };
+});
+
+app.put("/admin/automod", { preHandler: requirePermission("manage_words") }, async (req) => {
+  const automod = cleanAutoMod(req.body);
+  await db.update(workspaces).set({ automod: JSON.stringify(automod) }).where(eq(workspaces.id, accessOf(req).workspaceId));
+  const on = (["links", "caps", "spam"] as const).filter((k) => automod[k]);
+  await audit(req, "automod.update", null, on.length ? `${on.join(", ")}${automod.muteMinutes ? `, mute ${automod.muteMinutes} minutes` : ""}` : "all off");
+  await publish({ type: "settings" });
+  return { automod };
 });
 
 app.get("/admin/stats", { preHandler: requirePermission("view_analytics") }, async (req) => {

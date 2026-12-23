@@ -14,7 +14,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: "mute_members", label: "Warn and mute members", desc: "Give warnings, and temporarily mute members." },
   { key: "ban_members", label: "Ban members", desc: "Remove, ban and unban members." },
   { key: "manage_rules", label: "Manage rules", desc: "Edit the nest's rules." },
-  { key: "manage_words", label: "Manage word filter", desc: "Edit the blocked-word list." },
+  { key: "manage_words", label: "Manage filters", desc: "Edit the blocked-word list and automatic moderation." },
   { key: "view_reports", label: "View reports", desc: "See and resolve member reports." },
   { key: "view_staff_channels", label: "View staff channels", desc: "Access staff-only channels." },
   { key: "mention_everyone", label: "Mention everyone", desc: "Notify the whole nest with @everyone and @here." },

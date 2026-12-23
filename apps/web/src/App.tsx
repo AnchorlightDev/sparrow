@@ -4,7 +4,7 @@ import { canPostIn, hasPerm, isAviaryStaff, isStaff as permIsStaff, PERMISSIONS 
 import { register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createChannel, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
 import { Composer, clearDrafts, draftFor, type Draft } from "./Composer";
 import { MessageList } from "./MessageList";
-import { AuditLog, ChannelSettings, MemberPanel, PinsPopover, QuickSwitcher, SearchDialog, StatusPicker, ThreadDialog, WarningList, WarningNotice } from "./Panels";
+import { AuditLog, AutoModSettings, ChannelSettings, MemberPanel, PinsPopover, QuickSwitcher, SearchDialog, StatusPicker, ThreadDialog, WarningList, WarningNotice, errorText } from "./Panels";
 import { Ask, Aviary, type Question } from "./Aviary";
 import { AddNest, InviteDialog, NestRail, NestSettings, NoNest } from "./Nests";
 import { squareAvatar } from "./upload";
@@ -262,7 +262,7 @@ function BannedScreen({ onBack }: { onBack: () => void }) {
       </section>
       <section className="auth">
         <div className="auth-card">
-          <img className="auth-pip" src="/sparrow/pip/svg/pip-banned.svg" alt="" aria-hidden="true" />
+          <img className="auth-pip" src="/sparrow/moderation/mascot/svg/pip-banned.svg" alt="" aria-hidden="true" />
           <h2 className="auth-title">Your account is suspended</h2>
           <p className="auth-lede">Access to this community has been suspended by its staff. If you think this is a mistake, reach out to the people who run your server.</p>
           <button className="button block" onClick={onBack}>Back to log in</button>
@@ -656,6 +656,8 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
         )}
         {tab === "filter" && (
           <div className="filter-tab">
+            <AutoModSettings token={token} />
+            <h4 className="stats-h">Blocked words</h4>
             <p className="muted small">Messages containing these words are blocked in this nest. Whole-word, case-insensitive.</p>
             <div className="inline">
               <input className="input" placeholder="add a word" value={newWord} onChange={(e) => setNewWord(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addW()} />
@@ -1112,7 +1114,7 @@ export function App() {
         if (msg.mention) alertUser(`${msg.authorName} in #${live.current.channels.find((c) => c.id === msg.channelId)?.name ?? "a channel"}`, msg.preview, msg.channelId);
       }
       else if (msg.type === "typing") { if (msg.channelId === activeRef.current) { const uid = msg.userId, dn = msg.displayName; setTyping((t) => ({ ...t, [uid]: dn })); clearTimeout(typingTimers.current[uid]); typingTimers.current[uid] = setTimeout(() => setTyping((t) => { const n = { ...t }; delete n[uid]; return n; }), 4000); } }
-      else if (msg.type === "error") { if (msg.nonce) restoreDraft(msg.nonce); if (/muted/i.test(msg.reason)) { setMutedNotice(msg.reason); setTimeout(() => setMutedNotice(""), 8000); } else setToast(msg.reason); }
+      else if (msg.type === "error") { if (msg.nonce) restoreDraft(msg.nonce); if (/muted/i.test(msg.reason)) { setMutedNotice(errorText(null, msg.reason)); setTimeout(() => setMutedNotice(""), 8000); } else setToast(errorText(null, msg.reason)); }
     };
     socket.onclose = () => {
       clearTimeout(slowTimer);
@@ -1704,7 +1706,7 @@ export function App() {
         {Object.keys(typing).length > 0 && <div className="typing-line">{typingLabel(Object.values(typing))}</div>}
         {mutedNotice && (
           <div className="muted-banner">
-            <img src="/sparrow/pip/svg/pip-muted.svg" alt="" aria-hidden="true" />
+            <img src="/sparrow/moderation/mascot/svg/pip-muted.svg" alt="" aria-hidden="true" />
             <span>{mutedNotice}</span>
           </div>
         )}

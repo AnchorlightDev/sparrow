@@ -1,4 +1,4 @@
-import type { Attachment, ChatMessage } from "@sparrow/shared";
+import type { Attachment, AutoMod, ChatMessage } from "@sparrow/shared";
 
 function resolveApi(): string {
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
@@ -202,6 +202,8 @@ export function adminStats(token: string): Promise<Stats> {
 }
 
 export interface BlockedWord { id: string; word: string; }
+export async function getAutoMod(token: string): Promise<AutoMod> { return (await request<{ automod: AutoMod }>("/admin/automod", { token })).automod; }
+export async function saveAutoMod(token: string, next: AutoMod): Promise<AutoMod> { return (await request<{ automod: AutoMod }>("/admin/automod", { method: "PUT", body: next, token })).automod; }
 export async function adminWords(token: string): Promise<BlockedWord[]> {
   return (await request<{ words: BlockedWord[] }>("/admin/words", { token })).words;
 }

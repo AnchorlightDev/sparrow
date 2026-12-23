@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import type { PresenceEntry, PresenceStatus } from "@sparrow/shared";
-import { adminAudit, channelPins, deleteChannel, searchMessages, updateChannel, type AuditEntry, type Channel, type PinnedMessage, type RosterMember, type SearchResult, type PendingWarning, type Warning } from "./api";
+import { AUTOMOD_MUTES, type AutoMod, type PresenceEntry, type PresenceStatus } from "@sparrow/shared";
+import { adminAudit, getAutoMod, saveAutoMod, channelPins, deleteChannel, searchMessages, updateChannel, type AuditEntry, type Channel, type PinnedMessage, type RosterMember, type SearchResult, type PendingWarning, type Warning } from "./api";
 import { Avatar, STATUS_LABEL, roleStyle, whenOf } from "./ui";
 
 export const errorText = (e: unknown, fallback: string) => { const t = e instanceof Error ? e.message : fallback; return t.charAt(0).toUpperCase() + t.slice(1); };
@@ -223,7 +223,7 @@ export function PinsPopover({ token, channelId, name, onOpen, onClose }: { token
 export const ACTIONS: Record<string, string> = {
   "nest.create": "started", "nest.update": "changed the settings of", "nest.owner": "handed over", "nest.close": "closed", "nest.reopen": "reopened", "nest.delete": "deleted the nest",
   "invite.create": "made an invite link", "invite.cancel": "cancelled an invite link", "member.remove": "removed", "message.delete": "removed a message by", "channel.read": "read",
-  "person.suspend": "suspended", "person.restore": "restored", "person.mute": "muted everywhere", "person.unmute": "unmuted everywhere", "person.warn": "warned", "person.unwarn": "withdrew a warning for", "member.warn": "warned", "member.unwarn": "withdrew a warning for", "person.role": "changed the Aviary role of", "settings.nests": "changed the settings",
+  "person.suspend": "suspended", "person.restore": "restored", "person.mute": "muted everywhere", "person.unmute": "unmuted everywhere", "automod.mute": "muted", "automod.update": "changed automatic moderation", "person.warn": "warned", "person.unwarn": "withdrew a warning for", "member.warn": "warned", "member.unwarn": "withdrew a warning for", "person.role": "changed the Aviary role of", "settings.nests": "changed the settings",
   "channel.create": "created", "channel.update": "changed", "channel.delete": "deleted", "member.ban": "banned", "member.unban": "unbanned", "member.mute": "muted", "member.unmute": "unmuted",
   "member.role": "changed the role of", "role.create": "created the role", "role.update": "changed the role", "role.delete": "deleted the role",
   "filter.add": "added to the word filter:", "filter.remove": "removed from the word filter:", "rules.update": "updated the community rules", "report.resolve": "resolved a report"
@@ -236,6 +236,36 @@ export function AuditLog({ token }: { token: string }) {
   if (!rows) return <p className="muted small">Loading...</p>;
   if (!rows.length) return <p className="muted small">Nothing yet. Staff actions will be listed here.</p>;
   return <ul className="audit-list">{rows.map((r) => <li key={r.id}><span><strong>{r.actorName}</strong> {ACTIONS[r.action] ?? r.action} {r.target}{r.detail && <span className="muted"> ({r.detail})</span>}</span><time className="muted small">{whenOf(r.createdAt)}</time></li>)}</ul>;
+}
+
+const CHECKS = [
+  ["links", "Block links", "Messages containing web addresses."],
+  ["caps", "Block shouting", "Messages written mostly in capitals."],
+  ["spam", "Block spam", "More than 5 messages in 5 seconds, or the same message more than 3 times in a minute."]
+] as const;
+const muteLabel = (m: number) => (!m ? "Do not mute" : m < 60 ? `Mute for ${m} minutes` : m === 60 ? "Mute for 1 hour" : `Mute for ${m / 60} hours`);
+
+export function AutoModSettings({ token }: { token: string }) {
+  const [rules, setRules] = useState<AutoMod | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useEffect(() => { getAutoMod(token).then(setRules, (e) => setErr(errorText(e, "Could not load this"))); }, [token]);
+  if (!rules) return err ? <p className="error small">{err}</p> : <p className="muted small">Loading...</p>;
+  async function change(part: Partial<AutoMod>) {
+    setBusy(true); setErr("");
+    try { setRules(await saveAutoMod(token, { ...rules!, ...part })); } catch (e) { setErr(errorText(e, "Could not save")); }
+    setBusy(false);
+  }
+  return (
+    <fieldset className="choices" disabled={busy}>
+      <legend>Automatic moderation</legend>
+      {CHECKS.map(([key, label, note]) => <label key={key}><input type="checkbox" checked={rules[key]} onChange={(e) => void change({ [key]: e.target.checked })} /><span>{label}<span className="muted small">{note}</span></span></label>)}
+      <label className="field"><span>After 3 blocked messages in 10 minutes</span>
+        <select className="input" value={rules.muteMinutes} disabled={!rules.links && !rules.caps && !rules.spam} onChange={(e) => void change({ muteMinutes: Number(e.target.value) })}>{AUTOMOD_MUTES.map((m) => <option key={m} value={m}>{muteLabel(m)}</option>)}</select></label>
+      <p className="muted small">People who can manage messages are not checked. Changes save straight away.</p>
+      {err && <p className="error small">{err}</p>}
+    </fieldset>
+  );
 }
 
 // Every warning someone has had, for staff.

@@ -165,6 +165,39 @@ async function login(who: string) {
       expect((await call("GET", "/admin/audit", "ada")).status).toBe(403);
     });
 
+    it("checks links, shouting and spam in the nests that ask for it, and mutes people who keep going", async () => {
+      const set = async (rules: unknown, who = "ada") => { const r = await call("PUT", "/admin/automod", who, rules, id.nest); await gateway.onBusEvent({ type: "settings" }); return r; };
+      expect((await call("GET", "/admin/automod", "ada", undefined, id.nest)).json.automod).toEqual({ links: false, caps: false, spam: false, muteMinutes: 0 });
+      expect((await set({ links: true }, "bob")).status).toBe(403);
+      const bob = await login("bob"), ada = await login("ada");
+      await bob.join(id.general);
+      const fine = await bob.say(id.general, "look at https://example.com");
+      expect(fine.type).toBe("message.new");
+
+      await set({ links: true, caps: true, spam: true, muteMinutes: 0 });
+      expect((await bob.say(id.general, "look at https://example.com/2")).reason).toMatch(/links/);
+      expect((await bob.say(id.general, "WHY WOULD YOU DO THAT")).reason).toMatch(/capitals/);
+      bob.send({ type: "message.edit", channelId: id.general, messageId: fine.message.id, content: "now www.example.com" });
+      expect((await bob.wait((x) => x.type === "error")).reason).toMatch(/links/); // not through an edit either
+      for (let i = 0; i < 3; i++) expect((await bob.say(id.general, "same again")).type).toBe("message.new");
+      expect((await bob.say(id.general, "same again")).reason).toMatch(/spam/);
+      expect((await ada.say(id.general, "https://example.com is fine from staff")).type).toBe("message.new");
+      expect((await bob.say(id.homeGeneral, "https://example.com in another nest")).type).toBe("message.new");
+
+      await set({ links: true, muteMinutes: 10 });
+      const reasons = [];
+      for (let i = 0; i < 4; i++) reasons.push((await bob.say(id.general, `www.example.com/${i}`)).reason);
+      expect(reasons[1]).not.toMatch(/muted/);
+      expect(reasons[2]).toMatch(/muted for 10 minutes/);
+      expect(reasons[3]).toMatch(/currently muted/);
+      expect((await bob.say(id.homeGeneral, "only muted in that nest")).type).toBe("message.new");
+      const log = (await call("GET", "/admin/audit", "ada", undefined, id.nest)).json.entries;
+      expect(log.find((e: any) => e.action === "automod.mute")).toMatchObject({ actorName: "Automatic moderation", target: "@bob" });
+      expect((await call("POST", `/admin/members/${id.bob}/unmute`, "ada", {}, id.nest)).status).toBe(200);
+      await set({});
+      expect((await bob.say(id.general, "https://example.com again")).type).toBe("message.new");
+    });
+
     it("bans from one nest only, and a new invite does not undo it", async () => {
       expect((await call("POST", `/admin/members/${id.ada}/ban`, "bob", {}, id.nest)).status).toBe(403);
       const bob = await login("bob"); await bob.join(id.general);
@@ -195,7 +228,10 @@ async function login(who: string) {
     it("welcomes a newcomer in the nest they joined", async () => {
       const cat = await login("cat");
       const page = await cat.join(id.general);
-      expect(page.messages.filter((x: any) => x.system && x.authorId === id.cat)).toHaveLength(1);
+      // Posted in the background after signing in, so it is either in the history already or arrives live.
+      const mine = (x: any) => x.system && x.authorId === id.cat;
+      if (!page.messages.some(mine)) await cat.wait((x) => x.type === "message.new" && mine(x.message));
+      expect((await cat.join(id.general)).messages.filter(mine)).toHaveLength(1);
     });
     it("protects the owner and the home nest", async () => {
       await call("POST", `/admin/members/${id.cat}/role`, "ada", { role: "admin" }, id.nest);

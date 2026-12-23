@@ -66,6 +66,7 @@ A living list. Order within each group is rough, not a commitment. Deferred item
 - Invite links with an expiry and a limit on uses
 - The Aviary: overview, reports from every nest, nest and people management, a word filter for everywhere, and a log of everything keepers and wardens do
 - Remove a member from a nest without banning them
+- Automatic moderation for each nest: block links, shouting and spam, with an optional mute for people who keep going
 - Warnings: staff give a reason, the member has to say they have read it, and staff can see the history or withdraw it
 
 ### Building next
@@ -85,7 +86,6 @@ A living list. Order within each group is rough, not a commitment. Deferred item
 
 - Configurable word and profanity filter
 - Slow mode per channel
-- Auto-moderation: link filtering, spam and caps detection
 - New-member approval or age gate before access
 - Timeouts (lighter than a ban) and staff alerts when a report comes in
 - Block or ignore a member (hide their messages in your own view)

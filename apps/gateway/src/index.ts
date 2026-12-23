@@ -1,14 +1,14 @@
 import { WebSocketServer, WebSocket } from "ws";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
-  db, client, attachments, blockedWords, channels, memberships, messageReactions, messages, readStates, users, workspaces,
+  db, client, attachments, auditLog, blockedWords, channels, memberships, messageReactions, messages, readStates, users, workspaces,
   groupReactions, loadAccess, loadMessage, loadMessages, threadSummary, type Access
 } from "@sparrow/db";
 import { verifyToken } from "@sparrow/shared/token";
-import type { BusEvent, ClientMessage, PresenceEntry, PresenceStatus, ServerMessage } from "@sparrow/shared";
+import type { AutoMod, BusEvent, ClientMessage, PresenceEntry, PresenceStatus, ServerMessage } from "@sparrow/shared";
 import {
   BUS_CHANNEL, MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, PRESENCE_STATUSES,
-  canPostIn, canViewChannel, containsBlockedWord, hasPerm, joinMessage, parseMentions
+  SpamGuard, canPostIn, canViewChannel, cleanAutoMod, containsBlockedWord, hasLink, hasPerm, isShouting, joinMessage, parseMentions
 } from "@sparrow/shared";
 
 // Realtime gateway: verify the signed token from the API, track presence and
@@ -45,16 +45,19 @@ const lastSend = new Map<string, number>();
 // ---------- cached settings ----------
 let blockedEverywhere: string[] = [];
 let blockedIn = new Map<string, string[]>();
+let automod = new Map<string, AutoMod>();
+const guard = new SpamGuard();
 let rulesUpdatedAt = new Map<string, number>(); // nests with rules, and when they last changed
 
 async function refreshSettings(): Promise<void> {
   try {
     const [words, nests] = await Promise.all([
       db.select({ word: blockedWords.word, nest: blockedWords.workspaceId }).from(blockedWords),
-      db.select({ id: workspaces.id, rules: workspaces.rules, at: workspaces.rulesUpdatedAt }).from(workspaces)
+      db.select({ id: workspaces.id, rules: workspaces.rules, automod: workspaces.automod, at: workspaces.rulesUpdatedAt }).from(workspaces)
     ]);
     blockedEverywhere = words.filter((w) => !w.nest).map((w) => w.word);
     blockedIn = new Map(nests.map((n) => [n.id, words.filter((w) => w.nest === n.id).map((w) => w.word)]));
+    automod = new Map(nests.map((n) => [n.id, cleanAutoMod(n.automod)]));
     rulesUpdatedAt = new Map(nests.filter((n) => n.rules?.trim()).map((n) => [n.id, n.at?.getTime() ?? 1]));
     await refreshAccess();
   } catch (err) { console.error("[sparrow] settings refresh failed", err); }
@@ -139,6 +142,23 @@ async function postingBlock(session: Session, nest: string): Promise<string | nu
   return null;
 }
 
+// The nest's own automatic checks. Returns why the message is refused, or null.
+// People who manage messages are trusted to know what they are doing.
+async function automaticCheck(session: Session, channel: Channel, content: string, editing = false): Promise<string | null> {
+  const rules = automod.get(channel.workspaceId);
+  if (!rules || hasPerm(permsIn(session, channel), "manage_messages")) return null;
+  const key = `${session.userId}:${channel.workspaceId}`;
+  const reason = rules.links && hasLink(content) ? "links are not allowed in this nest"
+    : rules.caps && isShouting(content) ? "that is mostly capitals, please write it without shouting"
+    : rules.spam && !editing && guard.isSpam(key, content) ? "that looks like spam, wait a moment before sending more"
+    : null;
+  if (!reason || !rules.muteMinutes || !guard.strike(key)) return reason;
+  await db.update(memberships).set({ mutedUntil: new Date(Date.now() + rules.muteMinutes * 60_000) }).where(and(eq(memberships.userId, session.userId), eq(memberships.workspaceId, channel.workspaceId)));
+  const [u] = await db.select({ username: users.username }).from(users).where(eq(users.id, session.userId));
+  await db.insert(auditLog).values({ workspaceId: channel.workspaceId, action: "automod.mute", target: u?.username ? `@${u.username}` : session.displayName, detail: `${rules.muteMinutes} minutes, last reason: ${reason}` });
+  return `${reason}. You are muted for ${rules.muteMinutes >= 60 ? `${rules.muteMinutes / 60} ${rules.muteMinutes === 60 ? "hour" : "hours"}` : `${rules.muteMinutes} minutes`}`;
+}
+
 // ---------- welcome ----------
 // Announce someone in each nest they have joined but not been welcomed to yet.
 async function maybeWelcome(session: Session): Promise<void> {
@@ -214,6 +234,9 @@ async function handleSend(session: Session, msg: Extract<ClientMessage, { type: 
   const block = await postingBlock(session, channel.workspaceId);
   if (block) return refuse(block);
   if (isBlocked(content, channel.workspaceId)) return refuse("your message contains a word that is not allowed here");
+
+  const caught = await automaticCheck(session, channel, content);
+  if (caught) return refuse(caught);
 
   let replyAuthor: string | null = null;
   let replyToId: string | null = null;
@@ -315,6 +338,8 @@ async function handle(session: Session, msg: ClientMessage): Promise<void> {
       const block = await postingBlock(session, found.channel.workspaceId);
       if (block) return refuse(block);
       if (isBlocked(content, found.channel.workspaceId)) return refuse("your message contains a word that is not allowed here");
+      const caught = await automaticCheck(session, found.channel, content, true);
+      if (caught) return refuse(caught);
       const editedAt = new Date();
       await db.update(messages).set({ content, editedAt }).where(eq(messages.id, found.message.id));
       return toChannel(found.channel.id, { type: "message.edited", channelId: found.channel.id, messageId: found.message.id, content, editedAt: editedAt.toISOString() });
@@ -450,7 +475,7 @@ wss.on("connection", (socket) => {
 });
 
 void refreshSettings();
-setInterval(() => void refreshSettings().then(leaveHidden).catch((err) => console.error("[sparrow] refresh failed", err)), 20_000).unref();
+setInterval(() => void refreshSettings().then(() => { guard.sweep(); return leaveHidden(); }).catch((err) => console.error("[sparrow] refresh failed", err)), 20_000).unref();
 if (process.env.SPARROW_NO_LISTEN !== "1") {
   client.listen(BUS_CHANNEL, (payload) => {
     try { void onBusEvent(JSON.parse(payload) as BusEvent).catch((err) => console.error("[sparrow] event failed", err)); }

@@ -193,7 +193,7 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 .msg-act:hover { background: var(--sp-ui-selected); color: var(--sp-ui-text); }
 .msg-act.danger:hover { background: rgba(239, 68, 68, 0.15); color: #ef4444; }
 
-.toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--sp-ui-surface-raised); border: 1px solid var(--sp-ui-border); color: var(--sp-ui-text); padding: 10px 16px; border-radius: 10px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35); z-index: 100; font-size: 14px; }
+.toast { position: fixed; bottom: 92px; left: 50%; transform: translateX(-50%); background: var(--sp-ui-surface-raised); border: 1px solid var(--sp-ui-border); color: var(--sp-ui-text); padding: 10px 16px; border-radius: 10px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35); z-index: 100; font-size: 14px; }
 
 .button.sm { padding: 6px 12px; font-size: 13px; }
 .button.danger { background: #ef4444; }

@@ -308,6 +308,6 @@ export function registerCommunity(app: FastifyInstance): void {
       .from(auditLog).leftJoin(users, eq(auditLog.actorId, users.id))
       // Nest staff see what the Aviary did here, but not who did it or what they read.
       .where(and(eq(auditLog.workspaceId, accessOf(req).workspaceId), ne(auditLog.action, "channel.read"))).orderBy(desc(auditLog.createdAt)).limit(200);
-    return { entries: rows.map((r) => ({ ...r, actorName: r.aviary ? "The Aviary" : r.actorName ?? "Former member", createdAt: r.createdAt.toISOString() })) };
+    return { entries: rows.map((r) => ({ ...r, actorName: r.action === "automod.mute" ? "Automatic moderation" : r.aviary ? "The Aviary" : r.actorName ?? "Former member", createdAt: r.createdAt.toISOString() })) };
   });
 }
