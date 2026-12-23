@@ -1,11 +1,11 @@
 // Queries used by both the API and the gateway, so a message looks the same
 // whether it arrives live, in history, or from scrolling back.
 import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
-import type { Attachment, BusEvent, ChatMessage, ReactionCount, ThreadSummary } from "@sparrow/shared";
+import type { Attachment, BusEvent, ChatMessage, Poll, ReactionCount, ThreadSummary } from "@sparrow/shared";
 import { BUS_CHANNEL, stickerLabel } from "@sparrow/shared";
 import { fileUrl } from "@sparrow/shared/token";
 import { db } from "./index.js";
-import { attachments, channels, memberships, messageReactions, messages, nestEmojis, roles, users, workspaces } from "./schema.js";
+import { attachments, channels, memberships, messageReactions, messages, nestEmojis, polls, pollVotes, roles, users, workspaces } from "./schema.js";
 
 export const PAGE_SIZE = 50;
 
@@ -80,6 +80,20 @@ export async function threadSummary(messageId: string): Promise<ThreadSummary | 
   return (await threadsFor([messageId])).get(messageId) ?? null;
 }
 
+export async function loadPoll(messageId: string): Promise<Poll | null> {
+  return (await pollsFor([messageId])).get(messageId) ?? null;
+}
+
+async function pollsFor(ids: string[]): Promise<Map<string, Poll>> {
+  const rows = await db.select().from(polls).where(inArray(polls.messageId, ids));
+  if (!rows.length) return new Map();
+  const votes = await db.select().from(pollVotes).where(inArray(pollVotes.messageId, rows.map((r) => r.messageId))).orderBy(asc(pollVotes.createdAt));
+  return new Map(rows.map((r) => [r.messageId, {
+    options: r.options.map((text, i) => ({ text, userIds: votes.filter((v) => v.messageId === r.messageId && v.option === i).map((v) => v.userId) })),
+    multiple: r.multiple, closesAt: r.closesAt.toISOString()
+  }]));
+}
+
 async function threadsFor(ids: string[]): Promise<Map<string, ThreadSummary>> {
   const rows = await db.select({ id: channels.id, name: channels.name, root: channels.parentMessageId, count: sql<number>`count(${messages.id})::int` })
     .from(channels).leftJoin(messages, and(eq(messages.channelId, channels.id), isNull(messages.deletedAt)))
@@ -91,14 +105,15 @@ async function hydrate(rows: Row[], secret: string): Promise<ChatMessage[]> {
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id);
   const replyIds = [...new Set(rows.map((r) => r.replyToId).filter((x): x is string => !!x))];
-  const [reacts, files, replies, threads] = await Promise.all([
+  const [reacts, files, replies, threads, pollMap] = await Promise.all([
     db.select().from(messageReactions).where(inArray(messageReactions.messageId, ids)).orderBy(asc(messageReactions.createdAt)),
     db.select().from(attachments).where(inArray(attachments.messageId, ids)).orderBy(asc(attachments.position), asc(attachments.createdAt)),
     replyIds.length
       ? db.select({ id: messages.id, authorId: messages.authorId, content: messages.content, stickerName: messages.stickerName, deletedAt: messages.deletedAt, authorName: users.displayName })
         .from(messages).innerJoin(users, eq(messages.authorId, users.id)).where(inArray(messages.id, replyIds))
       : Promise.resolve([]),
-    threadsFor(ids)
+    threadsFor(ids),
+    pollsFor(ids)
   ]);
   const replyMap = new Map(replies.map((r) => [r.id, r]));
   return rows.map((r) => {
@@ -110,6 +125,7 @@ async function hydrate(rows: Row[], secret: string): Promise<ChatMessage[]> {
       reactions: groupReactions(reacts.filter((x) => x.messageId === r.id)),
       attachments: files.filter((f) => f.messageId === r.id).map((f) => toAttachment(f, secret)),
       sticker: r.stickerId ? { id: r.stickerId, name: r.stickerName ?? "", url: r.stickerFile ? fileUrl(r.stickerFile, secret) : null } : null,
+      poll: pollMap.get(r.id) ?? null,
       thread: threads.get(r.id) ?? null,
       replyTo: r.replyToId ? {
         id: r.replyToId, authorId: parent?.authorId ?? "", authorName: parent?.authorName ?? "",

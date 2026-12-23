@@ -174,6 +174,7 @@ export const IconReply = () => <Svg><polyline points="9 17 4 12 9 7" /><path d="
 export const IconThread = () => <Svg><path d="M21 11.5a8.4 8.4 0 0 1-12 7.6L3 21l1.9-6A8.4 8.4 0 1 1 21 11.5z" /></Svg>;
 export const IconPeople = () => <Svg><circle cx="9" cy="8" r="4" /><path d="M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1" /><path d="M16 4a4 4 0 0 1 0 8 M22 21v-1a6 6 0 0 0-4-5.6" /></Svg>;
 export const IconAttach = () => <Svg size={20}><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l9-9a3.7 3.7 0 0 1 5.2 5.2l-8.9 8.9a1.8 1.8 0 0 1-2.6-2.6l8-8" /></Svg>;
+export const IconPoll = () => <Svg size={20}><line x1="6" y1="20" x2="6" y2="12" /><line x1="12" y1="20" x2="12" y2="4" /><line x1="18" y1="20" x2="18" y2="9" /></Svg>;
 export const IconMore = () => <Svg><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></Svg>;
 export const IconClose = () => <Svg><line x1="5" y1="5" x2="19" y2="19" /><line x1="19" y1="5" x2="5" y2="19" /></Svg>;
 export const IconFile = () => <Svg size={22}><path d="M14 2H6v20h12V6z" /><polyline points="14 2 14 6 18 6" /></Svg>;

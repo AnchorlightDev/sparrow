@@ -380,6 +380,7 @@ function Reader({ api, channel, stamp, ask, onClose }: { api: Shared["api"]; cha
             <div className="reader-head"><strong>{m.authorName}</strong><time className="muted small">{whenOf(m.createdAt)}{m.editedAt && ", edited"}</time>
               {!m.system && !removed && <button className="link small danger" onClick={() => ask({ title: "Remove this message?", body: <p className="quote">{m.content || stickerLabel(m.sticker?.name) || "(a file)"}</p>, button: "Remove message", danger: true, run: async () => { await api.removeMessage(m.id); removing.current = m.id; }, done: "Message removed." })}>Remove</button>}</div>
             {removed ? <p className="muted">Removed</p> : <p className="reader-text">{m.content}</p>}
+            {!removed && m.poll && <ul className="reader-poll">{m.poll.options.map((o) => <li key={o.text}>{o.text} <span className="muted small">{o.userIds.length === 1 ? "1 vote" : `${o.userIds.length} votes`}</span></li>)}</ul>}
             {!removed && m.sticker && <StickerView sticker={m.sticker} />}
             {!removed && m.attachments?.map((a) => <a key={a.id} className="msg-link" href={fileHref(a.url)} target="_blank" rel="noopener noreferrer">{a.filename} ({sizeOf(a.size)})</a>)}
           </li>

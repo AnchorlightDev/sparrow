@@ -1,14 +1,14 @@
 import { WebSocketServer, WebSocket } from "ws";
 import { and, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
-  db, client, attachments, auditLog, blockedWords, channels, memberships, messageReactions, messages, nestEmojis, readStates, sessions as signIns, users, workspaces,
-  groupReactions, loadAccess, loadMessage, loadMessages, threadSummary, type Access
+  db, client, attachments, auditLog, blockedWords, channels, memberships, messageReactions, messages, nestEmojis, polls, pollVotes, readStates, sessions as signIns, users, workspaces,
+  groupReactions, loadAccess, loadMessage, loadMessages, loadPoll, threadSummary, type Access
 } from "@sparrow/db";
 import { verifyToken } from "@sparrow/shared/token";
 import type { AutoMod, BusEvent, ClientMessage, PresenceEntry, PresenceStatus, ServerMessage } from "@sparrow/shared";
 import {
-  BUS_CHANNEL, MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, PRESENCE_STATUSES,
-  SpamGuard, canPostIn, canViewChannel, cleanAutoMod, containsBlockedWord, customEmojiName, hasLink, hasPerm, isShouting, joinMessage, parseMentions, stickerLabel
+  BUS_CHANNEL, MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, MAX_POLL_QUESTION, PRESENCE_STATUSES,
+  SpamGuard, canPostIn, canViewChannel, cleanAutoMod, cleanPoll, containsBlockedWord, customEmojiName, hasLink, hasPerm, isShouting, joinMessage, parseMentions, stickerLabel
 } from "@sparrow/shared";
 
 // Realtime gateway: verify the signed token from the API, track presence and
@@ -226,8 +226,13 @@ async function handleSend(session: Session, msg: Extract<ClientMessage, { type: 
   const content = typeof msg.content === "string" ? msg.content.trim() : "";
   const fileIds = [...new Set(Array.isArray(msg.attachmentIds) ? msg.attachmentIds.filter((x) => typeof x === "string" && UUID.test(x)) : [])];
   const stickerId = typeof msg.stickerId === "string" && UUID.test(msg.stickerId) ? msg.stickerId : null;
-  if (!content && !fileIds.length && !stickerId) return refuse("write something first");
+  if (!content && ((!fileIds.length && !stickerId) || msg.poll)) return refuse("write something first");
   if (content.length > MAX_MESSAGE_LENGTH) return refuse(`messages can be up to ${MAX_MESSAGE_LENGTH} characters`);
+  const poll = msg.poll === undefined ? null : cleanPoll(msg.poll);
+  if (typeof poll === "string") return refuse(poll);
+  if (poll && content.length > MAX_POLL_QUESTION) return refuse(`a poll's question can be up to ${MAX_POLL_QUESTION} characters`);
+  if (poll && (fileIds.length || stickerId)) return refuse("a poll is sent on its own, without files or a sticker");
+  const words = poll ? [content, ...poll.options].join("\n") : content; // everything the filters should read
   if (fileIds.length > MAX_ATTACHMENTS) return refuse(`you can attach up to ${MAX_ATTACHMENTS} files`);
 
   const channel = await channelById(msg.channelId);
@@ -235,13 +240,13 @@ async function handleSend(session: Session, msg: Extract<ClientMessage, { type: 
   if (!mayPost(session, channel)) return refuse(channel.postRoles ? "only some roles can post in this channel" : "this is an announcement channel. Only staff can post");
   const block = await postingBlock(session, channel.workspaceId);
   if (block) return refuse(block);
-  if (isBlocked(content, channel.workspaceId)) return refuse("your message contains a word that is not allowed here");
+  if (isBlocked(words, channel.workspaceId)) return refuse("your message contains a word that is not allowed here");
 
   const [sticker] = stickerId ? await db.select({ id: nestEmojis.id, name: nestEmojis.name }).from(nestEmojis)
     .where(and(eq(nestEmojis.id, stickerId), eq(nestEmojis.workspaceId, channel.workspaceId), eq(nestEmojis.kind, "sticker"))) : [];
   if (stickerId && !sticker) return refuse("that sticker is no longer available");
 
-  const caught = await automaticCheck(session, channel, content || stickerLabel(sticker?.name));
+  const caught = await automaticCheck(session, channel, words || stickerLabel(sticker?.name));
   if (caught) return refuse(caught);
 
   let replyAuthor: string | null = null;
@@ -266,6 +271,7 @@ async function handleSend(session: Session, msg: Extract<ClientMessage, { type: 
   try {
     id = await db.transaction(async (tx) => {
       const [row] = await tx.insert(messages).values({ channelId: channel.id, authorId: session.userId, content, replyToId, pingsAll: pings.pingsAll, stickerId: sticker?.id, stickerName: sticker?.name }).returning({ id: messages.id });
+      if (poll) await tx.insert(polls).values({ messageId: row!.id, options: poll.options, multiple: poll.multiple, closesAt: new Date(Date.now() + poll.hours * 3_600_000) });
       if (fileIds.length) {
         const claimed = await tx.update(attachments).set({ messageId: row!.id, position: sql`array_position(string_to_array(${fileIds.join(",")}, ',')::uuid[], ${attachments.id})` })
           .where(and(inArray(attachments.id, fileIds), eq(attachments.uploaderId, session.userId), eq(attachments.kind, "file"), isNull(attachments.messageId)))
@@ -286,6 +292,11 @@ async function handleSend(session: Session, msg: Extract<ClientMessage, { type: 
     return refuse(err instanceof Error && err.message === "attachment unavailable" ? "an attachment is no longer available. Please add it again" : "could not send message");
   }
   await deliver(channel, id, session, pings.ids, nonce);
+}
+
+async function showPoll(channelId: string, messageId: string): Promise<void> {
+  const poll = await loadPoll(messageId);
+  if (poll) toChannel(channelId, { type: "message.poll", channelId, messageId, poll });
 }
 
 async function handle(session: Session, msg: ClientMessage): Promise<void> {
@@ -346,9 +357,35 @@ async function handle(session: Session, msg: ClientMessage): Promise<void> {
       if (isBlocked(content, found.channel.workspaceId)) return refuse("your message contains a word that is not allowed here");
       const caught = await automaticCheck(session, found.channel, content, true);
       if (caught) return refuse(caught);
+      if (await loadPoll(found.message.id)) return refuse("a poll cannot be edited once it is sent"); // or votes could be made to mean something else
       const editedAt = new Date();
       await db.update(messages).set({ content, editedAt }).where(eq(messages.id, found.message.id));
       return toChannel(found.channel.id, { type: "message.edited", channelId: found.channel.id, messageId: found.message.id, content, editedAt: editedAt.toISOString() });
+    }
+    case "poll.vote": {
+      const found = await visibleMessage(session, msg.messageId);
+      if (!found) return;
+      const block = await postingBlock(session, found.channel.workspaceId);
+      if (block) return refuse(block);
+      const picks = [...new Set(Array.isArray(msg.options) ? msg.options : [])];
+      const problem = await db.transaction(async (tx) => {
+        // Held so that two quick clicks cannot leave two answers behind.
+        const [poll] = await tx.select().from(polls).where(eq(polls.messageId, found.message.id)).for("update");
+        if (!poll || picks.some((i) => !Number.isInteger(i) || i < 0 || i >= poll.options.length)) return "that answer is not in the poll";
+        if (poll.closesAt.getTime() <= Date.now()) return "this poll has ended";
+        if (picks.length > 1 && !poll.multiple) return "choose just one answer";
+        await tx.delete(pollVotes).where(and(eq(pollVotes.messageId, poll.messageId), eq(pollVotes.userId, session.userId)));
+        if (picks.length) await tx.insert(pollVotes).values(picks.map((option) => ({ messageId: poll.messageId, userId: session.userId, option })));
+        return null;
+      });
+      return problem ? refuse(problem) : showPoll(found.channel.id, found.message.id);
+    }
+    case "poll.end": {
+      const found = await visibleMessage(session, msg.messageId);
+      if (!found) return;
+      if (found.message.authorId !== session.userId && !hasPerm(permsIn(session, found.channel), "manage_messages")) return refuse("you can only end your own polls");
+      await db.update(polls).set({ closesAt: new Date() }).where(and(eq(polls.messageId, found.message.id), gt(polls.closesAt, new Date())));
+      return showPoll(found.channel.id, found.message.id);
     }
     case "message.pin": {
       const found = await visibleMessage(session, msg.messageId);

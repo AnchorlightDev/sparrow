@@ -5,7 +5,7 @@ import { discardUpload, fileHref, type RosterMember } from "./api";
 import { EmojiPicker, findEmoji } from "./emoji";
 import { errorText } from "./text";
 import { prepareAndUpload } from "./upload";
-import { Avatar, IconAttach, IconClose, IconFile, IconSmile, sizeOf } from "./ui";
+import { Avatar, IconAttach, IconClose, IconFile, IconPoll, IconSmile, sizeOf } from "./ui";
 
 interface Upload { key: string; name: string; size: number; preview?: string; done?: Attachment; error?: string; }
 export interface Draft { text: string; uploads: Upload[]; reply: ChatMessage | null; replyPing: boolean; }
@@ -21,9 +21,9 @@ export function draftFor(channelId: string): Draft {
 export function clearDrafts(): void { drafts.clear(); }
 const isEmpty = (d: Draft) => !d.text.trim() && !d.uploads.length;
 
-export function Composer({ channelId, placeholder, disabled, token, roster, mayPingAll, onSend, onSticker, onTyping, onEditLast, onProblem }: {
+export function Composer({ channelId, placeholder, disabled, token, roster, mayPingAll, onSend, onSticker, onPoll, onTyping, onEditLast, onProblem }: {
   channelId: string; placeholder: string; disabled: boolean; token: string; roster: RosterMember[]; mayPingAll: boolean;
-  onSend: (draft: Draft) => boolean; onSticker: (s: NestEmoji, draft: Draft) => boolean; onTyping: () => void; onEditLast: () => void; onProblem: (text: string) => void;
+  onSend: (draft: Draft) => boolean; onSticker: (s: NestEmoji, draft: Draft) => boolean; onPoll: () => void; onTyping: () => void; onEditLast: () => void; onProblem: (text: string) => void;
 }) {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const d = draftFor(channelId);
@@ -147,6 +147,7 @@ export function Composer({ channelId, placeholder, disabled, token, roster, mayP
       )}
       <div className="composer-row">
         <button className="composer-btn" title="Attach files" aria-label="Attach files" disabled={disabled} onClick={() => picker.current?.click()}><IconAttach /></button>
+        <button className="composer-btn" title="Start a poll" aria-label="Start a poll" disabled={disabled} onClick={onPoll}><IconPoll /></button>
         <input ref={picker} type="file" multiple hidden onChange={(e) => { if (e.target.files) addFiles([...e.target.files]); e.target.value = ""; }} />
         <textarea ref={box} rows={1} aria-label={placeholder} placeholder={placeholder} disabled={disabled} value={d.text}
           onChange={(e) => { setText(e.target.value, e.target.selectionStart); if (e.target.value) onTyping(); }}

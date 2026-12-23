@@ -228,6 +228,20 @@ export const attachments = pgTable("attachments", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 
+// A poll belongs to the message that asks its question.
+export const polls = pgTable("polls", {
+  messageId: uuid("message_id").primaryKey().references(() => messages.id, { onDelete: "cascade" }),
+  options: text("options").array().notNull(),
+  multiple: boolean("multiple").notNull().default(false),
+  closesAt: timestamp("closes_at", { withTimezone: true }).notNull()
+});
+export const pollVotes = pgTable("poll_votes", {
+  messageId: uuid("message_id").notNull().references(() => polls.messageId, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  option: integer("option").notNull(), // its place in the poll's list
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+}, (t) => ({ pk: primaryKey({ columns: [t.messageId, t.userId, t.option] }) }));
+
 // Emojis and stickers members have uploaded to a nest.
 export const nestEmojis = pgTable("nest_emojis", {
   id: uuid("id").primaryKey().defaultRandom(),

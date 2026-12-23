@@ -10,6 +10,7 @@ import { AddNest, InviteDialog, NestRail, NestSettings, NoNest } from "./Nests";
 import { PremiumBox } from "./Premium";
 import { NestEmojis } from "./customEmoji";
 import { EmojiManager } from "./NestEmojis";
+import { PollDialog, newPoll, type PollForm } from "./Polls";
 import { cropPicture } from "./upload";
 import { Avatar, IconGear, IconMoon, IconPeople, IconPin, IconSearch, IconShield, IconSun, IconThread, Spark, mentionsMe } from "./ui";
 import QRCode from "qrcode";
@@ -797,6 +798,8 @@ export function App() {
   const paging = useRef(false);
   const pendingJump = useRef("");
   const missed = useRef<ChatMessage[]>([]); // arrived while reading older history
+  const [pollDraft, setPollDraft] = useState<{ channelId: string; form: PollForm } | null>(null);
+  const sendingPolls = useRef(new Map<string, { channelId: string; form: PollForm }>());
   const sending = useRef(new Map<string, { channelId: string; draft: Draft }>());
   const [composerKey, setComposerKey] = useState(0);
   const [status, setStatus] = useState<{ status: PresenceStatus; custom: string | null }>({ status: "online", custom: null });
@@ -1083,7 +1086,7 @@ export function App() {
         reconnectAttempts.current = 0;
         setStatus({ status: msg.status, custom: msg.customStatus });
         // A send that was cut off by a dropped connection goes back in the box.
-        for (const nonce of [...sending.current.keys()]) restoreDraft(nonce);
+        for (const nonce of [...sending.current.keys(), ...sendingPolls.current.keys()]) restoreDraft(nonce);
         lastAck.current = ""; missed.current = [];
         if (activeRef.current) socket.send(JSON.stringify({ type: "channel.join", channelId: activeRef.current } satisfies ClientMessage));
         void syncNests().then(() => syncChannels(token));
@@ -1103,7 +1106,7 @@ export function App() {
       }
       else if (msg.type === "message.new") {
         const m = msg.message;
-        if (msg.nonce) sending.current.delete(msg.nonce);
+        if (msg.nonce) { sending.current.delete(msg.nonce); sendingPolls.current.delete(msg.nonce); }
         if (m.channelId !== activeRef.current) return;
         setTyping((t) => { if (!t[m.authorId]) return t; const n = { ...t }; delete n[m.authorId]; return n; });
         const mine = m.authorId === live.current.user?.id;
@@ -1131,6 +1134,7 @@ export function App() {
       else if (msg.type === "me.changed") { void refreshMe(); void loadWarnings(); }
       else if (msg.type === "message.edited") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, content: msg.content, editedAt: msg.editedAt } : m))); }
       else if (msg.type === "message.reactions") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, reactions: msg.reactions } : m))); }
+      else if (msg.type === "message.poll") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, poll: msg.poll } : m))); }
       else if (msg.type === "message.pinned") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, pinned: msg.pinned } : m))); }
       else if (msg.type === "channel.activity" && msg.nestId !== nestRef.current.id) {
         setNests((prev) => prev.map((n) => (n.id === msg.nestId ? { ...n, unread: true, mentions: n.mentions + (msg.mention ? 1 : 0) } : n)));
@@ -1463,6 +1467,12 @@ export function App() {
     if (ok) sending.current.set(nonce, { channelId, draft: d }); else setToast("You are offline. Your message is still in the box.");
     return ok;
   }
+  function sendPoll(channelId: string, form: PollForm): boolean {
+    const nonce = Math.random().toString(36).slice(2), { question, ...poll } = form;
+    const ok = wsSend({ type: "message.send", channelId, content: question, nonce, poll });
+    if (ok) sendingPolls.current.set(nonce, { channelId, form });
+    return ok;
+  }
   function sendSticker(s: NestEmoji, d: Draft): boolean {
     const ok = wsSend({ type: "message.send", channelId: activeRef.current, content: "", nonce: Math.random().toString(36).slice(2), stickerId: s.id, ...(d.reply ? { replyToId: d.reply.id, replyPing: d.replyPing } : {}) });
     if (!ok) setToast("You are offline. Try again in a moment.");
@@ -1470,6 +1480,8 @@ export function App() {
   }
   // The server refused a message: hand the words back rather than losing them.
   function restoreDraft(nonce: string) {
+    const poll = sendingPolls.current.get(nonce);
+    if (poll) { sendingPolls.current.delete(nonce); setPollDraft(poll); return; }
     const failed = sending.current.get(nonce);
     sending.current.delete(nonce);
     if (!failed) return;
@@ -1746,7 +1758,8 @@ export function App() {
         )}
         <NestEmojis.Provider value={emojiContext}>
         <MessageList messages={messages} me={user ? { id: user.id, username: user.username } : null} canManage={can("manage_messages")} ignored={ignored}
-          look={(id) => ({ color: byId.get(id)?.roleColor ?? null, avatarUrl: byId.get(id)?.avatarUrl ?? null })}
+          look={(id) => ({ color: byId.get(id)?.roleColor ?? null, avatarUrl: byId.get(id)?.avatarUrl ?? null, name: byId.get(id)?.displayName ?? null })}
+          onVote={(m, options) => wsSend({ type: "poll.vote", channelId: m.channelId, messageId: m.id, options })} onEndPoll={(m) => { if (window.confirm("End this poll now? Nobody can vote after that.")) wsSend({ type: "poll.end", channelId: m.channelId, messageId: m.id }); }}
           hasMore={more.older} hasNewer={more.newer} dividerId={divider} target={target} atBottom={atBottom} editingId={editingId} canThread={canThread}
           intro={parent ? `This is the start of the thread "${activeName}".` : `This is the start of #${activeName}.`}
           onOlder={() => void loadPage("before")} onNewer={() => void loadPage("after")} onBottom={markRead} onPresent={toPresent} onJump={(id) => void showAround(active, id)}
@@ -1761,8 +1774,8 @@ export function App() {
         )}
         {active && <Composer key={`${active}:${composerKey}`} channelId={active} token={tokenRef.current} roster={roster} mayPingAll={can("mention_everyone")} disabled={!canPost}
           placeholder={canPost ? `Message ${channelTitle}` : !user?.emailVerified ? "Verify your email to start chatting" : isAnnouncement ? "Only some people can post announcements" : "Your role cannot post in this channel"}
-          onSend={sendMessage} onSticker={sendSticker} onTyping={typingNow} onProblem={setToast}
-          onEditLast={() => { const last = [...messages].reverse().find((m) => m.authorId === user?.id && !m.system && !m.sticker); if (last) setEditingId(last.id); }} />}
+          onSend={sendMessage} onSticker={sendSticker} onPoll={() => setPollDraft({ channelId: active, form: newPoll() })} onTyping={typingNow} onProblem={setToast}
+          onEditLast={() => { const last = [...messages].reverse().find((m) => m.authorId === user?.id && !m.system && !m.sticker && !m.poll); if (last) setEditingId(last.id); }} />}
         </NestEmojis.Provider>
       </main>}
       {withMembers && <MemberPanel roster={roster} online={online} onProfile={(id) => void openUserProfile(id)} onMenu={openUserCtx} onClose={() => setShowMembers(false)} />}
@@ -1783,6 +1796,7 @@ export function App() {
       {addNest && <AddNest token={tokenRef.current} code={addNest.code} canCreate={canStartNest} profile={profile} onClose={() => setAddNest(null)}
         onDone={(id) => { setAddNest(null); if (inAviary) navigate("/"); void syncNests(id); }} />}
       {nestDialog === "invite" && nest && <InviteDialog token={tokenRef.current} nest={nest} onClose={() => setNestDialog(null)} />}
+      {pollDraft && <PollDialog start={pollDraft.form} onSend={(form) => sendPoll(pollDraft.channelId, form)} onClose={() => setPollDraft(null)} />}
       {nestDialog === "emojis" && nest && emojis && <EmojiManager token={tokenRef.current} nestName={nest.name} list={emojis} canManage={can("manage_emojis")} profile={profile} onChanged={loadEmojis} onClose={() => setNestDialog(null)} />}
       {nestDialog === "settings" && nest && <NestSettings token={tokenRef.current} nest={nest} roster={roster} myId={user?.id ?? ""} canEdit={can("manage_nest")} onDone={(text) => { setToast(text); void syncNests(); }}
         onGone={(text) => { nestRef.current = { id: "", closed: false }; void syncNests().then(() => setToast(text)); }} onClose={() => setNestDialog(null)} />}

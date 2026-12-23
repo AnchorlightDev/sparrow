@@ -220,6 +220,19 @@ const statements = [
   `CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id)`,
   `ALTER TABLE messages ADD COLUMN IF NOT EXISTS sticker_id uuid`,
   `ALTER TABLE messages ADD COLUMN IF NOT EXISTS sticker_name text`,
+  `CREATE TABLE IF NOT EXISTS polls (
+    message_id uuid PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+    options text[] NOT NULL,
+    multiple boolean NOT NULL DEFAULT false,
+    closes_at timestamptz NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS poll_votes (
+    message_id uuid NOT NULL REFERENCES polls(message_id) ON DELETE CASCADE,
+    user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    option integer NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (message_id, user_id, option)
+  )`,
   `CREATE TABLE IF NOT EXISTS nest_emojis (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,

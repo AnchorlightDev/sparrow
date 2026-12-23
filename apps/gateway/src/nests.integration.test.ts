@@ -325,6 +325,56 @@ async function login(who: string) {
     });
   });
 
+  describe("polls", () => {
+    const poll = { options: ["Tea", "Coffee", "Water"], multiple: false, hours: 24 };
+    const ask = (who: any, over: object = {}, content = "What to drink?") => { const nonce = Math.random().toString(36); who.send({ type: "message.send", channelId: id.general, content, nonce, poll: { ...poll, ...over } }); return who.wait((x: any) => x.nonce === nonce); };
+    const votes = (p: any) => p.options.map((o: any) => o.userIds.length);
+    it("sends one, counts a vote each, and lets people change their mind", async () => {
+      const ada = await login("ada"), bob = await login("bob"), cat = await login("cat");
+      await ada.join(id.general); await bob.join(id.general);
+      const { message } = await ask(ada);
+      expect(message).toMatchObject({ content: "What to drink?", poll: { multiple: false, options: [{ text: "Tea", userIds: [] }, { text: "Coffee" }, { text: "Water" }] } });
+      const vote = async (who: any, options: unknown) => { who.send({ type: "poll.vote", channelId: id.general, messageId: message.id, options }); return who.wait((x: any) => x.type === "message.poll" || x.type === "error"); };
+      expect(votes((await vote(bob, [1])).poll)).toEqual([0, 1, 0]);
+      expect(votes((await vote(bob, [0])).poll)).toEqual([1, 0, 0]);
+      expect((await vote(bob, [0, 1])).reason).toMatch(/just one/);
+      for (const bad of [[3], [-1], [0.5], ["0"]]) expect((await vote(bob, bad)).reason, String(bad)).toMatch(/not in the poll/);
+      expect(votes((await vote(bob, [])).poll)).toEqual([0, 0, 0]);
+      // Two clicks at once still leave one answer.
+      bob.send({ type: "poll.vote", channelId: id.general, messageId: message.id, options: [1] });
+      bob.send({ type: "poll.vote", channelId: id.general, messageId: message.id, options: [2] });
+      await bob.wait((x) => x.type === "message.poll"); await bob.wait((x) => x.type === "message.poll");
+      const saved = async () => (await call("GET", `/channels/${id.general}/messages`, "ada")).json.messages.find((x: any) => x.id === message.id).poll;
+      expect(votes(await saved()).reduce((a: number, b: number) => a + b)).toBe(1);
+      // Someone outside the nest cannot vote or end it, and the question cannot be changed.
+      cat.send({ type: "poll.vote", channelId: id.general, messageId: message.id, options: [0] });
+      cat.send({ type: "poll.end", channelId: id.general, messageId: message.id });
+      bob.send({ type: "poll.end", channelId: id.general, messageId: message.id });
+      expect((await bob.wait((x) => x.type === "error")).reason).toMatch(/your own polls/);
+      ada.send({ type: "message.edit", channelId: id.general, messageId: message.id, content: "Who is best?" });
+      expect((await ada.wait((x) => x.type === "error")).reason).toMatch(/cannot be edited/);
+      expect(votes(await saved()).reduce((a: number, b: number) => a + b)).toBe(1);
+      ada.send({ type: "poll.end", channelId: id.general, messageId: message.id });
+      await ada.wait((x) => x.type === "message.poll" && Date.parse(x.poll.closesAt) <= Date.now());
+      expect((await bob.wait((x) => x.type === "message.poll")).type).toBe("message.poll");
+      expect((await vote(bob, [0])).reason).toMatch(/ended/);
+    });
+    it("allows several answers when asked to, and checks the answers like any message", async () => {
+      const bob = await login("bob");
+      await bob.join(id.general);
+      const { message } = await ask(bob, { multiple: true }, "Pick some");
+      bob.send({ type: "poll.vote", channelId: id.general, messageId: message.id, options: [0, 2, 2] });
+      expect(votes((await bob.wait((x) => x.type === "message.poll")).poll)).toEqual([1, 0, 1]);
+      expect((await ask(bob, { options: ["Only one"] })).reason).toMatch(/two answers/);
+      expect((await ask(bob, {}, "")).reason).toMatch(/write something/);
+      await m.db.insert(m.blockedWords).values({ word: "zonk" });
+      await gateway.onBusEvent({ type: "settings" });
+      expect((await ask(bob, { options: ["Fine", "zonk"] }, "Another one")).reason).toMatch(/not allowed/);
+      await m.db.delete(m.blockedWords).where(eq(m.blockedWords.word, "zonk"));
+      await gateway.onBusEvent({ type: "settings" });
+    });
+  });
+
   describe("the Aviary", () => {
     it("is closed to everyone else, on every route", async () => {
       const printed: string = api.app.printRoutes({ commonPrefix: false });

@@ -4,6 +4,7 @@ import { customEmojiName } from "@sparrow/shared";
 import { fileHref } from "./api";
 import { CustomEmoji, StickerView } from "./customEmoji";
 import { EmojiPicker } from "./emoji";
+import { PollCard } from "./Polls";
 import { Avatar, IconFile, IconFlag, IconMore, IconPencil, IconReply, IconSmile, IconThread, IconTrash, dayOf, mentionsMe, renderRich, roleStyle, sizeOf, timeOf, whenOf } from "./ui";
 
 const GROUP_MS = 7 * 60 * 1000;
@@ -29,7 +30,8 @@ function Files({ files, onZoom }: { files: Attachment[]; onZoom: (a: Attachment)
 
 export function MessageList(p: {
   messages: ChatMessage[]; me: { id: string; username: string | null } | null; canManage: boolean; ignored: string[];
-  look: (id: string) => { color: string | null; avatarUrl: string | null };
+  look: (id: string) => { color: string | null; avatarUrl: string | null; name: string | null };
+  onVote: (m: ChatMessage, options: number[]) => void; onEndPoll: (m: ChatMessage) => void;
   hasMore: boolean; hasNewer: boolean; dividerId: string | null; target: { id: string; n: number } | null; atBottom: MutableRefObject<boolean>;
   editingId: string; intro: string; canThread: boolean;
   onOlder: () => void; onNewer: () => void; onBottom: () => void; onPresent: () => void; onJump: (id: string) => void;
@@ -138,6 +140,7 @@ export function MessageList(p: {
                     )}
                     {p.editingId === m.id ? <EditBox m={m} onDone={p.onEditDone} />
                       : (m.content || m.editedAt) && <div className="content">{renderRich(m.content, me?.username ?? null)}{m.editedAt && <span className="edited" title={whenOf(m.editedAt)}> (edited)</span>}</div>}
+                    {m.poll && <PollCard poll={m.poll} question={m.content} myId={me?.id ?? ""} nameOf={(id) => p.look(id).name ?? "Former member"} canEnd={mine || p.canManage} onVote={(o) => p.onVote(m, o)} onEnd={() => p.onEndPoll(m)} />}
                     {m.sticker && <StickerView sticker={m.sticker} />}
                     {!!m.attachments?.length && <Files files={m.attachments} onZoom={setZoom} />}
                     {!!m.reactions?.length && (
@@ -155,7 +158,7 @@ export function MessageList(p: {
                     <button className="msg-act" title="React" aria-label="React" onClick={() => setPicker(m.id)}><IconSmile /></button>
                     <button className="msg-act" title="Reply" aria-label="Reply" onClick={() => p.onReply(m)}><IconReply /></button>
                     {(p.canThread || m.thread) && <button className="msg-act" title={m.thread ? "Open thread" : "Start a thread"} aria-label="Thread" onClick={() => p.onThread(m)}><IconThread /></button>}
-                    {mine ? !m.sticker && <button className="msg-act" title="Edit" aria-label="Edit" onClick={() => p.onEditStart(m)}><IconPencil /></button>
+                    {mine ? !m.sticker && !m.poll && <button className="msg-act" title="Edit" aria-label="Edit" onClick={() => p.onEditStart(m)}><IconPencil /></button>
                       : <button className="msg-act" title="Report" aria-label="Report" onClick={() => p.onReport(m)}><IconFlag /></button>}
                     {(mine || p.canManage) && <button className="msg-act danger" title="Delete" aria-label="Delete" onClick={() => p.onDelete(m)}><IconTrash /></button>}
                     <button className="msg-act" title="More" aria-label="More" onClick={(e) => p.onMenu(e, m)}><IconMore /></button>

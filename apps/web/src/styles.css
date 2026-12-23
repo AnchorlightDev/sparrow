@@ -823,3 +823,24 @@ button.ws-name:hover { background: var(--sp-ui-selected); }
 .emoji-thumb { width: 32px; height: 32px; object-fit: contain; flex: none; }
 .sticker-thumb { width: 56px; height: 56px; object-fit: contain; flex: none; }
 .emoji-list .grow, .emoji-add .grow { flex: 1; min-width: 0; }
+
+/* ---------- polls ---------- */
+.poll { max-width: 440px; margin-top: 6px; }
+.poll-option { position: relative; display: flex; justify-content: space-between; gap: 12px; width: 100%; margin-bottom: 6px; padding: 9px 12px; overflow: hidden; border: 1px solid var(--sp-ui-border); border-radius: 10px; background: var(--sp-ui-surface); color: var(--sp-ui-text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.poll-option:disabled { cursor: default; }
+.poll-option:not(:disabled):hover, .poll-option.mine { border-color: var(--sp-ui-primary); }
+.poll-option.mine .poll-text, .poll-option.top .poll-text { font-weight: 600; }
+.poll-bar { position: absolute; inset: 0 auto 0 0; background: var(--sp-ui-selected); transition: width 0.25s; }
+.poll-text, .poll-n { position: relative; }
+.poll-text { min-width: 0; overflow-wrap: anywhere; }
+.poll-n { flex: none; color: var(--sp-ui-text-muted); }
+.poll-names { margin: -2px 0 8px 12px; overflow-wrap: anywhere; }
+.poll-foot { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 2px 0 0; }
+.poll-answers { margin: 0 0 12px; padding: 0; border: 0; }
+.poll-answers .inline { margin-bottom: 6px; }
+.reader-poll { margin: 4px 0; padding-left: 20px; }
+@media (prefers-reduced-motion: reduce) { .poll-bar { transition: none; } }
+.check-row { display: flex; align-items: center; gap: 8px; margin: 4px 0 10px; font-size: 14px; }
+.poll-answers legend { margin-bottom: 6px; padding: 0; color: var(--sp-ui-text-muted); font-size: 13px; }
+.poll-answers .inline > :only-child { grid-column: 1 / -1; }
+.composer textarea::placeholder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,3 +1,5 @@
+import type { Poll, PollDraft } from "./poll";
+
 // The realtime protocol shared by the gateway and every client.
 // Keep this the single source of truth so the services cannot drift apart.
 
@@ -43,6 +45,7 @@ export interface ChatMessage {
   replyTo?: ReplyPreview | null;
   attachments?: Attachment[];
   sticker?: MessageSticker | null;
+  poll?: Poll | null;
   thread?: ThreadSummary | null;
   pingsAll?: boolean; // an @everyone or @here that really notified people
 }
@@ -59,7 +62,9 @@ export type ClientMessage =
   | { type: "auth"; token: string }
   | { type: "channel.join"; channelId: string }
   | { type: "channel.ack"; channelId: string; messageId: string }
-  | { type: "message.send"; channelId: string; content: string; nonce?: string; replyToId?: string; replyPing?: boolean; attachmentIds?: string[]; stickerId?: string }
+  | { type: "message.send"; channelId: string; content: string; nonce?: string; replyToId?: string; replyPing?: boolean; attachmentIds?: string[]; stickerId?: string; poll?: PollDraft }
+  | { type: "poll.vote"; channelId: string; messageId: string; options: number[] } // all of your choices, [] to take them back
+  | { type: "poll.end"; channelId: string; messageId: string }
   | { type: "message.edit"; channelId: string; messageId: string; content: string }
   | { type: "message.react"; channelId: string; messageId: string; emoji: string }
   | { type: "message.pin"; channelId: string; messageId: string; pinned: boolean }
@@ -77,6 +82,7 @@ export type ServerMessage =
   | { type: "message.new"; message: ChatMessage; nonce?: string }
   | { type: "message.edited"; channelId: string; messageId: string; content: string; editedAt: string }
   | { type: "message.reactions"; channelId: string; messageId: string; reactions: ReactionCount[] }
+  | { type: "message.poll"; channelId: string; messageId: string; poll: Poll }
   | { type: "message.pinned"; channelId: string; messageId: string; pinned: boolean }
   | { type: "message.deleted"; channelId: string; messageId: string }
   | { type: "message.thread"; channelId: string; messageId: string; thread: ThreadSummary }
