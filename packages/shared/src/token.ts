@@ -12,6 +12,15 @@ export interface TokenPayload {
   scope?: string; // undefined = full session; "mfa" = pre-2FA challenge token
 }
 
+// The API and the gateway must be given the same secret. In production, refuse to
+// start without a proper one: a release that has lost it then fails and the
+// running version stays up, instead of signing everyone out with a known secret.
+export function tokenSecret(env: Record<string, string | undefined> = process.env): string {
+  const secret = env.GATEWAY_TOKEN_SECRET ?? "";
+  if (env.NODE_ENV === "production" && secret.length < 32) throw new Error("GATEWAY_TOKEN_SECRET is missing or shorter than 32 characters. Set the same value on the API and the gateway.");
+  return secret || "dev-secret";
+}
+
 function b64url(input: string): string {
   return Buffer.from(input).toString("base64url");
 }

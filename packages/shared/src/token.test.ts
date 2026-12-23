@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { signToken, verifyToken, fileUrl, verifyFileUrl, type TokenPayload } from "./token";
+import { signToken, verifyToken, fileUrl, verifyFileUrl, type TokenPayload, tokenSecret } from "./token";
 
 const SECRET = "test-secret-key";
 const base: TokenPayload = { userId: "u1", displayName: "Ada", exp: Date.now() + 60_000 };
@@ -40,4 +40,13 @@ describe("file links", () => {
     expect(verifyFileUrl("f1", exp, sig, "other", now)).toBe(false);
   });
   it("expires", () => expect(verifyFileUrl("f1", exp, sig, SECRET, now + 3 * 86_400_000)).toBe(false));
+});
+
+describe("tokenSecret", () => {
+  it("will not run in production without a proper secret", () => {
+    const long = "s".repeat(32);
+    for (const bad of [undefined, "", "change-me-too"]) expect(() => tokenSecret({ NODE_ENV: "production", GATEWAY_TOKEN_SECRET: bad })).toThrow(/missing or shorter/);
+    expect(tokenSecret({ NODE_ENV: "production", GATEWAY_TOKEN_SECRET: long })).toBe(long);
+    expect(tokenSecret({})).toBe("dev-secret");
+  });
 });

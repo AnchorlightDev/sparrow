@@ -5,7 +5,7 @@ import {
   db, client, attachments, auditLog, blockedWords, channels, eventReplies, events, memberships, messageReactions, messages, nestEmojis, polls, pollVotes, readStates, sessions as signIns, users, workspaces,
   groupReactions, loadAccess, loadMessage, loadMessages, loadPoll, notifyPeople, threadSummary, type Access
 } from "@sparrow/db";
-import { verifyToken } from "@sparrow/shared/token";
+import { tokenSecret, verifyToken } from "@sparrow/shared/token";
 import type { AutoMod, BusEvent, ClientMessage, PresenceEntry, PresenceStatus, ServerMessage } from "@sparrow/shared";
 import {
   BUS_CHANNEL, MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, MAX_POLL_QUESTION, PRESENCE_STATUSES,
@@ -20,7 +20,7 @@ import {
 // through permsIn, canSee and mayPost rather than reading a role directly.
 
 const PORT = Number(process.env.GATEWAY_PORT ?? 3002);
-const SECRET = process.env.GATEWAY_TOKEN_SECRET ?? "dev-secret";
+const SECRET = tokenSecret();
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 // Never let a stray DB error or rejected promise crash the gateway and drop
