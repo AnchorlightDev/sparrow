@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry, PresenceStatus } from "@sparrow/shared";
-import { canPostIn, hasPerm, isAviaryStaff, isStaff as permIsStaff, PERMISSIONS } from "@sparrow/shared";
+import { hasPerm, isAviaryStaff, isStaff as permIsStaff, PERMISSIONS } from "@sparrow/shared";
 import { register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createChannel, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
 import { Composer, clearDrafts, draftFor, type Draft } from "./Composer";
 import { MessageList } from "./MessageList";
@@ -1445,7 +1445,7 @@ export function App() {
   const channelTitle = parent ? activeName : `#${activeName}`;
   const threads = channels.filter((c) => c.kind === "thread" && c.parentId === active);
   const isAnnouncement = activeChannel?.kind === "announcement";
-  const canPost = !!user?.emailVerified && !!activeChannel && canPostIn(perms, { kind: activeChannel.kind, visibility: activeChannel.visibility ?? "public" });
+  const canPost = !!user?.emailVerified && !!activeChannel?.canPost;
   const canThread = canPost && activeChannel?.kind !== "thread";
   const byId = new Map(roster.map((r) => [r.id, r]));
   const can = (key: string) => hasPerm(perms, key);
@@ -1603,7 +1603,7 @@ export function App() {
           const row = (c: Channel) => (
             <button key={c.id} className={`channel${c.id === active && !inAviary ? " active" : ""}${c.unread ? " unread" : ""}${c.kind === "thread" ? " thread" : ""}`} onClick={() => { if (inAviary) navigate("/"); setNavOpen(false); joinChannel(c.id); }}>
               <span className="ch-name">{c.kind === "thread" ? <IconThread /> : c.kind === "announcement" ? "\u{1F4E3}" : "#"} {c.name}</span>
-              {c.visibility === "staff" && c.kind !== "thread" && <span className="ch-lock" title="Staff only">🔒</span>}
+              {!!c.visibility && c.visibility !== "public" && c.kind !== "thread" && <span className="ch-lock" title={c.visibility === "staff" ? "Staff only" : "Only some roles"}>🔒</span>}
               {c.mentions ? <span className="badge" title={`${c.mentions} mentions`}>{c.mentions > 99 ? "99+" : c.mentions}</span> : null}
             </button>
           );
@@ -1711,7 +1711,7 @@ export function App() {
           </div>
         )}
         {active && <Composer key={`${active}:${composerKey}`} channelId={active} token={tokenRef.current} roster={roster} mayPingAll={can("mention_everyone")} disabled={!canPost}
-          placeholder={canPost ? `Message ${channelTitle}` : !user?.emailVerified ? "Verify your email to start chatting" : "Only staff can post in this channel"}
+          placeholder={canPost ? `Message ${channelTitle}` : !user?.emailVerified ? "Verify your email to start chatting" : isAnnouncement ? "Only some people can post announcements" : "Your role cannot post in this channel"}
           onSend={sendMessage} onTyping={typingNow} onProblem={setToast}
           onEditLast={() => { const last = [...messages].reverse().find((m) => m.authorId === user?.id && !m.system); if (last) setEditingId(last.id); }} />}
       </main>}

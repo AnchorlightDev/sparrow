@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { AUTOMOD_MUTES, type AutoMod, type PresenceEntry, type PresenceStatus } from "@sparrow/shared";
-import { adminAudit, getAutoMod, saveAutoMod, channelPins, deleteChannel, searchMessages, updateChannel, type AuditEntry, type Channel, type PinnedMessage, type RosterMember, type SearchResult, type PendingWarning, type Warning } from "./api";
+import { adminAudit, getAutoMod, getRoles, saveAutoMod, channelPins, deleteChannel, searchMessages, updateChannel, type AuditEntry, type Channel, type PinnedMessage, type Role, type RosterMember, type SearchResult, type PendingWarning, type Warning } from "./api";
 import { Avatar, STATUS_LABEL, roleStyle, whenOf } from "./ui";
 
 export const errorText = (e: unknown, fallback: string) => { const t = e instanceof Error ? e.message : fallback; return t.charAt(0).toUpperCase() + t.slice(1); };
@@ -80,6 +80,19 @@ export function StatusPicker({ status, custom, onSave, onClose }: { status: Pres
 }
 
 // ---------- channels ----------
+// Tick the roles that may do something. Roles with every permission are always allowed.
+function RolePicker({ label, roles, value, onChange }: { label: string; roles: Role[] | null; value: string[]; onChange: (v: string[]) => void }) {
+  if (!roles) return <p className="muted small">Loading roles...</p>;
+  return (
+    <fieldset className="role-picker"><legend>{label}</legend>
+      {roles.map((r) => {
+        const always = r.permissions.includes("administrator");
+        return <label key={r.id}><input type="checkbox" checked={always || value.includes(r.name)} disabled={always} onChange={(e) => onChange(e.target.checked ? [...value, r.name] : value.filter((n) => n !== r.name))} /> {r.label}{always && <span className="muted"> (always)</span>}</label>;
+      })}
+    </fieldset>
+  );
+}
+
 export function ChannelSettings({ token, channel, channels, canStaff, onDone, onDeleted, onClose }: {
   token: string; channel: Channel; channels: Channel[]; canStaff: boolean; onDone: (text: string) => void; onDeleted: () => void; onClose: () => void;
 }) {
@@ -89,7 +102,12 @@ export function ChannelSettings({ token, channel, channels, canStaff, onDone, on
   const [topic, setTopic] = useState(channel.topic ?? "");
   const [category, setCategory] = useState(channel.category ?? "");
   const [kind, setKind] = useState(channel.kind);
-  const [staff, setStaff] = useState(channel.visibility === "staff");
+  const [sees, setSees] = useState(channel.visibility ?? "public");
+  const [viewRoles, setViewRoles] = useState(channel.viewRoles ?? []);
+  const [limitPosting, setLimitPosting] = useState(!!channel.postRoles);
+  const [postRoles, setPostRoles] = useState(channel.postRoles ?? []);
+  const [roles, setRoles] = useState<Role[] | null>(null);
+  useEffect(() => { if (!thread) getRoles(token).then(setRoles, (e) => setErr(errorText(e, "Could not load roles"))); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [slow, setSlow] = useState(channel.slowMode ?? 0);
   const [confirm, setConfirm] = useState(false);
   const [err, setErr] = useState("");
@@ -105,7 +123,7 @@ export function ChannelSettings({ token, channel, channels, canStaff, onDone, on
     setBusy(false);
   });
   const save = () => run(async () => {
-    await updateChannel(token, channel.id, { name, topic: topic.trim() || null, slowModeSeconds: slow, ...(thread ? {} : { category: category.trim() || null, kind, visibility: staff ? "staff" : "public" }) });
+    await updateChannel(token, channel.id, { name, topic: topic.trim() || null, slowModeSeconds: slow, ...(thread ? {} : { category: category.trim() || null, kind, ...(general ? {} : { visibility: sees, ...(sees === "roles" ? { viewRoles } : {}) }), postRoles: limitPosting ? postRoles : null }) });
     onDone("Channel updated."); onClose();
   });
 
@@ -115,14 +133,20 @@ export function ChannelSettings({ token, channel, channels, canStaff, onDone, on
       {!thread && <>
         <label className="field"><span>Topic</span><textarea className="input" rows={2} maxLength={300} value={topic} placeholder="What is this channel for?" onChange={(e) => setTopic(e.target.value)} /></label>
         <label className="field"><span>Category</span><input className="input" list="sp-cat-list" value={category} placeholder="None" onChange={(e) => setCategory(e.target.value)} /></label>
-        <label className="field"><span>Type</span><select className="input" value={kind} onChange={(e) => setKind(e.target.value)}><option value="text">Text</option><option value="announcement">Announcement (only staff can post)</option></select></label>
+        <label className="field"><span>Type</span><select className="input" value={kind} onChange={(e) => setKind(e.target.value)}><option value="text">Text</option><option value="announcement">Announcement</option></select></label>
       </>}
       <label className="field"><span>Slow mode</span>
         <select className="input" value={slow} onChange={(e) => setSlow(Number(e.target.value))}>
           {[...new Set([0, 5, 10, 30, 60, 300, 900, 3600, 21600, slow])].sort((a, b) => a - b).map((s) => <option key={s} value={s}>{s === 0 ? "Off" : s < 60 ? `${s} seconds` : s < 3600 ? `${s / 60} min` : `${s / 3600} h`}</option>)}
         </select>
       </label>
-      {!thread && canStaff && !general && <label className="staff-toggle"><input type="checkbox" checked={staff} onChange={(e) => setStaff(e.target.checked)} /> Staff only (also hides its threads)</label>}
+      {!thread && !general && <label className="field"><span>Who can see it</span>
+        <select className="input" value={sees} onChange={(e) => setSees(e.target.value)}><option value="public">Everyone in the nest</option>{canStaff && <option value="staff">Staff only</option>}<option value="roles">Only some roles</option></select></label>}
+      {sees === "roles" && !thread && !general && <RolePicker label="Roles that can see it" roles={roles} value={viewRoles} onChange={setViewRoles} />}
+      {!thread && <label className="field"><span>Who can post</span>
+        <select className="input" value={limitPosting ? "roles" : ""} onChange={(e) => setLimitPosting(!!e.target.value)}><option value="">{kind === "announcement" ? "People who can manage messages" : "Everyone who can see it"}</option><option value="roles">Only some roles</option></select></label>}
+      {limitPosting && !thread && <RolePicker label="Roles that can post" roles={roles} value={postRoles} onChange={setPostRoles} />}
+      {!thread && (sees !== "public" || limitPosting) && <p className="muted small">The same goes for its threads.</p>}
       {!thread && siblings.length > 1 && <div className="order-row"><span className="muted small">Position in the list</span><button className="ghost" disabled={busy || index <= 0} onClick={() => move(-1)}>Move up</button><button className="ghost" disabled={busy || index >= siblings.length - 1} onClick={() => move(1)}>Move down</button></div>}
       {err && <p className="error small">{err}</p>}
       <button className="button block" disabled={busy || !name.trim()} onClick={save}>Save changes</button>

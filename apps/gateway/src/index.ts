@@ -76,8 +76,8 @@ const isBlocked = (text: string, nest: string) => containsBlockedWord(text, [...
 // ---------- access ----------
 const inNest = (s: Session, nest: string) => !!s.nests.get(nest)?.active;
 const permsIn = (s: Session, ch: { workspaceId: string }) => s.nests.get(ch.workspaceId)?.perms ?? [];
-const canSee = (s: Session, ch: Channel) => inNest(s, ch.workspaceId) && canViewChannel(permsIn(s, ch), ch);
-const mayPost = (s: Session, ch: Channel) => canSee(s, ch) && canPostIn(permsIn(s, ch), ch);
+const canSee = (s: Session, ch: Channel) => { const a = s.nests.get(ch.workspaceId); return !!a?.active && canViewChannel(a, ch); };
+const mayPost = (s: Session, ch: Channel) => { const a = s.nests.get(ch.workspaceId); return !!a?.active && canPostIn(a, ch); };
 
 // ---------- sending ----------
 function send(socket: WebSocket, msg: ServerMessage) {
@@ -212,7 +212,7 @@ async function resolvePings(session: Session, channel: Channel, content: string,
     for (const u of people) {
       const a = by.get(u.id);
       const hit = everyone || online.has(u.id) || u.id === replyAuthor || (!!u.username && found.usernames.includes(u.username));
-      if (hit && u.id !== session.userId && a?.active && canViewChannel(a.perms, channel)) ids.add(u.id);
+      if (hit && u.id !== session.userId && a?.active && canViewChannel(a, channel)) ids.add(u.id);
     }
   }
   return { ids, pingsAll: everyone || here };
@@ -230,7 +230,7 @@ async function handleSend(session: Session, msg: Extract<ClientMessage, { type: 
 
   const channel = await channelById(msg.channelId);
   if (!channel || !canSee(session, channel)) return refuse("that channel is not available");
-  if (!mayPost(session, channel)) return refuse("this is an announcement channel, only staff can post");
+  if (!mayPost(session, channel)) return refuse(channel.postRoles ? "only some roles can post in this channel" : "this is an announcement channel, only staff can post");
   const block = await postingBlock(session, channel.workspaceId);
   if (block) return refuse(block);
   if (isBlocked(content, channel.workspaceId)) return refuse("your message contains a word that is not allowed here");

@@ -198,6 +198,78 @@ async function login(who: string) {
       expect((await bob.say(id.general, "https://example.com again")).type).toBe("message.new");
     });
 
+    it("limits a channel to chosen roles, on every route", async () => {
+      const role = async (label: string, permissions: string[]) => (await call("POST", "/admin/roles", "ada", { label, permissions, rank: 5 }, id.nest)).json.role;
+      const builder = await role("Builder", ["manage_channels"]);
+      const ch = (await call("POST", "/channels", "ada", { name: "plans" }, id.nest)).json.channel.id;
+      const patch = (body: unknown, who = "ada") => call("PATCH", `/channels/${ch}`, who, body);
+      const sync = () => gateway.onBusEvent({ type: "channels", nestId: id.nest });
+      const give = async (name: string) => { await call("POST", `/admin/members/${id.bob}/role`, "ada", { role: name }, id.nest); await gateway.onBusEvent({ type: "user", userId: id.bob }); };
+      const bob = await login("bob"), ada = await login("ada");
+      await bob.join(ch); await ada.join(ch);
+      const said = (await ada.say(ch, "secret plans @bob")).message;
+      const thread = (await call("POST", `/channels/${ch}/threads`, "ada", { messageId: said.id, name: "inner" })).json.channel.id;
+
+      for (const viewRoles of [[], ["nobody"], undefined, "builder"]) expect((await patch({ visibility: "roles", viewRoles })).status).toBe(400);
+      expect((await call("PATCH", `/channels/${id.general}`, "ada", { visibility: "roles", viewRoles: ["builder"] })).status).toBe(400);
+      expect((await patch({ visibility: "roles", viewRoles: ["builder", "constructor"] })).json.channel).toMatchObject({ viewRoles: ["builder"], canPost: true });
+      await sync();
+      const hidden = async () => {
+        for (const c of [ch, thread]) {
+          expect((await call("GET", `/channels/${c}/messages`, "bob")).status).toBe(404);
+          expect((await call("GET", `/channels/${c}/pins`, "bob")).status).toBe(404);
+          expect((await bob.join(c)).type).toBe("error");
+          expect((await bob.say(c, "let me in")).reason).toMatch(/not available/);
+        }
+        expect((await call("GET", "/channels", "bob", undefined, id.nest)).json.channels.map((c: any) => c.id)).not.toEqual(expect.arrayContaining([ch]));
+        expect((await call("GET", "/search?q=secret", "bob", undefined, id.nest)).json.results).toEqual([]);
+        expect((await call("POST", "/reports", "bob", { messageId: said.id, reason: "probing" })).status).toBe(404);
+        expect((await call("GET", "/nests", "bob")).json.nests.find((n: any) => n.id === id.nest).mentions).toBe(0);
+      };
+      await hidden();
+      bob.seen.length = 0;
+      await ada.say(ch, "more secret plans @bob");
+      await ada.say(id.general, "all clear");
+      await bob.wait((x) => x.type === "channel.activity" && x.channelId === id.general);
+      expect(JSON.stringify(bob.seen)).not.toContain("more secret");
+
+      await give("builder");
+      expect((await bob.join(ch)).messages.map((x: any) => x.content)).toContain("more secret plans @bob");
+      expect((await bob.join(thread)).type).toBe("history");
+      expect((await call("GET", "/search?q=secret", "bob", undefined, id.nest)).json.results).toHaveLength(2);
+      expect((await patch({ visibility: "roles", viewRoles: ["member"] }, "bob")).status).toBe(403); // would lock himself out
+      expect((await patch({ visibility: "staff" }, "bob")).status).toBe(403);
+
+      // Seeing without posting.
+      expect((await patch({ visibility: "public", postRoles: [] })).status).toBe(400);
+      expect((await patch({ visibility: "public", postRoles: ["builder"] })).status).toBe(200);
+      await sync();
+      expect((await bob.say(thread, "allowed")).type).toBe("message.new");
+      await give("member");
+      for (const c of [ch, thread]) expect((await bob.say(c, "not allowed")).reason).toMatch(/only some roles/);
+      expect((await call("POST", `/channels/${ch}/threads`, "bob", { messageId: said.id })).status).toBe(403);
+      const seen = (await call("GET", "/channels", "bob", undefined, id.nest)).json.channels.find((c: any) => c.id === ch);
+      expect(seen.canPost).toBe(false);
+      expect(seen).not.toHaveProperty("postRoles"); // members are not told which roles
+      // Chosen roles also open up an announcement channel.
+      await patch({ kind: "announcement", postRoles: ["member"] });
+      expect((await bob.say(ch, "my news")).type).toBe("message.new");
+      await patch({ postRoles: null });
+      expect((await bob.say(ch, "my news")).reason).toMatch(/announcement/);
+
+      // A new role with an old name gets nothing from the old one.
+      await patch({ visibility: "roles", viewRoles: ["builder"] });
+      expect((await call("DELETE", `/admin/roles/${builder.id}`, "ada", undefined, id.nest)).status).toBe(200);
+      const again = await role("Builder", []);
+      await give("builder");
+      await hidden();
+      expect((await call("GET", `/channels/${ch}/messages`, "ada")).status).toBe(200); // the owner always can
+      await give("member");
+      await call("DELETE", `/admin/roles/${again.id}`, "ada", undefined, id.nest);
+      expect((await call("DELETE", `/channels/${ch}`, "ada")).status).toBe(200);
+      await sync();
+    });
+
     it("bans from one nest only, and a new invite does not undo it", async () => {
       expect((await call("POST", `/admin/members/${id.ada}/ban`, "bob", {}, id.nest)).status).toBe(403);
       const bob = await login("bob"); await bob.join(id.general);

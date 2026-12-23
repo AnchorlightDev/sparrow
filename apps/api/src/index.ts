@@ -347,9 +347,9 @@ app.post("/reports", { preHandler: requireVerified }, async (req, reply) => {
   let reported: string | null = reportedUserId ?? null, snapshot: string | null = null, workspaceId: string | null = null;
   if (messageId) {
     // Only messages the reporter can see, so a report cannot probe staff channels or other nests.
-    const [m] = await db.select({ authorId: messages.authorId, content: messages.content, visibility: channels.visibility, workspaceId: channels.workspaceId }).from(messages).innerJoin(channels, eq(messages.channelId, channels.id)).where(eq(messages.id, messageId));
+    const [m] = await db.select({ authorId: messages.authorId, content: messages.content, visibility: channels.visibility, viewRoles: channels.viewRoles, workspaceId: channels.workspaceId }).from(messages).innerJoin(channels, eq(messages.channelId, channels.id)).where(eq(messages.id, messageId));
     const access = m && await accessTo(userId(req), m.workspaceId);
-    if (!m || !access?.active || !canViewChannel(access.perms, m)) return reply.code(404).send({ error: "that message is no longer there" });
+    if (!m || !access?.active || !canViewChannel(access, m)) return reply.code(404).send({ error: "that message is no longer there" });
     reported = m.authorId; snapshot = m.content; workspaceId = m.workspaceId;
   } else {
     const access = await loadNest(req);
@@ -472,6 +472,8 @@ app.delete("/admin/roles/:id", { preHandler: requirePermission("manage_roles") }
   // Move anyone holding this role back to member.
   await db.update(memberships).set({ role: "member" }).where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.role, role.name)));
   await db.delete(roles).where(eq(roles.id, id));
+  // Forget it in channel lists too, or a new role with the same name would inherit its access.
+  await db.update(channels).set({ viewRoles: sql`array_remove(${channels.viewRoles}, ${role.name})`, postRoles: sql`array_remove(${channels.postRoles}, ${role.name})` }).where(eq(channels.workspaceId, workspaceId));
   await audit(req, "role.delete", role.label);
   await publish({ type: "roles", nestId: workspaceId });
   return { ok: true };

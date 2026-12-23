@@ -51,15 +51,30 @@ export function cleanPermissions(input: unknown): string[] {
   return [...set];
 }
 
-// Who can open a channel. Every read path (list, history, search, pins, files)
-// must go through this so a staff channel cannot leak from a side door.
-export function canViewChannel(perms: string[], channel: { visibility: string }): boolean {
-  return channel.visibility !== "staff" || hasPerm(perms, "view_staff_channels");
+// Who someone is in one nest, as far as channels care. "active" is false for
+// people who are banned or whose nest is closed, and they can open nothing.
+export interface Viewer { role: string; perms: string[]; active?: boolean; }
+export interface ChannelRules {
+  kind: string;
+  visibility: string; // "public" | "staff" | "roles"
+  viewRoles?: string[] | null; // role keys, used when visibility is "roles"
+  postRoles?: string[] | null; // role keys, or null for the channel type's own rule
 }
 
-// Announcement channels are read-only except for people who manage messages.
-export function canPostIn(perms: string[], channel: { kind: string; visibility: string }): boolean {
-  return canViewChannel(perms, channel) && (channel.kind !== "announcement" || hasPerm(perms, "manage_messages"));
+// Who can open a channel. Every read path (list, history, search, pins, files)
+// must go through this so a hidden channel cannot leak from a side door.
+export function canViewChannel(who: Viewer, channel: Omit<ChannelRules, "kind" | "postRoles">): boolean {
+  if (who.active === false) return false;
+  if (channel.visibility === "roles") return hasPerm(who.perms, "administrator") || !!channel.viewRoles?.includes(who.role);
+  return channel.visibility !== "staff" || hasPerm(who.perms, "view_staff_channels");
+}
+
+// Chosen roles win over the channel type. Without them, announcement channels
+// are for people who manage messages, and anyone who can see the rest can post.
+export function canPostIn(who: Viewer, channel: ChannelRules): boolean {
+  if (!canViewChannel(who, channel)) return false;
+  if (channel.postRoles) return hasPerm(who.perms, "administrator") || channel.postRoles.includes(who.role);
+  return channel.kind !== "announcement" || hasPerm(who.perms, "manage_messages");
 }
 
 // ---------- the Aviary ----------

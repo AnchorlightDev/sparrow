@@ -1,6 +1,6 @@
 // Nests: making, joining, leaving and looking after them.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { and, asc, desc, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, lt, or, sql, inArray } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { db, accessTo, appSettings, channels, invites, loadAccess, memberships, publish, roles, users, workspaces } from "@sparrow/db";
 import { canViewChannel, hasPerm, isAviaryStaff } from "@sparrow/shared";
@@ -82,18 +82,19 @@ export function registerNests(app: FastifyInstance): void {
     const access = new Map((await loadAccess({ userIds: [me] })).filter((a) => !a.banned).map((a) => [a.workspaceId, a]));
     const rows = await db.select().from(workspaces).innerJoin(memberships, eq(memberships.workspaceId, workspaces.id)).where(eq(memberships.userId, me)).orderBy(asc(memberships.joinedAt), asc(workspaces.createdAt));
     const activity = (await db.execute(sql`
-      select c.workspace_id as nest, c.visibility, coalesce(rs.mention_count, 0)::int as mentions,
+      select c.workspace_id as nest, c.id, coalesce(rs.mention_count, 0)::int as mentions,
         exists (select 1 from messages m where m.channel_id = c.id and m.deleted_at is null and not m.system and m.author_id <> ${me}
           and m.created_at > coalesce(rs.last_read_at, greatest(mb.joined_at, w.read_tracking_since))) as unread
       from memberships mb join workspaces w on w.id = mb.workspace_id join channels c on c.workspace_id = w.id
       left join read_states rs on rs.channel_id = c.id and rs.user_id = mb.user_id
-      where mb.user_id = ${me}`)) as unknown as { nest: string; visibility: string; mentions: number; unread: boolean }[];
+      where mb.user_id = ${me}`)) as unknown as { nest: string; id: string; mentions: number; unread: boolean }[];
     const creation = await nestCreation();
+    const open = new Set((access.size ? await db.select().from(channels).where(inArray(channels.workspaceId, [...access.keys()])) : []).filter((c) => canViewChannel(access.get(c.workspaceId)!, c)).map((c) => c.id));
     return {
       canCreate: creation === "everyone" || isAviaryStaff(appRoleOf(req)),
       nests: rows.filter((r) => access.has(r.workspaces.id)).map(({ workspaces: w }) => {
         const a = access.get(w.id)!;
-        const seen = a.active ? activity.filter((x) => x.nest === w.id && canViewChannel(a.perms, x)) : [];
+        const seen = activity.filter((x) => x.nest === w.id && open.has(x.id));
         return {
           id: w.id, name: w.name, description: w.description, home: w.slug === HOME_SLUG, owner: a.owner, closed: a.closed, closedReason: w.closedReason,
           unread: seen.some((x) => x.unread), mentions: seen.reduce((n, x) => n + Number(x.mentions), 0)

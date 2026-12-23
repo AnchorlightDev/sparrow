@@ -778,3 +778,7 @@ button.ws-name:hover { background: var(--sp-ui-selected); }
   .admin-list li.with-warnings { flex-wrap: nowrap; }
   .with-warnings > .admin-row-main, .with-warnings > .warnings { flex: none; }
 }
+
+.role-picker { display: flex; flex-wrap: wrap; gap: 8px 18px; border: 0; border-left: 2px solid var(--sp-ui-border); margin: 0 0 14px; padding: 0 0 0 12px; font-size: 14px; }
+.role-picker legend { float: left; width: 100%; padding: 0; margin-bottom: 2px; font-size: 13px; color: var(--sp-ui-text-muted); }
+.role-picker input { accent-color: var(--sp-ui-primary); }

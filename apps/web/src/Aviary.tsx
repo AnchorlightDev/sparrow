@@ -215,7 +215,7 @@ function NestView({ id, api, keeper, me, stamp, ask, suspend, read, back }: Shar
       <h3>Channels</h3>
       <p className="muted small">Opening a channel here is written to the Aviary log.</p>
       <ul className="aviary-list tight">{channels.map((c) => (
-        <li key={c.id}><span className="grow">{c.kind === "thread" ? "Thread: " : "#"}{c.name}{c.visibility === "staff" && <span className="note">staff only</span>}</span><span className="muted small">{c.messages} messages</span><button className="ghost" onClick={() => read({ id: c.id, name: c.name })}>Read</button></li>
+        <li key={c.id}><span className="grow">{c.kind === "thread" ? "Thread: " : "#"}{c.name}{c.visibility !== "public" && <span className="note">{c.visibility === "staff" ? "staff only" : "some roles only"}</span>}</span><span className="muted small">{c.messages} messages</span><button className="ghost" onClick={() => read({ id: c.id, name: c.name })}>Read</button></li>
       ))}</ul>
       <h3>Flock</h3>
       <ul className="aviary-list tight">{members.map((m) => {

@@ -17,7 +17,7 @@ export interface AuthUser { id: string; email: string; username: string | null; 
 export interface AuthResult { token: string; user: AuthUser; }
 export interface AuthChallenge { mfaRequired?: boolean; enrollRequired?: boolean; mfaToken?: string; token?: string; user?: AuthUser; methods?: string[]; }
 export interface EnableResult { token: string; user: AuthUser; recoveryCodes: string[]; }
-export interface Channel { id: string; name: string; kind: string; slowMode?: number; category?: string | null; visibility?: string; topic?: string | null; position?: number; parentId?: string | null; parentMessageId?: string | null; unread?: number; mentions?: number; }
+export interface Channel { id: string; name: string; kind: string; slowMode?: number; category?: string | null; visibility?: string; topic?: string | null; position?: number; parentId?: string | null; parentMessageId?: string | null; unread?: number; mentions?: number; canPost?: boolean; viewRoles?: string[] | null; postRoles?: string[] | null; }
 
 async function request<T>(path: string, opts: { method?: string; body?: unknown; token?: string } = {}): Promise<T> {
   const headers: Record<string, string> = {};
@@ -180,7 +180,7 @@ export function setMemberRole(token: string, id: string, role: string): Promise<
   return request(`/admin/members/${id}/role`, { method: "POST", body: { role }, token });
 }
 
-export interface ChannelPatch { name?: string; topic?: string | null; category?: string | null; kind?: string; visibility?: string; slowModeSeconds?: number; position?: number; }
+export interface ChannelPatch { name?: string; topic?: string | null; category?: string | null; kind?: string; visibility?: string; viewRoles?: string[]; postRoles?: string[] | null; slowModeSeconds?: number; position?: number; }
 export async function updateChannel(token: string, id: string, body: ChannelPatch): Promise<Channel> {
   return (await request<{ channel: Channel }>(`/channels/${id}`, { method: "PATCH", body, token })).channel;
 }

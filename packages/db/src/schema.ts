@@ -100,7 +100,9 @@ export const channels = pgTable("channels", {
   kind: text("kind").notNull().default("text"),
   slowModeSeconds: integer("slow_mode_seconds").notNull().default(0),
   category: text("category"),
-  visibility: text("visibility").notNull().default("public"),
+  visibility: text("visibility").notNull().default("public"), // "public" | "staff" | "roles"
+  viewRoles: text("view_roles").array(), // role names, when visibility is "roles"
+  postRoles: text("post_roles").array(), // role names, null = the usual rule for its kind
   topic: text("topic"),
   position: integer("position").notNull().default(0),
   // Threads are channels with kind "thread" that hang off a parent channel.

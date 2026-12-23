@@ -9,7 +9,7 @@ import {
   db, attachments, auditLog, channels, memberships, messages, roles, users,
   loadMessages, publish, toAttachment
 } from "@sparrow/db";
-import { canPostIn, canViewChannel, hasPerm, isSearchable, parseSearch, MAX_UPLOAD_BYTES } from "@sparrow/shared";
+import { canPostIn, canViewChannel, hasPerm, isSearchable, parseSearch, MAX_UPLOAD_BYTES, type Viewer } from "@sparrow/shared";
 import { fileUrl, verifyFileUrl } from "@sparrow/shared/token";
 import { UUID, accessOf, audit, body, cleanText, enterNest, params, query, requireAuth, requireMember, requirePermission, requireVerified, userId } from "./access.js";
 import { env } from "./env.js";
@@ -20,7 +20,9 @@ const MAX_UNSENT = 30;
 
 type Channel = typeof channels.$inferSelect;
 
-const publicChannel = (c: Channel, unread = 0, mentions = 0) => ({
+// Which roles a channel is limited to is only told to people who can change it.
+const publicChannel = (c: Channel, who: Viewer, unread = 0, mentions = 0) => ({
+  ...(hasPerm(who.perms, "manage_channels") ? { viewRoles: c.viewRoles, postRoles: c.postRoles } : {}), canPost: canPostIn(who, c),
   id: c.id, name: c.name, kind: c.kind, slowMode: c.slowModeSeconds, category: c.category, visibility: c.visibility,
   topic: c.topic, position: c.position, parentId: c.parentId, parentMessageId: c.parentMessageId, unread, mentions
 });
@@ -32,13 +34,13 @@ export function registerCommunity(app: FastifyInstance): void {
   // belongs to. The nest always comes from the channel, never from the request,
   // so power in one nest is worth nothing in another. Hidden and missing look
   // identical, so the reply does not reveal that a staff channel exists.
-  async function visibleChannel(req: FastifyRequest, reply: FastifyReply, permission?: string): Promise<{ channel: Channel; perms: string[] } | null> {
+  async function visibleChannel(req: FastifyRequest, reply: FastifyReply, permission?: string): Promise<{ channel: Channel; perms: string[]; who: Viewer } | null> {
     const id = params(req).id ?? "";
     const [channel] = UUID.test(id) ? await db.select().from(channels).where(eq(channels.id, id)) : [];
     const access = channel && await enterNest(req, channel.workspaceId);
-    if (!channel || !access || !canViewChannel(access.perms, channel)) { await reply.code(404).send({ error: "no such channel" }); return null; }
+    if (!channel || !access || !canViewChannel(access, channel)) { await reply.code(404).send({ error: "no such channel" }); return null; }
     if (permission && !hasPerm(access.perms, permission)) { await reply.code(403).send({ error: "you do not have permission to do that" }); return null; }
-    return { channel, perms: access.perms };
+    return { channel, perms: access.perms, who: access };
   }
 
   // Muted everywhere, or just in the nest being used.
@@ -47,10 +49,19 @@ export function registerCommunity(app: FastifyInstance): void {
     return [u?.mutedUntil, accessOf(req)?.mutedUntil].some((t) => !!t && t.getTime() > Date.now());
   }
 
+  // A list of this nest's own roles from a request: null to clear it, undefined if it is not usable.
+  async function roleList(req: FastifyRequest, value: unknown): Promise<string[] | null | undefined> {
+    if (value === null) return null;
+    if (!Array.isArray(value)) return undefined;
+    const known = await db.select({ name: roles.name }).from(roles).where(eq(roles.workspaceId, accessOf(req).workspaceId));
+    const names = known.map((r) => r.name).filter((n) => value.includes(n));
+    return names.length ? names : undefined;
+  }
+
   // ---------- channels ----------
   app.get("/channels", { preHandler: requireMember }, async (req) => {
-    const { userId: me, perms, workspaceId } = accessOf(req);
-    const rows = (await db.select().from(channels).where(eq(channels.workspaceId, workspaceId)).orderBy(asc(channels.position), asc(channels.createdAt))).filter((c) => canViewChannel(perms, c));
+    const { userId: me, workspaceId } = accessOf(req);
+    const rows = (await db.select().from(channels).where(eq(channels.workspaceId, workspaceId)).orderBy(asc(channels.position), asc(channels.createdAt))).filter((c) => canViewChannel(accessOf(req), c));
     const counts = (await db.execute(sql`
       select c.id, coalesce(rs.mention_count, 0)::int as mentions,
         (select count(*) from (
@@ -60,7 +71,7 @@ export function registerCommunity(app: FastifyInstance): void {
       from channels c join workspaces w on w.id = c.workspace_id join memberships mb on mb.workspace_id = w.id and mb.user_id = ${me}
       left join read_states rs on rs.channel_id = c.id and rs.user_id = mb.user_id where c.workspace_id = ${workspaceId}`)) as unknown as { id: string; unread: number; mentions: number }[];
     const by = new Map(counts.map((c) => [c.id, c]));
-    return { channels: rows.map((r) => publicChannel(r, by.get(r.id)?.unread, by.get(r.id)?.mentions)) };
+    return { channels: rows.map((r) => publicChannel(r, accessOf(req), by.get(r.id)?.unread, by.get(r.id)?.mentions)) };
   });
 
   app.post("/channels", { preHandler: requirePermission("manage_channels") }, async (req, reply) => {
@@ -80,13 +91,13 @@ export function registerCommunity(app: FastifyInstance): void {
     }).returning();
     await audit(req, "channel.create", `#${name}`);
     await publish({ type: "channels", nestId: accessOf(req).workspaceId });
-    return { channel: publicChannel(created!) };
+    return { channel: publicChannel(created!, accessOf(req)) };
   });
 
   app.patch("/channels/:id", { preHandler: requireAuth }, async (req, reply) => {
     const found = await visibleChannel(req, reply, "manage_channels");
     if (!found) return reply;
-    const { channel, perms } = found;
+    const { channel, who } = found;
     const b = body(req);
     const isThread = channel.kind === "thread";
     const set: Partial<typeof channels.$inferInsert> = {};
@@ -106,19 +117,29 @@ export function registerCommunity(app: FastifyInstance): void {
     if (!isThread) {
       if (b.kind === "text" || b.kind === "announcement") set.kind = b.kind;
       if ("category" in b) set.category = cleanText(b.category, 40);
-      if (b.visibility === "public" || b.visibility === "staff") {
-        if (channel.name === "general" && b.visibility === "staff") return reply.code(400).send({ error: "the general channel has to stay public" });
-        if (!hasPerm(perms, "view_staff_channels") && b.visibility === "staff") return reply.code(403).send({ error: "you could not see this channel yourself" });
+      if (b.visibility === "public" || b.visibility === "staff" || b.visibility === "roles") {
+        if (channel.name === "general" && b.visibility !== "public") return reply.code(400).send({ error: "the general channel has to stay public" });
         set.visibility = b.visibility;
+        set.viewRoles = null;
+        if (b.visibility === "roles") {
+          set.viewRoles = await roleList(req, b.viewRoles);
+          if (!set.viewRoles) return reply.code(400).send({ error: "choose at least one role that can see it" });
+        }
+        if (!canViewChannel(who, { ...channel, ...set })) return reply.code(403).send({ error: "you could not see this channel yourself" });
+      }
+      if ("postRoles" in b) {
+        const chosen = await roleList(req, b.postRoles);
+        if (chosen === undefined) return reply.code(400).send({ error: "choose at least one role that can post" });
+        set.postRoles = chosen;
       }
     }
-    if (!Object.keys(set).length) return { channel: publicChannel(channel) };
+    if (!Object.keys(set).length) return { channel: publicChannel(channel, who) };
     const [updated] = await db.update(channels).set(set).where(eq(channels.id, channel.id)).returning();
-    // Threads are exactly as private as the channel they belong to.
-    if (set.visibility) await db.update(channels).set({ visibility: set.visibility }).where(eq(channels.parentId, channel.id));
+    // Threads are exactly as private as the channel they belong to, and open to the same posters.
+    if (set.visibility || set.postRoles !== undefined) await db.update(channels).set({ visibility: updated!.visibility, viewRoles: updated!.viewRoles, postRoles: updated!.postRoles }).where(eq(channels.parentId, channel.id));
     await audit(req, "channel.update", `#${updated!.name}`, Object.keys(set).join(", "));
     await publish({ type: "channels", nestId: accessOf(req).workspaceId });
-    return { channel: publicChannel(updated!) };
+    return { channel: publicChannel(updated!, who) };
   });
 
   app.delete("/channels/:id", { preHandler: requireAuth }, async (req, reply) => {
@@ -134,21 +155,21 @@ export function registerCommunity(app: FastifyInstance): void {
   app.post("/channels/:id/threads", { preHandler: requireVerified }, async (req, reply) => {
     const found = await visibleChannel(req, reply);
     if (!found) return reply;
-    const { channel, perms } = found;
+    const { channel, who } = found;
     if (channel.kind === "thread") return reply.code(400).send({ error: "threads cannot contain other threads" });
-    if (!canPostIn(perms, channel)) return reply.code(403).send({ error: "only staff can start threads here" });
+    if (!canPostIn(who, channel)) return reply.code(403).send({ error: "you cannot start threads here" });
     if (await isMuted(req)) return reply.code(403).send({ error: "you are currently muted" });
     const messageId = String(body(req).messageId ?? "");
     const [root] = UUID.test(messageId) ? await db.select().from(messages).where(and(eq(messages.id, messageId), eq(messages.channelId, channel.id), isNull(messages.deletedAt))) : [];
     if (!root || root.system) return reply.code(404).send({ error: "that message is no longer there" });
     const name = cleanText(body(req).name, 80) ?? (root.content.split("\n")[0]!.slice(0, 60).trim() || "Thread");
-    const [created] = await db.insert(channels).values({ workspaceId: channel.workspaceId, name, kind: "thread", visibility: channel.visibility, parentId: channel.id, parentMessageId: root.id })
+    const [created] = await db.insert(channels).values({ workspaceId: channel.workspaceId, name, kind: "thread", visibility: channel.visibility, viewRoles: channel.viewRoles, postRoles: channel.postRoles, parentId: channel.id, parentMessageId: root.id })
       .onConflictDoNothing().returning();
     // Two people can start the same thread at once; both end up in the one that won.
     const thread = created ?? (await db.select().from(channels).where(eq(channels.parentMessageId, root.id)))[0]!;
     await publish({ type: "channels", nestId: accessOf(req).workspaceId });
     await publish({ type: "thread", channelId: channel.id, messageId: root.id });
-    return { channel: publicChannel(thread) };
+    return { channel: publicChannel(thread, who) };
   });
 
   // ---------- history, pins, search ----------
@@ -176,15 +197,16 @@ export function registerCommunity(app: FastifyInstance): void {
   app.get("/search", { preHandler: [requireVerified, requireMember] }, async (req) => {
     const q = parseSearch(query(req).q ?? "");
     if (!isSearchable(q)) return { results: [] };
-    const { perms, workspaceId } = accessOf(req);
+    const { workspaceId } = accessOf(req);
+    const open = (await db.select().from(channels).where(eq(channels.workspaceId, workspaceId))).filter((c) => canViewChannel(accessOf(req), c)).map((c) => c.id);
+    if (!open.length) return { results: [] };
     const like = (v: string) => `%${v.replace(/[\\%_]/g, "\\$&")}%`;
     const file = (image: boolean) => sql`exists (select 1 from attachments a where a.message_id = ${messages.id}${image ? sql` and a.mime like 'image/%'` : sql``})`;
     const parent = alias(channels, "parent");
     const rows = await db.select({ id: messages.id, channelId: messages.channelId, channelName: channels.name, authorName: users.displayName, content: messages.content, createdAt: messages.createdAt })
       .from(messages).innerJoin(users, eq(messages.authorId, users.id)).innerJoin(channels, eq(messages.channelId, channels.id)).leftJoin(parent, eq(channels.parentId, parent.id))
       .where(and(
-        eq(channels.workspaceId, workspaceId), isNull(messages.deletedAt), eq(messages.system, false),
-        hasPerm(perms, "view_staff_channels") ? undefined : ne(channels.visibility, "staff"),
+        inArray(messages.channelId, open), isNull(messages.deletedAt), eq(messages.system, false),
         q.text ? ilike(messages.content, like(q.text)) : undefined,
         q.from ? eq(users.username, q.from) : undefined,
         q.in ? sql`(lower(${channels.name}) = ${q.in} or ${parent.name} = ${q.in})` : undefined,
