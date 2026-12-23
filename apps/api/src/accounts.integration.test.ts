@@ -178,6 +178,44 @@ const half = async (email: string) => (await call("POST", "/auth/login", { email
       const boss = (await call("POST", "/auth/login", { email: "founder@t.co", password: PASSWORD })).json;
       expect([boss.laterLeft, (await later(boss.mfaToken)).status]).toEqual([0, 403]);
     });
+    it("can be changed later from the profile, with the password", async () => {
+      const reg = (await register({ email: "change@t.co", username: "change" })).json, id = reg.user.id;
+      const token = (await call("POST", "/auth/mfa/later", { mfaToken: reg.mfaToken })).json.token;
+      const go = (what: string, body: object) => call("POST", `/me/security/${what}`, body, token);
+      const state = async () => (await call("GET", "/me/security", undefined, token)).json;
+      const row = async () => (await m.db.select().from(m.users).where(eq(m.users.id, id)))[0];
+      expect(await state()).toEqual({ method: "none", email: "change@t.co", recoveryLeft: 0 });
+      expect((await call("GET", "/me/security")).status).toBe(401);
+      expect((await go("start", { method: "app", password: "wrong one" })).status).toBe(403);
+      expect((await go("recovery", { password: PASSWORD })).status).toBe(400); // nothing to recover yet
+      // Turned on with an app, which brings recovery codes.
+      const first = (await go("start", { method: "app", password: PASSWORD })).json.secret;
+      expect((await go("finish", { method: "app", code: "000000x" })).status).toBe(400);
+      const on = await go("finish", { method: "app", code: totpCode(first) });
+      expect(on.json.recoveryCodes).toHaveLength(10);
+      expect(await state()).toMatchObject({ method: "app", recoveryLeft: 10 });
+      // Starting on a new app changes nothing until its code is right.
+      const second = (await go("start", { method: "app", password: PASSWORD })).json.secret;
+      expect((await verify(await half("change@t.co"), "totp", totpCode(first))).status).toBe(200);
+      expect((await go("finish", { method: "app", code: totpCode(second) })).json.recoveryCodes).toBeNull();
+      expect((await verify(await half("change@t.co"), "totp", totpCode(first))).status).toBe(400);
+      expect((await verify(await half("change@t.co"), "totp", totpCode(second))).status).toBe(200);
+      expect((await go("finish", { method: "app", code: totpCode(second) })).status).toBe(400); // already finished
+      // Over to email.
+      expect((await go("start", { method: "email", password: PASSWORD })).status).toBe(200);
+      await m.db.insert(m.mfaEmailCodes).values({ userId: id, codeHash: sha256("555666"), expiresAt: new Date(Date.now() + 60_000) });
+      expect((await go("finish", { method: "email", code: "555666" })).status).toBe(200);
+      expect(await row()).toMatchObject({ mfaSecret: null, mfaPendingSecret: null, emailVerified: true });
+      expect((await go("start", { method: "email", password: PASSWORD })).status).toBe(400);
+      // New recovery codes replace the old ones.
+      const fresh = (await go("recovery", { password: PASSWORD })).json.recoveryCodes;
+      expect((await verify(await half("change@t.co"), "recovery", on.json.recoveryCodes[0])).status).toBe(400);
+      expect((await verify(await half("change@t.co"), "recovery", fresh[0])).status).toBe(200);
+      expect((await state()).recoveryLeft).toBe(9);
+      const wrong = [];
+      for (let i = 0; i < 6; i++) wrong.push((await go("recovery", { password: "wrong one" })).status);
+      expect(wrong).toEqual([403, 403, 403, 403, 403, 429]);
+    });
     it("limits guesses while setting up", async () => {
       const { mfaToken } = (await register({ email: "slow@t.co", username: "slow_1" })).json;
       const tries = [];

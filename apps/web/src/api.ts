@@ -125,6 +125,12 @@ export function mfaEnable(mfaToken: string, method: "totp" | "email", code: stri
   return request("/auth/mfa/enable", { method: "POST", body: { mfaToken, method, code } });
 }
 
+export interface Security { method: "none" | "email" | "app"; email: string; recoveryLeft: number; }
+export function getSecurity(token: string): Promise<Security> { return request("/me/security", { token }); }
+export function startSecurity(token: string, method: "app" | "email", password: string): Promise<{ secret?: string; otpauth?: string }> { return request("/me/security/start", { method: "POST", token, body: { method, password } }); }
+export function finishSecurity(token: string, method: "app" | "email", code: string): Promise<{ recoveryCodes: string[] | null }> { return request("/me/security/finish", { method: "POST", token, body: { method, code } }); }
+export async function newRecoveryCodes(token: string, password: string): Promise<string[]> { return (await request<{ recoveryCodes: string[] }>("/me/security/recovery", { method: "POST", token, body: { password } })).recoveryCodes; }
+
 export function mfaLater(mfaToken: string): Promise<AuthResult> {
   return request("/auth/mfa/later", { method: "POST", body: { mfaToken } });
 }

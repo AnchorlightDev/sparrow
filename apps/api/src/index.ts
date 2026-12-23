@@ -3,7 +3,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import { eq, and, gt, asc, desc, isNull, lt, sql } from "drizzle-orm";
 import {
-  db, users, roles, messages, workspaces, channels, memberships, usernameLocks, emailTokens, mfaRecoveryCodes, mfaEmailCodes, reports, blockedWords,
+  db, users, roles, messages, workspaces, channels, memberships, usernameLocks, emailTokens, mfaRecoveryCodes, reports, blockedWords,
   accessTo, loadAccess, parsePerms, publish
 } from "@sparrow/db";
 import { signToken, verifyToken, fileUrl } from "@sparrow/shared/token";
@@ -20,12 +20,12 @@ import { ensureHomeNest, registerNests } from "./nests.js";
 import { endAllSessions, registerSessions, renewSession, startSession } from "./sessions.js";
 import { registerWarnings } from "./warnings.js";
 import { registerPush } from "./push.js";
+import { codeTries, emailsSent, newRecoveryCodes, registerSecurity, sendEmailCode, spendEmailCode } from "./security.js";
 import { env } from "./env.js";
-import { limiter } from "./limits.js";
 import { hashPassword, verifyPassword } from "./auth.js";
 import { randomBytes } from "node:crypto";
-import { sendMail, verificationEmail, resetEmail, mfaCodeEmail } from "./email.js";
-import { generateSecret, verifyTotp, otpauthURL, sha256, recoveryCode, emailCode } from "./totp.js";
+import { sendMail, verificationEmail, resetEmail } from "./email.js";
+import { generateSecret, verifyTotp, otpauthURL, sha256 } from "./totp.js";
 
 const app = Fastify({ logger: true });
 await app.register(cors, { origin: true });
@@ -35,14 +35,9 @@ const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
 const VERIFY_TTL = 24 * 60 * 60 * 1000;
 const RESET_TTL = 60 * 60 * 1000;
 const MFA_TTL = 30 * 60 * 1000;
-const EMAIL_CODE_TTL = 10 * 60 * 1000;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-// Without these, someone who has a password could try every 6-digit code, and
-// anyone could fill a stranger's inbox.
 const MFA_SKIPS = 3; // how many times setting up two-factor can be put off
-const codeTries = limiter(5, 15 * 60 * 1000);
-const emailsSent = limiter(5, 60 * 60 * 1000);
 
 // A field as text. Anything that is not text counts as left out.
 const text = (req: FastifyRequest, key: string): string => { const v = body(req)[key]; return typeof v === "string" ? v : ""; };
@@ -215,12 +210,6 @@ app.post("/auth/reset-password", async (req, reply) => {
   return { ok: true };
 });
 
-// Marked as used in the same step that finds it, so it works once.
-async function spendEmailCode(who: string, code: string): Promise<boolean> {
-  return (await db.update(mfaEmailCodes).set({ usedAt: new Date() })
-    .where(and(eq(mfaEmailCodes.userId, who), eq(mfaEmailCodes.codeHash, sha256(code.replace(/\D/g, ""))), isNull(mfaEmailCodes.usedAt), gt(mfaEmailCodes.expiresAt, new Date()))).returning()).length > 0;
-}
-
 app.post("/auth/mfa/setup", async (req, reply) => {
   const user = await userFromMfa(req);
   if (!user) return reply.code(401).send({ error: "your session expired. Please sign in again" });
@@ -245,9 +234,7 @@ app.post("/auth/mfa/enable", async (req, reply) => {
   // An emailed code also shows the address is theirs. A key made for an app they
   // did not finish adding is dropped, so it can never be used to sign in.
   await db.update(users).set({ mfaEnabled: true, mfaEnrolledAt: new Date(), ...(byEmail ? { mfaSecret: null, emailVerified: true } : {}) }).where(eq(users.id, user.id));
-  await db.delete(mfaRecoveryCodes).where(eq(mfaRecoveryCodes.userId, user.id));
-  const codes = Array.from({ length: 10 }, () => recoveryCode());
-  await db.insert(mfaRecoveryCodes).values(codes.map((c) => ({ userId: user.id, codeHash: sha256(c) })));
+  const codes = await newRecoveryCodes(user.id);
   return { token: await startSession(req, user), user: publicUser(byEmail ? { ...user, emailVerified: true } : user), recoveryCodes: codes };
 });
 
@@ -266,12 +253,7 @@ app.post("/auth/mfa/later", async (req, reply) => {
 app.post("/auth/mfa/email-code", async (req, reply) => {
   const user = await userFromMfa(req);
   if (!user) return reply.code(401).send({ error: "your session expired. Please sign in again" });
-  if (!emailsSent.allow(`code:${user.id}`)) return reply.code(429).send({ error: "you have asked for too many codes. Use the newest one, or try again in an hour" });
-  await db.delete(mfaEmailCodes).where(eq(mfaEmailCodes.userId, user.id));
-  const code = emailCode();
-  await db.insert(mfaEmailCodes).values({ userId: user.id, codeHash: sha256(code), expiresAt: new Date(Date.now() + EMAIL_CODE_TTL) });
-  const { subject, html } = mfaCodeEmail(code);
-  void sendMail({ to: user.email, subject, html }).catch((e) => app.log.error(e));
+  if (!await sendEmailCode(user, (e) => app.log.error(e))) return reply.code(429).send({ error: "you have asked for too many codes. Use the newest one, or try again in an hour" });
   return { ok: true };
 });
 
@@ -690,6 +672,7 @@ registerAviary(app);
 registerWarnings(app);
 registerPush(app);
 registerSessions(app);
+registerSecurity(app);
 registerBilling(app);
 
 async function bootstrap() {

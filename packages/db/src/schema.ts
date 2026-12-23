@@ -12,6 +12,7 @@ export const users = pgTable("users", {
   mfaEnabled: boolean("mfa_enabled").notNull().default(false),
   mfaSecret: text("mfa_secret"),
   mfaEnrolledAt: timestamp("mfa_enrolled_at", { withTimezone: true }),
+  mfaPendingSecret: text("mfa_pending_secret"), // for an app being added, until its first code is right
   mfaSkips: integer("mfa_skips").notNull().default(0), // times they chose to set it up later
   // App-wide: a suspended account cannot sign in, a muted one cannot post anywhere.
   // Bans and mutes inside one nest live on memberships.

@@ -65,6 +65,7 @@ const statements = [
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_secret text`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_enrolled_at timestamptz`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_skips integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_pending_secret text`,
   `CREATE TABLE IF NOT EXISTS mfa_recovery_codes (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,

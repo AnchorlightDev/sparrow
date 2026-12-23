@@ -15,13 +15,13 @@ import { Ask, Aviary, type Question } from "./Aviary";
 import { AddNest, InviteDialog, NestRail, NestSettings, NoNest } from "./Nests";
 import { NotificationsDialog } from "./Notifications";
 import { PremiumBox } from "./Premium";
+import { APP_CODE_LABEL, AppKey, RecoveryCodes, SecurityDialog } from "./Security";
 import { NestEmojis } from "./customEmoji";
 import { EmojiManager } from "./NestEmojis";
 import { EventsDialog, whenText } from "./Events";
 import { PollDialog, newPoll, type PollForm } from "./Polls";
 import { cropPicture } from "./upload";
 import { Avatar, IconCalendar, IconChevron, IconFeather, IconGear, IconLock, IconMegaphone, IconMoon, IconMore, IconPeople, IconPin, IconPlus, IconSearch, IconShield, IconSun, IconThread, Spark } from "./ui";
-import QRCode from "qrcode";
 import { TERMS, PRIVACY, type LegalDoc } from "./legal";
 
 function resolveGateway(): string {
@@ -96,14 +96,12 @@ function MfaFlow({ stage, mfaToken, email, hasApp, laterLeft, onComplete, onBack
   onBack: () => void;
 }) {
   const [setup, setSetup] = useState<{ secret: string; otpauth: string } | null>(null);
-  const [qr, setQr] = useState("");
   const [code, setCode] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [method, setMethod] = useState<"totp" | "email" | "recovery">(hasApp ? "totp" : "email");
   const [emailSent, setEmailSent] = useState(false);
   const [way, setWay] = useState<"" | "email" | "app">(""); // how they chose to set up
-  const [copied, setCopied] = useState("");
   const [recovery, setRecovery] = useState<string[] | null>(null);
   const [saved, setSaved] = useState<{ token: string; who: AuthUser } | null>(null);
 
@@ -115,7 +113,6 @@ function MfaFlow({ stage, mfaToken, email, hasApp, laterLeft, onComplete, onBack
         const s = await mfaSetup(mfaToken);
         if (!alive) return;
         setSetup(s);
-        setQr(await QRCode.toDataURL(s.otpauth, { margin: 1, width: 216 }));
       } catch (e) { if (alive) setErr(errorText(e, "Could not start setup")); }
     })();
     return () => { alive = false; };
@@ -158,24 +155,12 @@ function MfaFlow({ stage, mfaToken, email, hasApp, laterLeft, onComplete, onBack
     finally { setBusy(false); }
   }
 
-  async function copy(what: string, value: string) {
-    setErr("");
-    try { await navigator.clipboard.writeText(value); setCopied(what); }
-    catch { setErr("Copying is blocked here. Press and hold the text to copy it."); }
-  }
-
   if (recovery && saved) {
     return (
       <Frame>
         <img className="auth-pip" src="/sparrow/pip/svg/pip-success.svg" alt="" aria-hidden="true" />
         <h2 className="auth-title">Save your recovery codes</h2>
-        <p className="auth-lede">Keep these somewhere safe. Each one works once, if you ever {way === "email" ? "cannot get into your email" : "lose your authenticator app"}.</p>
-        <div className="recovery-grid">
-          {recovery.map((c) => <code key={c} className="recovery-code">{c}</code>)}
-        </div>
-        <button className="ghost block" onClick={() => void copy("codes", recovery.join("\n"))}>{copied === "codes" ? "Copied" : "Copy all the codes"}</button>
-        {err && <p className="error small">{err}</p>}
-        <button className="button block" onClick={() => onComplete(saved.token, saved.who)}>I have saved them, continue</button>
+        <RecoveryCodes codes={recovery} byEmail={way === "email"} done="I have saved them, continue" onDone={() => void onComplete(saved.token, saved.who)} />
       </Frame>
     );
   }
@@ -204,21 +189,9 @@ function MfaFlow({ stage, mfaToken, email, hasApp, laterLeft, onComplete, onBack
       <Frame>
         <h2 className="auth-title">{way === "email" ? "Check your email" : "Add Sparrow to your app"}</h2>
         {way === "email" ? <p className="auth-lede">We sent a 6-digit code to <strong>{email}</strong>. If you cannot see it, look in your spam or junk folder.</p>
-          : !setup ? <p className="muted small">{err ? "" : "Preparing your key..."}</p> : <>
-            <p className="auth-lede"><strong>No app yet?</strong> Google Authenticator is free. Install it, then come back here.</p>
-            <div className="store-links">
-              <a className="ghost" href="https://play.google.com/store/apps/details?id=com.google.android.apps.authenticator2" target="_blank" rel="noopener noreferrer"><small>Android</small>Google Play</a>
-              <a className="ghost" href="https://apps.apple.com/app/google-authenticator/id388497605" target="_blank" rel="noopener noreferrer"><small>iPhone</small>App Store</a>
-            </div>
-            <p className="auth-lede"><strong>On this phone:</strong> open your authenticator app from here, or copy the key and paste it into the app as a setup key.</p>
-            <a className="button block mfa-open" href={setup.otpauth}>Open my authenticator app</a>
-            <button className="ghost block" onClick={() => void copy("key", setup.secret)}>{copied === "key" ? "Key copied" : "Copy the key"}</button>
-            <p className="mfa-key"><code className="mono">{setup.secret}</code></p>
-            <p className="auth-lede"><strong>On another device:</strong> scan this with the app.</p>
-            {qr && <img className="mfa-qr" src={qr} alt="Authenticator QR code" />}
-          </>}
+          : !setup ? <p className="muted small">{err ? "" : "Preparing your key..."}</p> : <AppKey setup={setup} />}
         <label className="field">
-          <span>{way === "email" ? "6-digit code from the email" : "The 6-digit code your app now shows for Sparrow, not the key"}</span>
+          <span>{way === "email" ? "6-digit code from the email" : APP_CODE_LABEL}</span>
           <input className="input" inputMode="numeric" autoComplete="one-time-code" value={code}
             onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === "Enter" && enable()} />
         </label>
@@ -849,6 +822,7 @@ export function App() {
 
   const [showSettings, setShowSettings] = useState(false);
   const [showDevices, setShowDevices] = useState(false);
+  const [showSecurity, setShowSecurity] = useState(false);
   const [backFromPaying, setBackFromPaying] = useState(false);
   const [sDisplay, setSDisplay] = useState("");
   const [sUsername, setSUsername] = useState("");
@@ -2061,11 +2035,12 @@ export function App() {
             {settingsMsg && <p className="small">{settingsMsg}</p>}
             {settingsErr && <p className="error small">{settingsErr}</p>}
             <PremiumBox token={tokenRef.current} profile={profile} />
-            <div className="account-row"><button className="ghost" onClick={() => { setShowSettings(false); setShowDevices(true); }}>Your devices</button><button className="ghost" onClick={() => void signOut()}>Sign out</button></div>
+            <div className="account-row"><button className="ghost wide" onClick={() => { setShowSettings(false); setShowSecurity(true); }}>Sign-in security</button><button className="ghost" onClick={() => { setShowSettings(false); setShowDevices(true); }}>Your devices</button><button className="ghost" onClick={() => void signOut()}>Sign out</button></div>
             <button className="link center" onClick={() => setShowSettings(false)}>Close</button>
           </div>
         </div>
       )}
+      {showSecurity && <SecurityDialog token={tokenRef.current} onClose={() => setShowSecurity(false)} />}
       {showDevices && <Devices token={tokenRef.current} onClose={() => setShowDevices(false)} />}
       {viewProfile && (
         <div className="modal-backdrop" onClick={() => setViewProfile(null)}>

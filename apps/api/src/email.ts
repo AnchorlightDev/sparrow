@@ -66,6 +66,16 @@ export function resetEmail(link: string): { subject: string; html: string } {
   };
 }
 
+export function securityChangedEmail(what: string): { subject: string; html: string } {
+  return {
+    subject: "Your Sparrow sign-in was changed",
+    html: shell("Your sign-in was changed", [
+      what,
+      "If this was not you, reset your password now. That also signs out every device."
+    ], { href: env.APP_URL, label: "Open Sparrow" })
+  };
+}
+
 export function mfaCodeEmail(code: string): { subject: string; html: string } {
   return {
     subject: `Your Sparrow sign-in code: ${code}`,

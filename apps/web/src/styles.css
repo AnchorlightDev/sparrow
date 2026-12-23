@@ -991,3 +991,9 @@ button.ws-name:hover { background: var(--sp-ui-selected); }
 .store-links { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 18px; }
 .store-links a { display: grid; gap: 2px; padding: 10px; color: var(--sp-ui-text); font: 600 14px var(--sp-font); text-align: center; text-decoration: none; }
 .store-links small { color: var(--sp-ui-text-muted); font-size: 12px; font-weight: 400; }
+.modal .ghost.block + .ghost.block, .modal .button.block + .ghost.block, .ghost.block + .button.block { margin-top: 8px; }
+.security-now { margin: 0 0 16px; line-height: 1.5; }
+.security-left { margin: 20px 0 8px; }
+.account-row { flex-wrap: wrap; }
+.account-row > button { min-height: 40px; }
+.account-row > .wide { flex-basis: 100%; }

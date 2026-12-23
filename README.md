@@ -84,6 +84,7 @@ Nests, the Aviary and Songbird:
 ### New in 0.2.0
 
 - Notification choices for each nest and channel: all messages, only mentions, or nothing
+- Two-factor sign-in by email or with an app, and a page to switch between them or get new recovery codes
 
 ### Community and events
 
