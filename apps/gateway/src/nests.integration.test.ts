@@ -351,6 +351,29 @@ async function login(who: string) {
       expect((await call("GET", `/invites/${id.code}`, "warden")).status).toBe(404);
       expect((await call("POST", "/admin/invites", "cat", {}, id.nest)).status).toBe(403);
     });
+    it("keeps a mute for someone who leaves and comes back", async () => {
+      const code = (await call("POST", "/admin/invites", "ada", { days: "soon" }, id.nest)).json.code;
+      const [made] = await m.db.select().from(m.invites).where(eq(m.invites.code, code));
+      expect(made.expiresAt.getTime()).toBeLessThan(Date.now() + 8 * 86_400_000); // a number of days that makes no sense is not "forever"
+      const until = async () => (await m.db.select().from(m.memberships).where(and(eq(m.memberships.workspaceId, id.nest), eq(m.memberships.userId, id.dan))))[0]?.mutedUntil;
+      const join = async () => expect((await call("POST", `/invites/${code}/join`, "dan", {})).status).toBe(200);
+      const mute = () => call("POST", `/admin/members/${id.dan}/mute`, "ada", { minutes: 60 }, id.nest);
+      const ways: Array<() => Promise<any>> = [
+        () => call("POST", `/nests/${id.nest}/leave`, "dan", {}),
+        () => call("POST", `/admin/members/${id.dan}/remove`, "ada", {}, id.nest),
+        () => call("POST", `/aviary/nests/${id.nest}/members/${id.dan}/remove`, "warden", {})
+      ];
+      await join(); expect(await until()).toBeNull();
+      for (const out of ways) {
+        await mute(); const before = await until(); expect(before).toBeTruthy();
+        expect((await out()).status).toBe(200); expect(await until()).toBeUndefined();
+        await join(); expect(await until()).toEqual(before);
+      }
+      // Lifted properly, it stays lifted.
+      await call("POST", `/admin/members/${id.dan}/unmute`, "ada", {}, id.nest);
+      await ways[0]!(); await join(); expect(await until()).toBeNull();
+      await ways[0]!();
+    });
     it("welcomes a newcomer in the nest they joined", async () => {
       const cat = await login("cat");
       const page = await cat.join(id.general);
@@ -424,7 +447,7 @@ async function login(who: string) {
       expect(await remindEvents()).toEqual([soon]);
       expect(await remindEvents()).toEqual([]);
       await gateway.onBusEvent({ type: "event.soon", eventId: soon });
-      expect(await bob.wait((x) => x.type === "event.soon")).toMatchObject({ title: "Soon", nestId: id.nest });
+      expect(await bob.wait((x) => x.type === "event.soon")).toMatchObject({ title: "Soon", nestId: id.nest, eventId: soon });
       expect(ada.seen.some((x: any) => x.type === "event.soon")).toBe(false);
       const row = (await list()).find((x: any) => x.id === soon);
       const change = (over: object) => call("PATCH", `/events/${soon}`, "ada", { title: "Soon", startsAt: row.startsAt, endsAt: null, ...over }, id.nest);

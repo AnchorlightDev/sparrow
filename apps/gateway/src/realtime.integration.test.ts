@@ -204,6 +204,30 @@ const unread = async (who: string, channelId: string) => (await call("GET", "/ch
       expect(row).toBeUndefined();
       expect(ada.seen.some((x) => x.channelId === id.staff)).toBe(false);
     });
+    it("only takes emoji as reactions, but lets older odd ones be removed", async () => {
+      const ada = await login("ada"); await ada.join(id.random);
+      const msg = (await ada.say(id.random, "react to me")).message;
+      const react = (emoji: string) => ada.send({ type: "message.react", channelId: id.random, messageId: msg.id, emoji });
+      react("buy at x.co");
+      expect((await ada.wait((x) => x.type === "error")).reason).toMatch(/only react with an emoji/);
+      react("\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}");
+      await ada.wait((x) => JSON.stringify(x).includes("\u{1F468}"));
+      await m.db.insert(m.messageReactions).values({ messageId: msg.id, userId: id.ada, emoji: "old" });
+      react("old");
+      for (let i = 0; i < 40; i++) { if (!(await m.db.select().from(m.messageReactions).where(eq(m.messageReactions.emoji, "old"))).length) break; await new Promise((r) => setTimeout(r, 25)); }
+      const left = await m.db.select().from(m.messageReactions).where(eq(m.messageReactions.messageId, msg.id));
+      expect(left).toHaveLength(1);
+      expect(left[0].emoji).toContain("\u{1F468}");
+    });
+    it("stops someone from editing where they can no longer post", async () => {
+      const ada = await login("ada");
+      const [row] = await m.db.insert(m.messages).values({ channelId: id.news, authorId: id.ada, content: "from when this was an ordinary channel" }).returning();
+      await ada.join(id.news);
+      ada.send({ type: "message.edit", channelId: id.news, messageId: row.id, content: "an announcement of my own" });
+      expect((await ada.wait((x) => x.type === "error")).reason).toMatch(/no longer post/);
+      expect((await m.db.select().from(m.messages).where(eq(m.messages.id, row.id)))[0].content).toMatch(/ordinary/);
+      await m.db.delete(m.messages).where(eq(m.messages.id, row.id));
+    });
     it("lets only staff post announcements and only channel managers make channels", async () => {
       const ada = await login("ada"), mod = await login("mod");
       expect((await ada.say(id.news, "hi")).reason).toMatch(/announcement/);
@@ -239,7 +263,7 @@ const unread = async (who: string, channelId: string) => (await call("GET", "/ch
     const before = await unread("bob", id.random);
     await ada.say(id.random, "plain");
     const last = (await ada.say(id.random, "hey @bob")).message;
-    expect((await bob.wait((x) => x.type === "channel.activity" && x.mention)).preview).toBe("hey @bob");
+    expect((await bob.wait((x) => x.type === "channel.activity" && x.mention))).toMatchObject({ preview: "hey @bob", authorId: id.ada }); // the app leaves out people bob ignores
     const now = await unread("bob", id.random);
     expect([now.unread - before.unread, now.mentions - before.mentions]).toEqual([2, 1]);
     expect(await unread("ada", id.random)).toMatchObject({ unread: 0, mentions: 0 });
@@ -315,8 +339,15 @@ const unread = async (who: string, channelId: string) => (await call("GET", "/ch
     expect(file).toMatchObject({ mime: "image/png", width: 10, height: 5, filename: "cat.png" });
     const ada = await login("ada"), bob = await login("bob"); await ada.join(id.general);
     expect((await bob.say(id.general, "", { attachmentIds: [file.id] })).type).toBe("error"); // not bob's file
+    // A file taken back out before sending is gone, but only its owner can do that.
+    const unsent = (await call("POST", "/uploads?filename=oops.png", "ada", png, true)).json.attachment;
+    await call("DELETE", `/uploads/${unsent.id}`, "bob");
+    expect((await call("GET", unsent.url)).status).toBe(200);
+    await call("DELETE", `/uploads/${unsent.id}`, "ada");
+    expect((await call("GET", unsent.url)).status).toBe(404);
     const sent = (await ada.say(id.general, "", { attachmentIds: [file.id] })).message;
     expect(sent.attachments[0].id).toBe(file.id);
+    await call("DELETE", `/uploads/${file.id}`, "ada"); // already sent, so this does nothing
     const got = await call("GET", sent.attachments[0].url);
     expect(got.status).toBe(200);
     expect(got.res.rawPayload).toEqual(png);

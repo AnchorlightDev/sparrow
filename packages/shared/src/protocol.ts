@@ -55,6 +55,10 @@ export const PRESENCE_STATUSES: PresenceStatus[] = ["online", "idle", "dnd", "in
 
 export const MAX_MESSAGE_LENGTH = 4000;
 export const MAX_NEST_NAME = 30;
+export const MAX_DISPLAY_NAME = 50;
+export const MAX_ROLE_NAME = 40;
+export const MAX_RULES = 10_000;
+export const MAX_BLOCKED_WORD = 60;
 export const MAX_CHANNEL_NAME = 60;
 export const MAX_CATEGORY_NAME = 40;
 export const MAX_CATEGORIES = 50;
@@ -93,14 +97,14 @@ export type ServerMessage =
   | { type: "message.pinned"; channelId: string; messageId: string; pinned: boolean }
   | { type: "message.deleted"; channelId: string; messageId: string }
   | { type: "message.thread"; channelId: string; messageId: string; thread: ThreadSummary }
-  | { type: "channel.activity"; nestId: string; channelId: string; mention: boolean; authorName: string; preview: string }
+  | { type: "channel.activity"; nestId: string; channelId: string; mention: boolean; authorId: string; authorName: string; preview: string }
   | { type: "channel.acked"; channelId: string }
   | { type: "channels.changed" }
   | { type: "nests.changed" } // joined, left, removed, renamed or closed
   | { type: "roster.changed" }
   | { type: "emojis.changed" }
   | { type: "events.changed" }
-  | { type: "event.soon"; nestId: string; title: string; startsAt: string }
+  | { type: "event.soon"; nestId: string; eventId: string; title: string; startsAt: string }
   | { type: "me.changed" }
   | { type: "typing"; channelId: string; userId: string; displayName: string }
   | { type: "presence.update"; online: PresenceEntry[] }

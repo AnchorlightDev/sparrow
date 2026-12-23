@@ -289,6 +289,18 @@ const statements = [
     created_at timestamptz NOT NULL DEFAULT now()
   )`,
   `CREATE INDEX IF NOT EXISTS push_subscriptions_session ON push_subscriptions (session_id)`,
+  `CREATE TABLE IF NOT EXISTS left_mutes (
+    workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    muted_until timestamptz NOT NULL,
+    PRIMARY KEY (workspace_id, user_id)
+  )`,
+  // Email addresses are kept in lowercase. Two accounts that differ only by
+  // capitals are both left alone, and then the index is skipped until one is gone.
+  `UPDATE users SET email = lower(email) WHERE email <> lower(email) AND NOT EXISTS (SELECT 1 FROM users o WHERE o.id <> users.id AND lower(o.email) = lower(users.email))`,
+  `DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM users GROUP BY lower(email) HAVING count(*) > 1) THEN CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower ON users (lower(email)); END IF;
+  END $$`,
   // Runs once, all or nothing: everyone who was on Sparrow before nests existed
   // moves into the home nest with the role, mute and history they already had.
   // It must never run again, or people who later leave would be put back.

@@ -13,7 +13,8 @@ import { App } from "./App";
 // the new worker, which is exactly why a plain refresh used to still serve the
 // stale shell. So when a new worker takes control we reload the page once,
 // automatically, and only at a safe moment: never while a message is being
-// typed, and preferably when the tab is in the background.
+// typed. Switching to another app does not make it safe: people do that to copy
+// a sign-in code or some text, and a reload would lose what they were doing.
 if ("serviceWorker" in navigator) {
   const hadController = !!navigator.serviceWorker.controller;
   let reloaded = false;
@@ -22,20 +23,10 @@ if ("serviceWorker" in navigator) {
     reloaded = true;
     window.location.reload();
   };
-  const isBusy = () => !!(window as unknown as { __sparrowBusy?: boolean }).__sparrowBusy;
+  const isBusy = () => !!(window as unknown as { __sparrowBusy?: boolean }).__sparrowBusy || !!document.querySelector(".modal, .edit-box, .auth-card");
   const reloadWhenSafe = () => {
-    // Background tab or nothing being typed: refresh straight away.
-    if (document.visibilityState !== "visible" || !isBusy()) { reloadNow(); return; }
-    // Otherwise wait for the draft to clear or the tab to be backgrounded.
+    if (!isBusy()) { reloadNow(); return; }
     const timer = window.setInterval(() => { if (!isBusy()) { window.clearInterval(timer); reloadNow(); } }, 2000);
-    const onHide = () => {
-      if (document.visibilityState === "hidden") {
-        window.clearInterval(timer);
-        document.removeEventListener("visibilitychange", onHide);
-        reloadNow();
-      }
-    };
-    document.addEventListener("visibilitychange", onHide);
   };
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     // Skip the very first install (clientsClaim on a page that had no worker).

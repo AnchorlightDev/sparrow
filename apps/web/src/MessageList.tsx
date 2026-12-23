@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type MutableRefObject } from "react";
 import type { Attachment, ChatMessage } from "@sparrow/shared";
-import { customEmojiName, splitJoinMessage } from "@sparrow/shared";
+import { MAX_MESSAGE_LENGTH, customEmojiName, splitJoinMessage } from "@sparrow/shared";
 import { fileHref } from "./api";
 import { CustomEmoji, StickerView } from "./customEmoji";
 import { EmojiPicker } from "./emoji";
@@ -187,7 +187,7 @@ function EditBox({ m, onDone }: { m: ChatMessage; onDone: (m: ChatMessage, conte
   const save = () => onDone(m, text.trim() && text.trim() !== m.content ? text.trim() : null);
   return (
     <div className="edit-box">
-      <textarea className="input" autoFocus rows={Math.min(8, text.split("\n").length)} value={text} aria-label="Edit message"
+      <textarea className="input" autoFocus rows={Math.min(8, text.split("\n").length)} maxLength={MAX_MESSAGE_LENGTH} value={text} aria-label="Edit message"
         onFocus={(e) => e.target.setSelectionRange(text.length, text.length)} onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save(); } if (e.key === "Escape") onDone(m, null); }} />
       <div className="edit-actions"><button className="msg-act" onClick={save}>Save</button><button className="msg-act" onClick={() => onDone(m, null)}>Cancel</button></div>

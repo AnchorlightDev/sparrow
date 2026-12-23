@@ -1,7 +1,7 @@
 // Who is asking, which nest they are asking about, and what they may do there.
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { and, eq, gt, isNull, or } from "drizzle-orm";
-import { db, accessTo, auditLog, blockedWords, sessions, users, workspaces, type Access } from "@sparrow/db";
+import { db, accessTo, auditLog, blockedWords, leftMutes, memberships, sessions, users, workspaces, type Access } from "@sparrow/db";
 import { appRank, containsBlockedWord, hasPerm, isStaff, type AppRole } from "@sparrow/shared";
 import { verifyToken, type TokenPayload } from "@sparrow/shared/token";
 import { env } from "./env.js";
@@ -134,6 +134,17 @@ export async function aviarySubject(req: FastifyRequest, reply: FastifyReply, id
   if (u.id === userId(req)) { await reply.code(400).send({ error: "you cannot do that to yourself" }); return null; }
   if (appRank(u.appRole) >= appRank(appRoleOf(req))) { await reply.code(403).send({ error: "you cannot act on Aviary staff at or above your own role" }); return null; }
   return u;
+}
+
+// Take someone out of a nest. A mute they still have is kept for if they come
+// back, or leaving and rejoining would be a way out of it. Bans keep the row.
+export async function dropMember(workspaceId: string, who: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [gone] = await tx.delete(memberships).where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, who), eq(memberships.banned, false))).returning();
+    if (!gone?.mutedUntil || gone.mutedUntil.getTime() <= Date.now()) return;
+    await tx.insert(leftMutes).values({ workspaceId, userId: who, mutedUntil: gone.mutedUntil })
+      .onConflictDoUpdate({ target: [leftMutes.workspaceId, leftMutes.userId], set: { mutedUntil: gone.mutedUntil } });
+  });
 }
 
 // Checks words against the nest's own filter and the one for everywhere.

@@ -9,6 +9,7 @@ type SendArgs = { to: string; subject: string; html: string };
 export async function sendMail({ to, subject, html }: SendArgs): Promise<void> {
   if (!env.RESEND_API_KEY) {
     console.log(`[sparrow:email] no RESEND_API_KEY set - would send to ${to}: ${subject}`);
+    if (env.NODE_ENV !== "production") console.log(`[sparrow:email] its link: ${/href="([^"]+)"/.exec(html)?.[1]}`);
     return;
   }
   const res = await fetch("https://api.resend.com/emails", {
@@ -45,12 +46,12 @@ function shell(heading: string, lines: string[], cta: { href: string; label: str
   </td></tr></table></body></html>`;
 }
 
-export function verificationEmail(link: string): { subject: string; html: string } {
+export function verificationEmail(link: string, username: string): { subject: string; html: string } {
   return {
     subject: "Confirm your Sparrow email",
     html: shell("Welcome to Sparrow", [
-      "Thanks for creating an account. Confirm your email address to finish setting things up.",
-      "This link expires in 24 hours."
+      `Thanks for creating the account @${username}. Confirm your email address to finish setting things up.`,
+      "This link expires in 24 hours. If you did not create this account, ignore this email and do not press the button."
     ], { href: link, label: "Confirm email" })
   };
 }
@@ -71,6 +72,6 @@ export function mfaCodeEmail(code: string): { subject: string; html: string } {
     html: shell("Your sign-in code", [
       `Use this code to finish signing in: <strong style="font-size:22px;letter-spacing:3px;color:#B5CF72">${code}</strong>`,
       "It expires in 10 minutes. If you did not try to sign in, you can ignore this email and consider changing your password."
-    ], { href: "https://app.sparrowapp.au", label: "Open Sparrow" })
+    ], { href: env.APP_URL, label: "Open Sparrow" })
   };
 }

@@ -8,13 +8,13 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, accessTo, appSettings, auditLog, blockedWords, channels, loadAccess, loadMessages, memberships, messages, publish, reports, roles, users, workspaces } from "@sparrow/db";
-import { APP_ROLE_LABEL, appRank, type AppRole } from "@sparrow/shared";
+import { APP_ROLE_LABEL, MAX_BLOCKED_WORD, appRank, type AppRole } from "@sparrow/shared";
 import { stopRenewal } from "./billing.js";
 import { env } from "./env.js";
 import { listEmojis } from "./emojis.js";
 import { listEvents } from "./events.js";
 import { fileUrl } from "@sparrow/shared/token";
-import { HOME_SLUG, UUID, appRoleOf, premiumEnds, auditAviary, aviarySubject as subject, body, cleanText, nameOf, params, query, requireAviary, userId } from "./access.js";
+import { HOME_SLUG, UUID, appRoleOf, premiumEnds, auditAviary, aviarySubject as subject, body, cleanText, dropMember, nameOf, params, query, requireAviary, userId } from "./access.js";
 import { deleteNest, findNest, giveNest, nestCreation } from "./nests.js";
 
 const PAGE = 50;
@@ -137,7 +137,7 @@ export function registerAviary(app: FastifyInstance): void {
     if (!(await accessTo(person.id, ws.id))) return reply.code(404).send({ error: "that person is not in this nest" });
     if (action !== "unban" && ws.ownerId === person.id) return reply.code(400).send({ error: "they own this nest. Hand it to someone else first" });
     const row = and(eq(memberships.workspaceId, ws.id), eq(memberships.userId, person.id));
-    if (action === "remove") await db.delete(memberships).where(and(row, eq(memberships.banned, false)));
+    if (action === "remove") await dropMember(ws.id, person.id);
     else await db.update(memberships).set({ banned: action === "ban" }).where(row);
     await auditAviary(req, `member.${action}`, ws.id, await nameOf(person.id));
     await publish({ type: "user", userId: person.id });
@@ -280,7 +280,7 @@ export function registerAviary(app: FastifyInstance): void {
   // ---------- word filter for every nest ----------
   app.get("/aviary/words", warden, async () => ({ words: await db.select({ id: blockedWords.id, word: blockedWords.word }).from(blockedWords).where(isNull(blockedWords.workspaceId)).orderBy(asc(blockedWords.word)) }));
   app.post("/aviary/words", warden, async (req, reply) => {
-    const word = cleanText(body(req).word, 60)?.toLowerCase();
+    const word = cleanText(body(req).word, MAX_BLOCKED_WORD)?.toLowerCase();
     if (!word) return reply.code(400).send({ error: "word required" });
     await db.insert(blockedWords).values({ word }).onConflictDoNothing();
     await auditAviary(req, "filter.add", null, word);

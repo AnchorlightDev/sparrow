@@ -23,5 +23,11 @@ export function customEmojiName(text: string): string | null {
   return name && isEmojiName(name) ? name : null;
 }
 
+// One ordinary emoji and nothing else: a picture (with a skin tone, or several
+// joined into one), a flag, or a keycap such as 1 in a box.
+const PICTURE = String.raw`\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|\uFE0F)*[\u{E0020}-\u{E007F}]*`;
+const EMOJI = new RegExp(String.raw`^(?:${PICTURE}(?:\u200D${PICTURE})*|[\u{1F1E6}-\u{1F1FF}]{2}|[0-9#*]\uFE0F?\u20E3)$`, "u");
+export const isEmoji = (text: string): boolean => text.length <= 64 && EMOJI.test(text);
+
 // How a sticker reads where only words fit, such as a reply or a report.
 export const stickerLabel = (name: string | null | undefined): string => (name ? `Sticker: ${name}` : "");

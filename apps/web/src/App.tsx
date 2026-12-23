@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { ClientMessage, NestEmoji, NestEvent, ServerMessage, ChatMessage, PresenceEntry, PresenceStatus } from "@sparrow/shared";
-import { hasPerm, isAviaryStaff, isStaff as permIsStaff, PERMISSIONS, stickerLabel } from "@sparrow/shared";
+import { hasPerm, isAviaryStaff, isStaff as permIsStaff, MAX_DISPLAY_NAME, MAX_ROLE_NAME, MAX_RULES, PERMISSIONS, stickerLabel } from "@sparrow/shared";
 import { canPush, needsHomeScreen, pushWanted, showNotice, turnPushOff, turnPushOn } from "./push";
-import { pushTest, listEmojis, listEvents, type EmojiList, register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, refreshPremium, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
-import { Composer, clearDrafts, draftFor, type Draft } from "./Composer";
+import { pushTest, verifyEmail, listEmojis, listEvents, type EmojiList, register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, refreshPremium, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
+import { Composer, clearDrafts, draftFor } from "./Composer";
+import { version } from "../package.json";
+import { putBack, type Draft } from "./drafts";
+import { forgetToken, untilAnswered } from "./session";
 import { MessageList } from "./MessageList";
 import { CategoryDialog, CreateChannel } from "./Channels";
 import { deviceZone, zoneGroups, zoneLabel } from "./timezones";
@@ -30,8 +33,8 @@ function resolveGateway(): string {
 
 const GATEWAY_URL = resolveGateway();
 
-const APP_VERSION = (import.meta.env.VITE_VERSION as string) || "0.1.0";
 const APP_COMMIT = (import.meta.env.VITE_COMMIT as string) || "dev";
+const APP_VERSION = `v${(import.meta.env.VITE_VERSION as string) || version}${APP_COMMIT === "dev" ? "" : ` · ${APP_COMMIT}`}`;
 
 function Bird({ top, duration, delay, scale }: { top: number; duration: number; delay: number; scale: number }) {
   return (
@@ -300,7 +303,7 @@ const LOADING_QUIPS = [
   "Fly safe. Pip has got you."
 ];
 
-function LoadingScreen() {
+function LoadingScreen({ slow, onLogout }: { slow: boolean; onLogout: () => void }) {
   const [quip, setQuip] = useState(() => LOADING_QUIPS[Math.floor(Math.random() * LOADING_QUIPS.length)]!);
   useEffect(() => {
     const id = setInterval(() => {
@@ -323,7 +326,8 @@ function LoadingScreen() {
         </div>
       </div>
       <img className="loading-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
-      <p className="loading-quip" key={quip}>{quip}</p>
+      {slow ? <div className="loading-quip"><p>Sparrow is taking a while to answer. You are still signed in, and we will keep trying.</p><button className="link" onClick={onLogout}>Log out</button></div>
+        : <p className="loading-quip" key={quip}>{quip}</p>}
     </div>
   );
 }
@@ -396,9 +400,29 @@ function MarketingLanding({ onLogin, onTerms, onPrivacy }: { onLogin: () => void
           <button className="link" onClick={onTerms}>Terms</button>
           <button className="link" onClick={onPrivacy}>Privacy</button>
         </span>
-        <span className="mk-foot-meta">v{APP_VERSION} · {APP_COMMIT} · © {new Date().getFullYear()} Anchorlight</span>
+        <span className="mk-foot-meta">{APP_VERSION} · © {new Date().getFullYear()} Anchorlight</span>
       </footer>
     </div>
+  );
+}
+
+// A button rather than doing it on arrival, because mail scanners open links too.
+function VerifyScreen({ token, onDone }: { token: string; onDone: () => void }) {
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function confirm() {
+    setErr(""); setBusy(true);
+    try { await verifyEmail(token); onDone(); }
+    catch (e) { setErr(errorText(e, "Could not confirm your email")); setBusy(false); }
+  }
+  return (
+    <Frame>
+      <h2 className="auth-title">Confirm your email</h2>
+      <p className="auth-lede">Press the button to finish setting up your account. If you did not create one, close this page.</p>
+      <button className="button block" onClick={() => void confirm()} disabled={busy}>{busy ? "Please wait..." : "Confirm my email"}</button>
+      {err && <p className="error small">{err}</p>}
+      <a className="link center" href="/login">Go to login</a>
+    </Frame>
   );
 }
 
@@ -503,17 +527,19 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
 
   const muted = (m: Member) => !!m.mutedUntil && new Date(m.mutedUntil) > new Date();
 
-  async function resolve(id: string) { await resolveReport(token, id); loadReports(); }
+  // Says what happened, including when it did not work.
+  async function act(work: () => Promise<unknown>, done: string) { try { await work(); setMsg(done); } catch (e) { setMsg(errorText(e, "That did not work")); } }
+  async function resolve(id: string) { await act(() => resolveReport(token, id), "Report resolved."); loadReports(); }
   async function mute(m: Member) {
-    const mins = Number(window.prompt(`Mute ${m.username ?? m.displayName} for how many minutes?`, "60"));
-    if (!mins || mins < 1) return;
-    await muteMember(token, m.id, mins); setMsg(`Muted ${m.username ?? m.displayName}.`); loadMembers();
+    const mins = askMinutes(m.username ?? m.displayName);
+    if (!mins) return;
+    await act(() => muteMember(token, m.id, mins), `Muted ${m.username ?? m.displayName}.`); loadMembers();
   }
   const warn = (id: string, name: string) => setWarning(warnQuestion(token, id, name));
-  async function unmute(m: Member) { await unmuteMember(token, m.id); loadMembers(); }
-  async function ban(m: Member) { if (!window.confirm(`Ban ${m.username ?? m.displayName}? They lose access to this nest, and invites will not let them back in.`)) return; await banMember(token, m.id); setMsg("Member banned."); loadMembers(); }
+  async function unmute(m: Member) { await act(() => unmuteMember(token, m.id), `Unmuted ${m.username ?? m.displayName}.`); loadMembers(); }
+  async function ban(m: Member) { if (!window.confirm(`Ban ${m.username ?? m.displayName}? They lose access to this nest, and invites will not let them back in.`)) return; await act(() => banMember(token, m.id), "Member banned."); loadMembers(); }
   async function remove(m: Member) { if (!window.confirm(`Remove ${m.username ?? m.displayName} from this nest? They can come back with a new invite.`)) return; try { await removeMember(token, m.id); setMsg("Member removed."); } catch (e) { setMsg(errorText(e, "Could not remove")); } loadMembers(); }
-  async function unban(m: Member) { await unbanMember(token, m.id); loadMembers(); }
+  async function unban(m: Member) { await act(() => unbanMember(token, m.id), "Member unbanned."); loadMembers(); }
   async function setRole(m: Member, r: string) { try { const res = await setMemberRole(token, m.id, r); const label = roles.find((x) => x.name === res.role)?.label ?? res.role; setMsg(`${m.username ?? m.displayName} is now ${label}.`); loadMembers(); } catch (e) { setMsg(errorText(e, "Could not change role")); } }
   async function saveRole() {
     if (!editingRole) return;
@@ -528,8 +554,8 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
     try { await deleteRole(token, r.id); setMsg("Role deleted."); loadRoles(); loadMembers(); } catch (e) { setMsg(errorText(e, "Could not delete role")); }
   }
   function togglePerm(key: string) { setEditingRole((er) => er ? { ...er, permissions: er.permissions.includes(key) ? er.permissions.filter((x) => x !== key) : [...er.permissions, key] } : er); }
-  async function addW() { const w = newWord.trim(); if (!w) return; await addWord(token, w); setNewWord(""); loadWords(); }
-  async function removeW(id: string) { await removeWord(token, id); loadWords(); }
+  async function addW() { const w = newWord.trim(); if (!w) return; await act(async () => { await addWord(token, w); setNewWord(""); }, "Word blocked."); loadWords(); }
+  async function removeW(id: string) { await act(() => removeWord(token, id), "Word removed."); loadWords(); }
 
   return (
     <>
@@ -616,7 +642,7 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
             {editingRole && (
               <div className="role-editor">
                 <h4 className="stats-h">{editingRole.id ? "Edit role" : "New role"}</h4>
-                <label className="field"><span>Name</span><input className="input" value={editingRole.label} disabled={editingRole.isSystem} onChange={(e) => setEditingRole({ ...editingRole, label: e.target.value })} /></label>
+                <label className="field"><span>Name</span><input className="input" maxLength={MAX_ROLE_NAME} value={editingRole.label} disabled={editingRole.isSystem} onChange={(e) => setEditingRole({ ...editingRole, label: e.target.value })} /></label>
                 <div className="role-editor-row">
                   <label className="field role-color-field"><span>Colour</span><input className="input role-color" type="color" value={editingRole.color} onChange={(e) => setEditingRole({ ...editingRole, color: e.target.value })} /></label>
                   <label className="field"><span>Rank</span><input className="input" type="number" min={0} max={99} value={editingRole.rank} disabled={editingRole.isSystem} onChange={(e) => setEditingRole({ ...editingRole, rank: Number(e.target.value) })} /></label>
@@ -624,7 +650,7 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
                 <div className="perm-list">
                   {PERMISSIONS.map((perm) => (
                     <label key={perm.key} className="perm-item">
-                      <input type="checkbox" checked={editingRole.permissions.includes(perm.key)} onChange={() => togglePerm(perm.key)} />
+                      <input type="checkbox" checked={editingRole.permissions.includes(perm.key)} disabled={!can(perm.key) && !roles.find((r) => r.id === editingRole.id)?.permissions.includes(perm.key)} onChange={() => togglePerm(perm.key)} />
                       <span className="perm-main"><span className="perm-label">{perm.label}</span><span className="muted small">{perm.desc}</span></span>
                     </label>
                   ))}
@@ -682,7 +708,7 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
         {tab === "rules" && (
           <div className="filter-tab">
             <p className="muted small">Members must agree to these rules before they can post. Saving changes asks everyone to agree again. Leave blank to turn the gate off.</p>
-            <label className="field"><span>Rules of this nest</span><textarea className="input bio-input" rows={10} value={rulesDraft} onChange={(e) => setRulesDraft(e.target.value)} /></label>
+            <label className="field"><span>Rules of this nest</span><textarea className="input bio-input" rows={10} maxLength={MAX_RULES} value={rulesDraft} onChange={(e) => setRulesDraft(e.target.value)} /></label>
             <button className="button" onClick={async () => { try { await setRules(token, rulesDraft); setMsg("Rules saved."); } catch (e) { setMsg(errorText(e, "Could not save")); } }}>Save rules</button>
           </div>
         )}
@@ -692,6 +718,11 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
     {warning && <Ask q={warning} onDone={(text) => { setWarning(null); setMsg(text); setWarned(""); void loadMembers(); }} onClose={() => setWarning(null)} />}
     </>
   );
+}
+
+// How long to mute someone for, or 0 if they changed their mind or did not type a number.
+function askMinutes(name: string): number {
+  return Math.max(0, Math.floor(Number(window.prompt(`Mute ${name} for how many minutes?`, "60")) || 0));
 }
 
 function typingLabel(names: string[]): string {
@@ -736,7 +767,7 @@ export function App() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [online, setOnline] = useState<PresenceEntry[]>([]);
   const [roster, setRoster] = useState<RosterMember[]>([]);
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [theme, setTheme] = useState<"dark" | "light">(() => { try { return localStorage.getItem("sparrow.theme") === "light" ? "light" : "dark"; } catch { return "dark"; } });
   const [categories, setCategories] = useState<string[]>([]);
   const [addMenu, setAddMenu] = useState(false);
   const [adding, setAdding] = useState<{ category: string } | null>(null); // the category it starts in
@@ -1038,13 +1069,11 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [connected]);
 
-  useEffect(() => { document.documentElement.setAttribute("data-theme", theme); }, [theme]);
+  useEffect(() => { document.documentElement.setAttribute("data-theme", theme); try { localStorage.setItem("sparrow.theme", theme); } catch { /* storage is off, so it only lasts until a reload */ } }, [theme]);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get("verified") === "1") setNotice("Your email is verified. You can log in now.");
-    else if (params.get("verify") === "failed") setNotice("That verification link is invalid or has expired. Log in and resend it.");
     if (params.get("premium") === "paid") setBackFromPaying(true);
-    if (params.has("premium") || params.has("verified") || params.has("verify")) window.history.replaceState({}, "", "/");
+    if (params.has("premium")) window.history.replaceState({}, "", "/");
     // Opened by tapping a notification.
     const [toNest, toChannel] = (params.get("open") ?? "").split(".");
     if (toNest) {
@@ -1064,8 +1093,6 @@ export function App() {
     if (window.location.pathname.startsWith("/reset")) return;
     const saved = localStorage.getItem("sparrow.token");
     if (saved) void restoreSession(saved); else setBooting(false);
-    const timer = setTimeout(() => setBooting(false), 4000);
-    return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
@@ -1151,7 +1178,7 @@ export function App() {
         void syncNests().then(() => syncChannels(token));
         if (keepaliveRef.current) clearInterval(keepaliveRef.current);
         keepaliveRef.current = setInterval(checkAlive.current, 25000);
-      } else if (msg.type === "auth.error") { if (/suspend|banned/i.test(msg.reason)) setBanned(true); setError(errorText(null, msg.reason)); localStorage.removeItem("sparrow.token"); everConnectedRef.current = false; clearDrafts(); setUser(null); socket.close(); if (!/suspend|banned/i.test(msg.reason)) { setMode("login"); navigate("/login"); } }
+      } else if (msg.type === "auth.error") { if (/suspend|banned/i.test(msg.reason)) setBanned(true); setError(errorText(null, msg.reason)); forgetToken(localStorage, token); tokenRef.current = ""; everConnectedRef.current = false; clearDrafts(); setUser(null); socket.close(); if (!/suspend|banned/i.test(msg.reason)) { setMode("login"); navigate("/login"); } }
       else if (msg.type === "history") {
         if (msg.channelId !== activeRef.current) return;
         const jump = pendingJump.current;
@@ -1194,7 +1221,7 @@ export function App() {
       else if (msg.type === "event.soon") {
         const when = whenText(msg.startsAt, null);
         setToast(`Starting soon: ${msg.title}, ${when}.`);
-        alertUser(`${msg.title} is starting soon`, `Starts ${when}.`, `event-${msg.title}`, { nestId: msg.nestId, events: true });
+        alertUser(`${msg.title} is starting soon`, `Starts ${when}.`, `event-${msg.eventId}`, { nestId: msg.nestId, events: true });
       }
       else if (msg.type === "me.changed") { void refreshMe(); void loadWarnings(); }
       else if (msg.type === "message.edited") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, content: msg.content, editedAt: msg.editedAt } : m))); }
@@ -1203,11 +1230,11 @@ export function App() {
       else if (msg.type === "message.pinned") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, pinned: msg.pinned } : m))); }
       else if (msg.type === "channel.activity" && msg.nestId !== nestRef.current.id) {
         setNests((prev) => prev.map((n) => (n.id === msg.nestId ? { ...n, unread: true, mentions: n.mentions + (msg.mention ? 1 : 0) } : n)));
-        if (msg.mention) alertUser(`${msg.authorName} in ${live.current.nests.find((n) => n.id === msg.nestId)?.name ?? "another nest"}`, msg.preview, msg.channelId, { nestId: msg.nestId, channelId: msg.channelId });
+        if (msg.mention && !live.current.ignored.includes(msg.authorId)) alertUser(`${msg.authorName} in ${live.current.nests.find((n) => n.id === msg.nestId)?.name ?? "another nest"}`, msg.preview, msg.channelId, { nestId: msg.nestId, channelId: msg.channelId });
       }
       else if (msg.type === "channel.activity") {
         patchChannel(msg.channelId, (c) => ({ unread: (c.unread ?? 0) + 1, mentions: (c.mentions ?? 0) + (msg.mention ? 1 : 0) }));
-        if (msg.mention) alertUser(`${msg.authorName} in #${live.current.channels.find((c) => c.id === msg.channelId)?.name ?? "a channel"}`, msg.preview, msg.channelId, { nestId: msg.nestId, channelId: msg.channelId });
+        if (msg.mention && !live.current.ignored.includes(msg.authorId)) alertUser(`${msg.authorName} in #${live.current.channels.find((c) => c.id === msg.channelId)?.name ?? "a channel"}`, msg.preview, msg.channelId, { nestId: msg.nestId, channelId: msg.channelId });
       }
       else if (msg.type === "typing") { if (msg.channelId === activeRef.current) { const uid = msg.userId, dn = msg.displayName; setTyping((t) => ({ ...t, [uid]: dn })); clearTimeout(typingTimers.current[uid]); typingTimers.current[uid] = setTimeout(() => setTyping((t) => { const n = { ...t }; delete n[uid]; return n; }), 4000); } }
       else if (msg.type === "error") { if (msg.nonce) restoreDraft(msg.nonce); if (/muted/i.test(msg.reason)) { setMutedNotice(errorText(null, msg.reason)); setTimeout(() => setMutedNotice(""), 8000); } else setToast(errorText(null, msg.reason)); }
@@ -1292,20 +1319,16 @@ export function App() {
 
   async function restoreSession(token: string) {
     setNest(localStorage.getItem("sparrow.nest") ?? "");
-    // Resolve the session, retrying transient failures. Only a real 401 clears
-    // the token, so a flaky network on reload never forces a fresh sign-in + MFA.
-    let meRes: Awaited<ReturnType<typeof getMe>> | null = null;
-    for (let attempt = 0; attempt < 3 && !meRes; attempt++) {
-      try { meRes = await getMe(token); }
-      catch (e) {
-        if ((e as { status?: number }).status === 403) { localStorage.removeItem("sparrow.token"); setBanned(true); setBooting(false); return; }
-        if ((e as { status?: number }).status === 401) { localStorage.removeItem("sparrow.token"); setUser(null); setBooting(false); return; }
-        await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
-      }
-    }
-    if (!meRes) { setBooting(false); return; } // keep the token; a later load recovers
-    const who = meRes.user;
     tokenRef.current = token;
+    let meRes: Awaited<ReturnType<typeof getMe>>;
+    try { meRes = await untilAnswered(() => getMe(token), () => setConnectSlow(true)); }
+    catch (e) {
+      forgetToken(localStorage, token); tokenRef.current = "";
+      setBanned((e as { status?: number }).status === 403); setUser(null); setConnectSlow(false); setBooting(false);
+      return;
+    }
+    setConnectSlow(false);
+    const who = meRes.user;
     setUser(who);
     setMe(who.displayName);
     if (meRes.profile) setProfile(meRes.profile);
@@ -1315,6 +1338,7 @@ export function App() {
   }
 
   async function enterApp(token: string, who: AuthUser) {
+    setConnectSlow(false);
     tokenRef.current = token;
     localStorage.setItem("sparrow.token", token);
     setUser(who);
@@ -1451,9 +1475,9 @@ export function App() {
     setCtx({ x: e.clientX, y: e.clientY, items });
   }
   async function ctxMute(id: string, name: string) {
-    const v = window.prompt(`Mute ${name} for how many minutes?`, "60");
-    if (v === null) return;
-    try { await muteMember(tokenRef.current, id, Math.max(1, Math.floor(Number(v) || 60))); setToast(`Muted ${name}.`); }
+    const mins = askMinutes(name);
+    if (!mins) return;
+    try { await muteMember(tokenRef.current, id, mins); setToast(`Muted ${name}.`); }
     catch (e) { setToast(errorText(e, "Could not mute.")); }
   }
   async function ctxBan(id: string, name: string) {
@@ -1559,8 +1583,7 @@ export function App() {
     const failed = sending.current.get(nonce);
     sending.current.delete(nonce);
     if (!failed) return;
-    const d = draftFor(failed.channelId);
-    if (d.text.trim() || d.uploads.length) d.text = `${failed.draft.text}\n${d.text}`; else Object.assign(d, failed.draft);
+    putBack(draftFor(failed.channelId), failed.draft);
     setComposerKey((k) => k + 1);
   }
 
@@ -1586,12 +1609,18 @@ export function App() {
   const withMembers = showMembers && !!nest && !nest.closed && path !== "/aviary";
   const inAviary = path === "/aviary" && aviaryStaff;
 
+  const verifyToken = path === "/verify" ? new URLSearchParams(window.location.search).get("token") : null;
   const resetToken = window.location.pathname.startsWith("/reset")
     ? new URLSearchParams(window.location.search).get("token")
     : null;
   if (path === "/terms") return <LegalPage doc={TERMS} onHome={() => navigate("/")} onLogin={() => navigate("/login")} />;
   if (path === "/privacy") return <LegalPage doc={PRIVACY} onHome={() => navigate("/")} onLogin={() => navigate("/login")} />;
   if (resetToken) return <ResetScreen token={resetToken} />;
+  if (verifyToken) return <VerifyScreen token={verifyToken} onDone={() => {
+    navigate("/");
+    // Signed in here already: carry straight on. Otherwise they log in.
+    if (user && tokenRef.current) void enterApp(tokenRef.current, { ...user, emailVerified: true }); else setNotice("Your email is confirmed. You can log in now.");
+  }} />;
   if (banned) return <BannedScreen onBack={() => { setBanned(false); navigate("/login"); }} />;
 
   if (authStage !== "form" && !connected) {
@@ -1602,19 +1631,20 @@ export function App() {
     );
   }
 
-  if (booting && !connected) return <LoadingScreen />;
+  if (booting && !connected) return <LoadingScreen slow={connectSlow} onLogout={() => void signOut()} />;
+  const toastBox = toast && <div className="toast" role="status">{toast}</div>;
   if (user && !user.emailVerified) {
-    return <VerifyWall email={user.email}
+    return <><VerifyWall email={user.email}
       onCheck={async () => { try { const { user: fresh } = await getMe(tokenRef.current); if (fresh.emailVerified) { await enterApp(tokenRef.current, fresh); } else { setToast("Not verified yet. Check your inbox and spam."); } } catch { setToast("Could not check right now."); } }}
       onResend={async () => { try { await resendVerification(user.email); setToast("Verification email sent."); } catch { setToast("Could not send right now."); } }}
-      onLogout={() => void signOut()} />;
+      onLogout={() => void signOut()} />{toastBox}</>;
   }
   if (user && user.emailVerified && rulesRequired && !inAviary) {
-    return <RulesGate nest={nest?.name ?? "this nest"} rules={rulesText} others={nests.filter((n) => n.id !== nestId && !n.closed)} onGo={(n) => void enterNest(n)}
+    return <><RulesGate nest={nest?.name ?? "this nest"} rules={rulesText} others={nests.filter((n) => n.id !== nestId && !n.closed)} onGo={(n) => void enterNest(n)}
       onAgree={async () => { try { await acceptRules(tokenRef.current); setRulesRequired(false); } catch { setToast("Could not record that. Try again."); } }}
-      onLogout={() => void signOut()} />;
+      onLogout={() => void signOut()} />{toastBox}</>;
   }
-  if (user && !connected && !everConnectedRef.current && !connectSlow) return <LoadingScreen />;
+  if (user && !connected && !everConnectedRef.current) return <LoadingScreen slow={connectSlow} onLogout={() => void signOut()} />;
 
   if (!connected && !everConnectedRef.current) {
     return (
@@ -1673,7 +1703,7 @@ export function App() {
                     </label>
                     <label className="field">
                       <span>Display name, how others see you <span className="muted">(optional)</span></span>
-                      <input className="input" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+                      <input className="input" maxLength={MAX_DISPLAY_NAME} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
                     </label>
                   </>
                 )}
@@ -1803,7 +1833,7 @@ export function App() {
         </div>
         <div className="app-foot">
           <button className="link" onClick={() => navigate("/terms")}>Terms</button> · <button className="link" onClick={() => navigate("/privacy")}>Privacy</button>
-          <div><span className="beta-badge">Beta</span> v{APP_VERSION} · {APP_COMMIT} · © {new Date().getFullYear()} Anchorlight</div>
+          <div><span className="beta-badge">Beta</span> {APP_VERSION} · © {new Date().getFullYear()} Anchorlight</div>
         </div>
       </aside>
       {navOpen && <div className="nav-backdrop" onClick={() => setNavOpen(false)} />}
@@ -1874,7 +1904,7 @@ export function App() {
       </main>}
       {withMembers && <MemberPanel roster={roster} online={online} onProfile={(id) => void openUserProfile(id)} onMenu={openUserCtx} onClose={() => setShowMembers(false)} />}
 
-      {toast && <div className="toast">{toast}</div>}
+      {toastBox}
       {ctx && (
         <div className="ctx-backdrop" onClick={() => setCtx(null)} onContextMenu={(e) => { e.preventDefault(); setCtx(null); }}>
           <div className="ctx-menu" style={{ left: Math.min(ctx.x, window.innerWidth - 220), top: Math.min(ctx.y, window.innerHeight - (ctx.items.length * 34 + 16)) }} onClick={(e) => e.stopPropagation()}>
@@ -1929,7 +1959,7 @@ export function App() {
             <label className="field">
               <span>Display name</span>
               <div className="inline">
-                <input className="input" value={sDisplay} onChange={(e) => setSDisplay(e.target.value)} />
+                <input className="input" maxLength={MAX_DISPLAY_NAME} value={sDisplay} onChange={(e) => setSDisplay(e.target.value)} />
                 <button className="button" onClick={saveDisplay}>Save</button>
               </div>
             </label>

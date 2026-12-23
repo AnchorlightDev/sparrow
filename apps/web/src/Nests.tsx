@@ -5,13 +5,10 @@ import {
   type Invite, type InvitePreview, type Nest, type Profile, type RosterMember
 } from "./api";
 import { Modal, errorText } from "./Panels";
+import { inviteCode } from "./text";
 import { PremiumBox } from "./Premium";
 import { IconBirdhouse, NestMark, whenOf } from "./ui";
 
-// Accept a whole link or just the code at the end of it.
-export function inviteCode(text: string): string {
-  return /([A-Za-z0-9_-]{6,})\/?\s*$/.exec(text.trim())?.[1] ?? "";
-}
 const linkFor = (code: string) => `${window.location.origin}/join/${code}`;
 const badge = (n: number) => (n > 99 ? "99+" : String(n));
 

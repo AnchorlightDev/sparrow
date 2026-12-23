@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: sparrow
       POSTGRES_DB: sparrow
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432" # this computer only
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -20,7 +20,7 @@ services:
     restart: unless-stopped
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
 
   api:
     restart: unless-stopped
@@ -31,6 +31,7 @@ services:
         CACHEBUST: ${CACHEBUST:-dev}
     env_file: .env
     environment:
+      NODE_ENV: production # refuses to start on a missing or example GATEWAY_TOKEN_SECRET
       DATABASE_URL: postgres://sparrow:sparrow@postgres:5432/sparrow
       REDIS_URL: redis://redis:6379
       UPLOAD_DIR: /data/uploads
@@ -53,6 +54,7 @@ services:
         CACHEBUST: ${CACHEBUST:-dev}
     env_file: .env
     environment:
+      NODE_ENV: production # refuses to start on a missing or example GATEWAY_TOKEN_SECRET
       DATABASE_URL: postgres://sparrow:sparrow@postgres:5432/sparrow
       REDIS_URL: redis://redis:6379
     depends_on:
@@ -71,7 +73,7 @@ services:
       args:
         CACHEBUST: ${CACHEBUST:-dev}
         VITE_COMMIT: ${VITE_COMMIT:-dev}
-        VITE_VERSION: ${VITE_VERSION:-0.1.0}
+        VITE_VERSION: ${VITE_VERSION:-}
     ports:
       - "5173:8080"
     depends_on:

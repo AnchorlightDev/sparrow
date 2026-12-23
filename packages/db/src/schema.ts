@@ -2,7 +2,7 @@ import { pgTable, uuid, text, timestamp, boolean, integer, primaryKey, unique, t
 
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
-  email: text("email").notNull().unique(),
+  email: text("email").notNull().unique(),            // kept in lowercase, and unique whatever the capitals
   username: text("username").unique(),               // canonical lowercase handle
   displayName: text("display_name").notNull(),       // free-form, changeable any time
   passwordHash: text("password_hash").notNull(),
@@ -81,6 +81,13 @@ export const memberships = pgTable("memberships", {
   rulesAcceptedAt: timestamp("rules_accepted_at", { withTimezone: true }),
   welcomedAt: timestamp("welcomed_at", { withTimezone: true }),
   joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow()
+}, (t) => ({ pk: primaryKey({ columns: [t.workspaceId, t.userId] }) }));
+
+// Mutes of people who left a nest while muted, put back if they return.
+export const leftMutes = pgTable("left_mutes", {
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  mutedUntil: timestamp("muted_until", { withTimezone: true }).notNull()
 }, (t) => ({ pk: primaryKey({ columns: [t.workspaceId, t.userId] }) }));
 
 export const invites = pgTable("invites", {

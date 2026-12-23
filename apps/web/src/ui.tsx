@@ -4,6 +4,7 @@ import { parseMentions } from "@sparrow/shared";
 import { fileHref } from "./api";
 import { CustomEmoji } from "./customEmoji";
 import { pipColours } from "./pip";
+import { trimLink } from "./text";
 
 const NEST_COLORS = ["#B5CF72", "#788D49", "#7FB0A5", "#D9A760", "#D98680", "#8A94A6", "#C4B37A", "#9DB96B"];
 
@@ -105,16 +106,17 @@ export function inlineRender(text: string, myUsername: string | null, offset = 0
   }
   if (!best) return [text];
   const { type, m } = best;
+  const link = type === "link" ? trimLink(m[1]!) : "", length = link.length || m[0].length;
   const abs = offset + m.index;
   const before = text.slice(0, m.index);
-  const after = text.slice(m.index + m[0].length);
+  const after = text.slice(m.index + length);
   let el: ReactNode;
   if (type === "code") el = <code className="inline-code">{m[1]}</code>;
   else if (type === "bold") el = <strong>{inlineRender(m[1]!, myUsername, abs + 2, depth + 1)}</strong>;
   else if (type === "strike") el = <s>{inlineRender(m[1]!, myUsername, abs + 2, depth + 1)}</s>;
   else if (type === "em" || type === "emu") el = <em>{inlineRender(m[1]!, myUsername, abs + 1, depth + 1)}</em>;
   else if (type === "emoji") el = <CustomEmoji name={m[1]!} />;
-  else if (type === "link") el = <a className="msg-link" href={m[1]} target="_blank" rel="noopener noreferrer">{m[1]}</a>;
+  else if (type === "link") el = <a className="msg-link" href={link} target="_blank" rel="noopener noreferrer">{link}</a>;
   else {
     const mine = !!myUsername && m[1]!.toLowerCase() === myUsername.toLowerCase();
     el = <span className={mine ? "mention mine" : "mention"}>@{m[1]}</span>;
@@ -122,7 +124,7 @@ export function inlineRender(text: string, myUsername: string | null, offset = 0
   const parts: ReactNode[] = [];
   if (before) parts.push(before);
   parts.push(<span key={"k" + abs}>{el}</span>);
-  for (const r of inlineRender(after, myUsername, offset + m.index + m[0].length, depth)) parts.push(r);
+  for (const r of inlineRender(after, myUsername, offset + m.index + length, depth)) parts.push(r);
   return parts;
 }
 

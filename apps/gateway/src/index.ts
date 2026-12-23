@@ -9,7 +9,7 @@ import { tokenSecret, verifyToken } from "@sparrow/shared/token";
 import type { AutoMod, BusEvent, ClientMessage, PresenceEntry, PresenceStatus, ServerMessage } from "@sparrow/shared";
 import {
   BUS_CHANNEL, MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, MAX_POLL_QUESTION, PRESENCE_STATUSES,
-  SpamGuard, canPostIn, canViewChannel, cleanAutoMod, cleanPoll, containsBlockedWord, customEmojiName, hasLink, hasPerm, isShouting, joinMessage, parseMentions, stickerLabel
+  SpamGuard, canPostIn, canViewChannel, cleanAutoMod, cleanPoll, containsBlockedWord, customEmojiName, hasLink, hasPerm, isEmoji, isShouting, joinMessage, parseMentions, stickerLabel
 } from "@sparrow/shared";
 
 // Realtime gateway: verify the signed token from the API, track presence and
@@ -189,7 +189,7 @@ async function deliver(channel: Channel, messageId: string, author: Session, men
     if (!canSee(s, channel)) continue;
     const reply = s.socket === author.socket && nonce ? { nonce } : null; // the sender always hears back, wherever they are looking
     if (s.channelId === channel.id || reply) send(s.socket, { type: "message.new", message, ...reply });
-    else if (s.userId !== author.userId) send(s.socket, { type: "channel.activity", nestId: channel.workspaceId, channelId: channel.id, mention: mentioned.has(s.userId), authorName: message.authorName, preview });
+    else if (s.userId !== author.userId) send(s.socket, { type: "channel.activity", nestId: channel.workspaceId, channelId: channel.id, mention: mentioned.has(s.userId), authorId: author.userId, authorName: message.authorName, preview });
   }
   // Not waited for: a slow push service must not hold up the chat.
   void notifyPeople([...mentioned], { title: `${message.authorName} in #${channel.name}`, body: preview || "Sent a file", tag: channel.id, nestId: channel.workspaceId, channelId: channel.id }, { authorId: author.userId });
@@ -262,11 +262,13 @@ async function handleSend(session: Session, msg: Extract<ClientMessage, { type: 
     if (msg.replyPing !== false) replyAuthor = parent.authorId;
   }
 
+  let slow = "";
   if (channel.slowModeSeconds > 0 && !hasPerm(permsIn(session, channel), "manage_messages")) {
     const key = `${session.userId}:${channel.id}`;
     const waitMs = channel.slowModeSeconds * 1000 - (Date.now() - (lastSend.get(key) ?? 0));
     if (waitMs > 0) return refuse(`slow mode is on. Wait ${Math.ceil(waitMs / 1000)} more second${waitMs > 1000 ? "s" : ""}`);
     lastSend.set(key, Date.now());
+    slow = key;
   }
 
   const pings = await resolvePings(session, channel, content, replyAuthor);
@@ -292,6 +294,7 @@ async function handleSend(session: Session, msg: Extract<ClientMessage, { type: 
     });
   } catch (err) {
     console.error("[sparrow] failed to save message", err);
+    if (slow) lastSend.delete(slow); // nothing was sent, so there is nothing to wait for
     return refuse(err instanceof Error && err.message === "attachment unavailable" ? "an attachment is no longer available. Please add it again" : "could not send message");
   }
   await deliver(channel, id, session, pings.ids, nonce);
@@ -355,6 +358,7 @@ async function handle(session: Session, msg: ClientMessage): Promise<void> {
       if (!content || !found) return;
       if (found.message.authorId !== session.userId || found.message.system) return refuse("you can only edit your own messages");
       if (content.length > MAX_MESSAGE_LENGTH) return refuse(`messages can be up to ${MAX_MESSAGE_LENGTH} characters`);
+      if (!mayPost(session, found.channel)) return refuse("you can no longer post in this channel");
       const block = await postingBlock(session, found.channel.workspaceId);
       if (block) return refuse(block);
       if (isBlocked(content, found.channel.workspaceId)) return refuse("your message contains a word that is not allowed here");
@@ -400,13 +404,14 @@ async function handle(session: Session, msg: ClientMessage): Promise<void> {
     case "message.react": {
       const emoji = typeof msg.emoji === "string" ? msg.emoji.trim() : "";
       const custom = customEmojiName(emoji);
-      if (!emoji || (!custom && emoji.length > 16)) return;
+      if (!emoji || emoji.length > 64) return;
       const found = await visibleMessage(session, msg.messageId);
       if (!found) return;
       const block = await postingBlock(session, found.channel.workspaceId);
       if (block) return refuse(block);
       const mine = and(eq(messageReactions.messageId, found.message.id), eq(messageReactions.userId, session.userId), eq(messageReactions.emoji, emoji));
       const removed = await db.delete(messageReactions).where(mine).returning({ id: messageReactions.id });
+      if (!removed.length && !custom && !isEmoji(emoji)) return refuse("you can only react with an emoji");
       if (!removed.length && custom) {
         const [known] = await db.select({ id: nestEmojis.id }).from(nestEmojis).where(and(eq(nestEmojis.workspaceId, found.channel.workspaceId), eq(nestEmojis.kind, "emoji"), eq(nestEmojis.name, custom)));
         if (!known) return refuse("that emoji is no longer available");
@@ -431,10 +436,10 @@ export async function onBusEvent(event: BusEvent): Promise<void> {
       const [e] = await db.select().from(events).where(eq(events.id, event.eventId));
       if (!e || e.cancelledAt) return;
       const coming = new Set((await db.select({ id: eventReplies.userId }).from(eventReplies).where(and(eq(eventReplies.eventId, e.id), ne(eventReplies.answer, "not_going")))).map((r) => r.id));
-      for (const s of sessions.values()) if (coming.has(s.userId) && inNest(s, e.workspaceId)) send(s.socket, { type: "event.soon", nestId: e.workspaceId, title: e.title, startsAt: e.startsAt.toISOString() });
+      for (const s of sessions.values()) if (coming.has(s.userId) && inNest(s, e.workspaceId)) send(s.socket, { type: "event.soon", nestId: e.workspaceId, eventId: e.id, title: e.title, startsAt: e.startsAt.toISOString() });
       const members = await loadAccess({ userIds: [...coming], workspaceId: e.workspaceId });
       const minutes = Math.max(1, Math.round((e.startsAt.getTime() - Date.now()) / 60_000));
-      void notifyPeople(members.filter((a) => a.active).map((a) => a.userId), { title: `${e.title} is starting soon`, body: `Starts in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`, tag: `event-${e.title}`, nestId: e.workspaceId, events: true });
+      void notifyPeople(members.filter((a) => a.active).map((a) => a.userId), { title: `${e.title} is starting soon`, body: `Starts in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`, tag: `event-${e.id}`, nestId: e.workspaceId, events: true });
       return;
     }
     case "sessions": return dropEnded(event.userId);
@@ -562,7 +567,7 @@ wss.on("connection", (socket) => {
 });
 
 void refreshSettings();
-setInterval(() => void refreshSettings().then(() => { guard.sweep(); return leaveHidden(); }).then(() => dropEnded()).catch((err) => console.error("[sparrow] refresh failed", err)), 20_000).unref();
+setInterval(() => void refreshSettings().then(() => { guard.sweep(); for (const [k, at] of lastSend) if (Date.now() - at > 21_600_000) lastSend.delete(k); return leaveHidden(); }).then(() => dropEnded()).catch((err) => console.error("[sparrow] refresh failed", err)), 20_000).unref();
 if (process.env.SPARROW_NO_LISTEN !== "1") {
   client.listen(BUS_CHANNEL, (payload) => {
     try { void onBusEvent(JSON.parse(payload) as BusEvent).catch((err) => console.error("[sparrow] event failed", err)); }

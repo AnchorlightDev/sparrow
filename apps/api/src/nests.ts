@@ -2,9 +2,9 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, gt, isNull, lt, or, sql, inArray } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
-import { db, accessTo, appSettings, channels, invites, loadAccess, memberships, publish, roles, users, workspaces } from "@sparrow/db";
+import { db, accessTo, appSettings, channels, invites, leftMutes, loadAccess, memberships, publish, roles, users, workspaces } from "@sparrow/db";
 import { MAX_NEST_NAME, canViewChannel, hasPerm, isAviaryStaff } from "@sparrow/shared";
-import { isPremium, HOME_SLUG, UUID, accessOf, appRoleOf, audit, auditAviary, body, cleanText, enterNest, homeNest, params, requireAuth, requirePermission, requireVerified, userId } from "./access.js";
+import { isPremium, HOME_SLUG, UUID, accessOf, appRoleOf, audit, auditAviary, body, cleanText, dropMember, enterNest, homeNest, params, requireAuth, requirePermission, requireVerified, userId } from "./access.js";
 import { invitePreview } from "./preview.js";
 
 const FREE_NESTS = 1, MAX_OWNED = 10; // the second is for Premium
@@ -179,7 +179,7 @@ export function registerNests(app: FastifyInstance): void {
     // A closed nest can still be left, but leaving must not wipe out a ban.
     if (!ws || !access || access.banned) return reply.code(404).send({ error: "that nest is not available" });
     if (access.owner) return reply.code(400).send({ error: "hand the nest to someone else before you leave" });
-    await db.delete(memberships).where(and(eq(memberships.workspaceId, ws.id), eq(memberships.userId, userId(req))));
+    await dropMember(ws.id, userId(req));
     await publish({ type: "user", userId: userId(req) });
     return { ok: true };
   });
@@ -205,7 +205,8 @@ export function registerNests(app: FastifyInstance): void {
   });
 
   app.post("/admin/invites", { preHandler: requirePermission("manage_invites") }, async (req) => {
-    const days = Math.min(365, Math.max(0, Math.floor(Number(body(req).days ?? 7)) || 0)); // 0 = never expires
+    const given = Number(body(req).days ?? 7), asked = Number.isFinite(given) ? given : 7;
+    const days = Math.min(365, Math.max(0, Math.floor(asked))); // 0 = never expires
     const maxUses = Math.min(10_000, Math.max(0, Math.floor(Number(body(req).maxUses ?? 0)) || 0)) || null;
     const [row] = await db.insert(invites).values({
       code: randomBytes(9).toString("base64url"), workspaceId: accessOf(req).workspaceId, createdBy: userId(req), maxUses, expiresAt: days ? new Date(Date.now() + days * DAY) : null
@@ -247,7 +248,8 @@ export function registerNests(app: FastifyInstance): void {
     if (before?.banned) return reply.code(403).send({ error: "you are banned from this nest" });
     if (!before) {
       const ok = await db.transaction(async (tx) => {
-        const added = await tx.insert(memberships).values({ workspaceId: ws.id, userId: me }).onConflictDoNothing().returning();
+        const [left] = await tx.delete(leftMutes).where(and(eq(leftMutes.workspaceId, ws.id), eq(leftMutes.userId, me))).returning();
+        const added = await tx.insert(memberships).values({ workspaceId: ws.id, userId: me, mutedUntil: left?.mutedUntil }).onConflictDoNothing().returning();
         if (!added.length) return true; // joined in another tab a moment ago
         const used = await tx.update(invites).set({ uses: sql`${invites.uses} + 1` }).where(and(eq(invites.code, params(req).code!), usable)).returning();
         if (!used.length) tx.rollback();

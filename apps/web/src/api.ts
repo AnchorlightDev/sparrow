@@ -109,6 +109,10 @@ export function resetPassword(token: string, password: string): Promise<{ ok: bo
   return request("/auth/reset-password", { method: "POST", body: { token, password } });
 }
 
+export function verifyEmail(token: string): Promise<{ ok: boolean }> {
+  return request("/auth/verify", { method: "POST", body: { token } });
+}
+
 export function resendVerification(email: string): Promise<{ ok: boolean }> {
   return request("/auth/resend-verification", { method: "POST", body: { email } });
 }

@@ -180,6 +180,11 @@ Then open the web client (default http://localhost:5173), create an account, and
 
 ```
 cp .env.example .env
+```
+
+Set `GATEWAY_TOKEN_SECRET` in `.env` to a long random value of your own (for example from `openssl rand -hex 32`). It signs every sign-in, so the API and gateway will not start on the example value. Then:
+
+```
 docker compose up --build
 ```
 

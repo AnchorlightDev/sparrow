@@ -2,13 +2,11 @@ import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, t
 import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, type Attachment, type ChatMessage, type NestEmoji } from "@sparrow/shared";
 import { NestEmojis } from "./customEmoji";
 import { discardUpload, fileHref, type RosterMember } from "./api";
+import { isEmpty, type Draft, type Upload } from "./drafts";
 import { EmojiPicker, findEmoji } from "./emoji";
 import { errorText } from "./text";
 import { prepareAndUpload } from "./upload";
 import { Avatar, IconAttach, IconClose, IconFile, IconPlus, IconPoll, IconSmile, sizeOf } from "./ui";
-
-interface Upload { key: string; name: string; size: number; preview?: string; done?: Attachment; error?: string; }
-export interface Draft { text: string; uploads: Upload[]; reply: ChatMessage | null; replyPing: boolean; }
 
 // Kept outside React so an unfinished message, and an upload still running,
 // survive switching channels.
@@ -19,7 +17,6 @@ export function draftFor(channelId: string): Draft {
   return d;
 }
 export function clearDrafts(): void { drafts.clear(); }
-const isEmpty = (d: Draft) => !d.text.trim() && !d.uploads.length;
 
 export function Composer({ channelId, label, disabled, token, roster, mayPingAll, onSend, onSticker, onPoll, onTyping, onEditLast, onProblem }: {
   channelId: string; label: string; disabled: boolean; token: string; roster: RosterMember[]; mayPingAll: boolean;

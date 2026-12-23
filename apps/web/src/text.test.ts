@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { errorText, sentence } from "./text";
+import { errorText, inviteCode, sentence, trimLink } from "./text";
 
 describe("messages to people", () => {
   it("starts with a capital and ends once", () => {
@@ -18,5 +18,18 @@ describe("messages to people", () => {
       const fixed = [...code.matchAll(/\b(?:setToast|setNotice|setError|setErr|setMsg|setVerifyMsg|setSettingsMsg|setSettingsErr|setAddError|onProblem|onDone|changed)\((?:"([^"]+)"|`([^`]+)`)\)/g)].map((m) => m[1] ?? m[2]!);
       expect(fixed.filter((t) => !/[.!?]$/.test(t)), f).toEqual([]);
     }
+  });
+});
+
+describe("links", () => {
+  it("finds the invite code whatever follows it", () => {
+    for (const t of ["AbC-12_x", " AbC-12_x ", "https://app.example.com/join/AbC-12_x", "https://app.example.com/join/AbC-12_x/", "app.example.com/join/AbC-12_x?1", "https://app.example.com/join/AbC-12_x#top", "Join us: https://app.example.com/join/AbC-12_x."]) expect(inviteCode(t), t).toBe("AbC-12_x");
+    for (const t of ["", "abc", "???"]) expect(inviteCode(t)).toBe("");
+  });
+  it("leaves the sentence's punctuation out of an address", () => {
+    const a = "https://example.com/a";
+    for (const end of [".", ",", "!", "?", ")", ").", "...", "'", '"']) expect(trimLink(a + end), end).toBe(a);
+    for (const whole of [a, a + "/", "https://en.wikipedia.org/wiki/Wren_(bird)", a + "?q=1&b=2"]) expect(trimLink(whole)).toBe(whole);
+    expect(trimLink("https://en.wikipedia.org/wiki/Wren_(bird)).")).toBe("https://en.wikipedia.org/wiki/Wren_(bird)");
   });
 });

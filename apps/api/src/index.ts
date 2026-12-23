@@ -1,15 +1,15 @@
 import Fastify from "fastify";
-import type { FastifyReply } from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
-import { eq, and, gt, asc, desc, sql } from "drizzle-orm";
+import { eq, and, gt, asc, desc, isNull, sql } from "drizzle-orm";
 import {
   db, users, roles, messages, workspaces, channels, memberships, usernameLocks, emailTokens, mfaRecoveryCodes, mfaEmailCodes, reports, blockedWords,
   accessTo, loadAccess, parsePerms, publish
 } from "@sparrow/db";
 import { signToken, verifyToken, fileUrl } from "@sparrow/shared/token";
 import type { User } from "@sparrow/shared";
-import { hasPerm, canViewChannel, cleanAutoMod, cleanPermissions, isAviaryStaff, roleKey, stickerLabel, RESERVED_USERNAMES } from "@sparrow/shared";
-import { UUID, accessOf, appRoleOf, audit, guardTarget, homeNest, loadNest, nameOf, requireAnyStaff, requireAuth, requireMember, requirePermission, requireVerified, userId, isPremium, premiumEnds } from "./access.js";
+import { hasPerm, canViewChannel, cleanAutoMod, cleanPermissions, isAviaryStaff, roleKey, stickerLabel, MAX_BLOCKED_WORD, MAX_DISPLAY_NAME, MAX_ROLE_NAME, MAX_RULES, RESERVED_USERNAMES } from "@sparrow/shared";
+import { UUID, accessOf, appRoleOf, audit, body, cleanText, dropMember, guardTarget, homeNest, loadNest, nameOf, requireAnyStaff, requireAuth, requireMember, requirePermission, requireVerified, userId, isPremium, premiumEnds } from "./access.js";
 import { registerAviary } from "./aviary.js";
 import { registerBilling } from "./billing.js";
 import { registerCategories } from "./categories.js";
@@ -21,6 +21,7 @@ import { endAllSessions, registerSessions, renewSession, startSession } from "./
 import { registerWarnings } from "./warnings.js";
 import { registerPush } from "./push.js";
 import { env } from "./env.js";
+import { limiter } from "./limits.js";
 import { hashPassword, verifyPassword } from "./auth.js";
 import { randomBytes } from "node:crypto";
 import { sendMail, verificationEmail, resetEmail, mfaCodeEmail } from "./email.js";
@@ -35,6 +36,17 @@ const VERIFY_TTL = 24 * 60 * 60 * 1000;
 const RESET_TTL = 60 * 60 * 1000;
 const MFA_TTL = 10 * 60 * 1000;
 const EMAIL_CODE_TTL = 10 * 60 * 1000;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Without these, someone who has a password could try every 6-digit code, and
+// anyone could fill a stranger's inbox.
+const codeTries = limiter(5, 15 * 60 * 1000);
+const emailsSent = limiter(5, 60 * 60 * 1000);
+
+// A field as text. Anything that is not text counts as left out.
+const text = (req: FastifyRequest, key: string): string => { const v = body(req)[key]; return typeof v === "string" ? v : ""; };
+const emailIn = (req: FastifyRequest) => text(req, "email").trim().toLowerCase();
+const isTaken = (err: unknown) => (err as { code?: string }).code === "23505"; // a unique value someone else has just claimed
 
 function normalize(u: string): string {
   return (u ?? "").trim().toLowerCase();
@@ -58,19 +70,28 @@ async function availability(uname: string, selfId?: string, adminOverride = fals
   return { available: true };
 }
 
+// Capitals do not matter. Accounts from before that was so may differ only by
+// them, and then the one that has proven its address is the one meant.
+async function accountByEmail(email: string) {
+  const rows = email ? await db.select().from(users).where(sql`lower(${users.email}) = ${email}`).orderBy(desc(users.emailVerified), asc(users.createdAt)) : [];
+  return rows[0];
+}
+
 async function createEmailToken(userId: string, type: "verify" | "reset", ttl: number): Promise<string> {
   const token = randomBytes(32).toString("hex");
   await db.insert(emailTokens).values({ token, userId, type, expiresAt: new Date(Date.now() + ttl) });
   return token;
 }
 
-async function sendVerification(user: { id: string; email: string }): Promise<void> {
+async function sendVerification(user: { id: string; email: string; username: string | null }): Promise<void> {
+  if (!emailsSent.allow(`verify:${user.id}`)) return;
   const token = await createEmailToken(user.id, "verify", VERIFY_TTL);
-  const { subject, html } = verificationEmail(`${env.API_URL}/auth/verify?token=${token}`);
+  const { subject, html } = verificationEmail(`${env.APP_URL}/verify?token=${token}`, user.username ?? "");
   await sendMail({ to: user.email, subject, html });
 }
 
 async function sendReset(user: { id: string; email: string }): Promise<void> {
+  if (!emailsSent.allow(`reset:${user.id}`)) return;
   const token = await createEmailToken(user.id, "reset", RESET_TTL);
   const { subject, html } = resetEmail(`${env.APP_URL}/reset?token=${token}`);
   await sendMail({ to: user.email, subject, html });
@@ -84,8 +105,8 @@ function signMfaToken(user: { id: string; displayName: string; passwordHash: str
   return signToken({ userId: user.id, displayName: user.displayName, exp: Date.now() + MFA_TTL, scope: "mfa", pw: passwordMark(user) }, env.TOKEN_SECRET);
 }
 
-async function userFromMfa(token: string | undefined) {
-  const payload = verifyToken(token ?? "", env.TOKEN_SECRET);
+async function userFromMfa(req: FastifyRequest) {
+  const payload = verifyToken(text(req, "mfaToken"), env.TOKEN_SECRET);
   if (!payload || payload.scope !== "mfa") return null;
   const [u] = await db.select().from(users).where(eq(users.id, payload.userId));
   return u && payload.pw === passwordMark(u) ? u : null;
@@ -105,38 +126,39 @@ async function maybePromote(user: typeof users.$inferSelect): Promise<void> {
 app.get("/health", async () => ({ ok: true, service: "api" }));
 
 app.get("/username/available", async (req) => {
-  const uname = normalize((req.query as Record<string, string>)?.u ?? "");
+  const uname = normalize(String((req.query as Record<string, unknown>)?.u ?? ""));
   return availability(uname);
 });
 
 app.post("/auth/register", async (req, reply) => {
-  const { email, username, displayName, password } = (req.body ?? {}) as Record<string, string>;
+  const email = emailIn(req), username = text(req, "username"), password = text(req, "password");
   if (!email || !username || !password) return reply.code(400).send({ error: "email, username and password are required" });
+  if (email.length > 254 || !EMAIL_RE.test(email)) return reply.code(400).send({ error: "that does not look like an email address" });
   if (password.length < 8) return reply.code(400).send({ error: "password must be at least 8 characters" });
   const uname = normalize(username);
   const avail = await availability(uname);
   if (!avail.available) return reply.code(409).send({ error: avail.reason });
-  const existing = await db.select().from(users).where(eq(users.email, email));
-  if (existing.length) return reply.code(409).send({ error: "that email is already registered" });
-  const name = (displayName ?? "").trim() || uname;
+  if (await accountByEmail(email)) return reply.code(409).send({ error: "that email is already registered" });
+  const name = cleanText(body(req).displayName, MAX_DISPLAY_NAME) ?? uname;
   // The very first account on a fresh Sparrow owns the home nest and becomes the
   // first keeper, so nobody has to set ADMIN_EMAILS.
   const firstUser = (await db.select({ id: users.id }).from(users).limit(1)).length === 0;
   const [user] = await db.insert(users).values({
     email, username: uname, displayName: name, passwordHash: hashPassword(password), usernameChangedAt: new Date(),
     appRole: firstUser ? "keeper" : "member"
-  }).returning();
+  }).returning().catch((err: unknown) => { if (isTaken(err)) return []; throw err; });
+  if (!user) return reply.code(409).send({ error: "that email or username is already registered" });
   const home = await homeNest() ?? await ensureHomeNest();
-  await db.insert(memberships).values({ workspaceId: home.id, userId: user!.id, role: firstUser ? "admin" : "member" });
-  if (firstUser) await db.update(workspaces).set({ ownerId: user!.id }).where(eq(workspaces.id, home.id));
-  void sendVerification(user!).catch((e) => app.log.error(e));
-  return { enrollRequired: true, mfaToken: signMfaToken(user!), user: publicUser(user!) };
+  await db.insert(memberships).values({ workspaceId: home.id, userId: user.id, role: firstUser ? "admin" : "member" });
+  if (firstUser) await db.update(workspaces).set({ ownerId: user.id }).where(eq(workspaces.id, home.id));
+  void sendVerification(user).catch((e) => app.log.error(e));
+  return { enrollRequired: true, mfaToken: signMfaToken(user), user: publicUser(user) };
 });
 
 app.post("/auth/login", async (req, reply) => {
-  const { email, password } = (req.body ?? {}) as Record<string, string>;
+  const email = emailIn(req), password = text(req, "password");
   if (!email || !password) return reply.code(400).send({ error: "email and password are required" });
-  const [user] = await db.select().from(users).where(eq(users.email, email));
+  const user = await accountByEmail(email);
   if (!user || !verifyPassword(password, user.passwordHash)) return reply.code(401).send({ error: "invalid email or password" });
   if (user.banned) return reply.code(403).send({ error: "this account has been suspended" });
   await maybePromote(user);
@@ -145,47 +167,52 @@ app.post("/auth/login", async (req, reply) => {
   return { enrollRequired: true, mfaToken };
 });
 
-app.get("/auth/verify", async (req, reply) => {
-  const token = ((req.query as Record<string, string>)?.token ?? "").trim();
-  const [row] = await db.select().from(emailTokens).where(and(eq(emailTokens.token, token), eq(emailTokens.type, "verify")));
-  const valid = row && !row.usedAt && row.expiresAt.getTime() > Date.now();
-  if (!valid) return reply.redirect(`${env.APP_URL}/login?verify=failed`);
-  await db.update(users).set({ emailVerified: true }).where(eq(users.id, row.userId));
-  await db.update(emailTokens).set({ usedAt: new Date() }).where(eq(emailTokens.token, token));
-  return reply.redirect(`${env.APP_URL}/login?verified=1`);
+// Spends an emailed link and says whose it was. One step, so it cannot be used twice.
+async function spendEmailToken(token: string, type: "verify" | "reset"): Promise<string | null> {
+  const [row] = await db.update(emailTokens).set({ usedAt: new Date() })
+    .where(and(eq(emailTokens.token, token), eq(emailTokens.type, type), isNull(emailTokens.usedAt), gt(emailTokens.expiresAt, new Date()))).returning();
+  return row?.userId ?? null;
+}
+
+// Mail scanners open links by themselves, and that must not confirm anything. A
+// person presses the button on the page this leads to. Emails now link straight
+// there; this is for ones already sent.
+app.get("/auth/verify", async (req, reply) => reply.redirect(`${env.APP_URL}/verify?token=${encodeURIComponent(String((req.query as Record<string, unknown>)?.token ?? ""))}`));
+
+app.post("/auth/verify", async (req, reply) => {
+  const who = await spendEmailToken(text(req, "token").trim(), "verify");
+  if (!who) return reply.code(400).send({ error: "this link is invalid or has expired. Log in and we can send you a new one" });
+  await db.update(users).set({ emailVerified: true }).where(eq(users.id, who));
+  return { ok: true };
 });
 
 app.post("/auth/resend-verification", async (req) => {
-  const email = ((req.body ?? {}) as Record<string, string>).email ?? "";
-  const [user] = await db.select().from(users).where(eq(users.email, email));
+  const user = await accountByEmail(emailIn(req));
   if (user && !user.emailVerified) void sendVerification(user).catch((e) => app.log.error(e));
   return { ok: true };
 });
 
 app.post("/auth/forgot-password", async (req) => {
-  const email = ((req.body ?? {}) as Record<string, string>).email ?? "";
-  const [user] = await db.select().from(users).where(eq(users.email, email));
+  const user = await accountByEmail(emailIn(req));
   if (user) void sendReset(user).catch((e) => app.log.error(e));
   return { ok: true };
 });
 
 app.post("/auth/reset-password", async (req, reply) => {
-  const { token, password } = (req.body ?? {}) as Record<string, string>;
+  const token = text(req, "token"), password = text(req, "password");
   if (!token || !password) return reply.code(400).send({ error: "token and password are required" });
   if (password.length < 8) return reply.code(400).send({ error: "password must be at least 8 characters" });
-  const [row] = await db.select().from(emailTokens).where(and(eq(emailTokens.token, token), eq(emailTokens.type, "reset")));
-  const valid = row && !row.usedAt && row.expiresAt.getTime() > Date.now();
-  if (!valid) return reply.code(400).send({ error: "this reset link is invalid or has expired" });
-  await db.update(users).set({ passwordHash: hashPassword(password), emailVerified: true }).where(eq(users.id, row.userId));
+  const who = await spendEmailToken(token, "reset");
+  if (!who) return reply.code(400).send({ error: "this reset link is invalid or has expired" });
+  await db.update(users).set({ passwordHash: hashPassword(password), emailVerified: true }).where(eq(users.id, who));
   // Spend every reset link they have, and sign out everyone who was using the account.
-  await db.update(emailTokens).set({ usedAt: new Date() }).where(and(eq(emailTokens.userId, row.userId), eq(emailTokens.type, "reset")));
-  await endAllSessions(row.userId);
+  await db.update(emailTokens).set({ usedAt: new Date() }).where(and(eq(emailTokens.userId, who), eq(emailTokens.type, "reset")));
+  await endAllSessions(who);
   return { ok: true };
 });
 
 app.post("/auth/mfa/setup", async (req, reply) => {
-  const { mfaToken } = (req.body ?? {}) as Record<string, string>;
-  const user = await userFromMfa(mfaToken);
+  const user = await userFromMfa(req);
   if (!user) return reply.code(401).send({ error: "your session expired. Please sign in again" });
   if (user.mfaEnabled) return reply.code(400).send({ error: "two-factor is already set up" });
   const secret = generateSecret();
@@ -194,11 +221,12 @@ app.post("/auth/mfa/setup", async (req, reply) => {
 });
 
 app.post("/auth/mfa/enable", async (req, reply) => {
-  const { mfaToken, code } = (req.body ?? {}) as Record<string, string>;
-  const user = await userFromMfa(mfaToken);
+  const user = await userFromMfa(req);
   if (!user) return reply.code(401).send({ error: "your session expired. Please sign in again" });
+  // Otherwise this would be a second way in, and would hand out new recovery codes.
+  if (user.mfaEnabled) return reply.code(400).send({ error: "two-factor is already set up" });
   if (!user.mfaSecret) return reply.code(400).send({ error: "start setup first" });
-  if (!verifyTotp(user.mfaSecret, code ?? "")) return reply.code(400).send({ error: "that code did not match. Check your app and try again" });
+  if (!verifyTotp(user.mfaSecret, text(req, "code"))) return reply.code(400).send({ error: "that code did not match. Check your app and try again" });
   await db.update(users).set({ mfaEnabled: true, mfaEnrolledAt: new Date() }).where(eq(users.id, user.id));
   await db.delete(mfaRecoveryCodes).where(eq(mfaRecoveryCodes.userId, user.id));
   const codes = Array.from({ length: 10 }, () => recoveryCode());
@@ -207,9 +235,9 @@ app.post("/auth/mfa/enable", async (req, reply) => {
 });
 
 app.post("/auth/mfa/email-code", async (req, reply) => {
-  const { mfaToken } = (req.body ?? {}) as Record<string, string>;
-  const user = await userFromMfa(mfaToken);
+  const user = await userFromMfa(req);
   if (!user) return reply.code(401).send({ error: "your session expired. Please sign in again" });
+  if (!emailsSent.allow(`code:${user.id}`)) return reply.code(429).send({ error: "you have asked for too many codes. Use your authenticator app, or try again in an hour" });
   await db.delete(mfaEmailCodes).where(eq(mfaEmailCodes.userId, user.id));
   const code = emailCode();
   await db.insert(mfaEmailCodes).values({ userId: user.id, codeHash: sha256(code), expiresAt: new Date(Date.now() + EMAIL_CODE_TTL) });
@@ -219,26 +247,25 @@ app.post("/auth/mfa/email-code", async (req, reply) => {
 });
 
 app.post("/auth/mfa/verify", async (req, reply) => {
-  const { mfaToken, method, code } = (req.body ?? {}) as Record<string, string>;
-  const user = await userFromMfa(mfaToken);
+  const method = text(req, "method");
+  const user = await userFromMfa(req);
   if (!user) return reply.code(401).send({ error: "your session expired. Please sign in again" });
   if (!user.mfaEnabled || !user.mfaSecret) return reply.code(400).send({ error: "two-factor is not set up" });
-  const value = (code ?? "").trim();
+  if (!codeTries.allow(user.id)) return reply.code(429).send({ error: "too many wrong codes. Wait 15 minutes and try again" });
+  const value = text(req, "code").trim();
   let ok = false;
   if (method === "email") {
-    const [row] = await db.select().from(mfaEmailCodes)
-      .where(and(eq(mfaEmailCodes.userId, user.id), eq(mfaEmailCodes.codeHash, sha256(value.replace(/\D/g, "")))));
-    ok = !!row && !row.usedAt && row.expiresAt.getTime() > Date.now();
-    if (ok) await db.update(mfaEmailCodes).set({ usedAt: new Date() }).where(eq(mfaEmailCodes.id, row!.id));
+    // Marked as used in the same step that finds it, so it works once.
+    ok = (await db.update(mfaEmailCodes).set({ usedAt: new Date() })
+      .where(and(eq(mfaEmailCodes.userId, user.id), eq(mfaEmailCodes.codeHash, sha256(value.replace(/\D/g, ""))), isNull(mfaEmailCodes.usedAt), gt(mfaEmailCodes.expiresAt, new Date()))).returning()).length > 0;
   } else if (method === "recovery") {
-    const [row] = await db.select().from(mfaRecoveryCodes)
-      .where(and(eq(mfaRecoveryCodes.userId, user.id), eq(mfaRecoveryCodes.codeHash, sha256(value.toUpperCase()))));
-    ok = !!row && !row.usedAt;
-    if (ok) await db.update(mfaRecoveryCodes).set({ usedAt: new Date() }).where(eq(mfaRecoveryCodes.id, row!.id));
+    ok = (await db.update(mfaRecoveryCodes).set({ usedAt: new Date() })
+      .where(and(eq(mfaRecoveryCodes.userId, user.id), eq(mfaRecoveryCodes.codeHash, sha256(value.toUpperCase())), isNull(mfaRecoveryCodes.usedAt))).returning()).length > 0;
   } else {
     ok = verifyTotp(user.mfaSecret, value);
   }
   if (!ok) return reply.code(400).send({ error: "that code did not match" });
+  codeTries.clear(user.id);
   return { token: await startSession(req, user), user: publicUser(user) };
 });
 
@@ -265,8 +292,9 @@ app.get("/rules", { preHandler: requireMember }, async (req) => {
   return rulesOut(ws);
 });
 
-app.put("/rules", { preHandler: requirePermission("manage_rules") }, async (req) => {
-  const rules = (((req.body ?? {}) as Record<string, string>).rules ?? "").trim() || null;
+app.put("/rules", { preHandler: requirePermission("manage_rules") }, async (req, reply) => {
+  if (typeof body(req).rules !== "string") return reply.code(400).send({ error: "the rules must be text" });
+  const rules = cleanText(body(req).rules, MAX_RULES);
   const now = new Date();
   const [ws] = await db.update(workspaces).set({ rules, rulesUpdatedAt: now }).where(eq(workspaces.id, accessOf(req).workspaceId)).returning();
   // Whoever writes the rules does not have to be asked to agree to them.
@@ -283,7 +311,7 @@ app.post("/me/accept-rules", { preHandler: [requireVerified, requireMember] }, a
 
 app.patch("/me/display-name", { preHandler: requireVerified }, async (req, reply) => {
   const user = { userId: userId(req) };
-  const name = ((req.body ?? {}) as Record<string, string>).displayName?.trim();
+  const name = cleanText(body(req).displayName, MAX_DISPLAY_NAME);
   if (!name) return reply.code(400).send({ error: "display name required" });
   const [updated] = await db.update(users).set({ displayName: name }).where(eq(users.id, user.userId)).returning();
   await publish({ type: "user", userId: user.userId });
@@ -316,7 +344,7 @@ app.get("/users/:id", { preHandler: requireAuth }, async (req, reply) => {
 
 app.patch("/me/username", { preHandler: requireVerified }, async (req, reply) => {
   const user = { userId: userId(req) };
-  const uname = normalize(((req.body ?? {}) as Record<string, string>).username ?? "");
+  const uname = normalize(text(req, "username"));
   const [current] = await db.select().from(users).where(eq(users.id, user.userId));
   if (!current) return reply.code(404).send({ error: "user not found" });
   if (uname === current.username) return reply.code(400).send({ error: "that is already your username" });
@@ -333,6 +361,10 @@ app.patch("/me/username", { preHandler: requireVerified }, async (req, reply) =>
   const avail = await availability(uname, current.id, isAdmin);
   if (!avail.available) return reply.code(409).send({ error: avail.reason });
 
+  const [updated] = await db.update(users).set({ username: uname, usernameChangedAt: new Date() }).where(eq(users.id, current.id)).returning()
+    .catch((err: unknown) => { if (isTaken(err)) return []; throw err; });
+  if (!updated) return reply.code(409).send({ error: "that username is taken" });
+
   // Lock the released username for 30 days (for everyone, including this user).
   if (current.username) {
     await db.insert(usernameLocks)
@@ -342,16 +374,15 @@ app.patch("/me/username", { preHandler: requireVerified }, async (req, reply) =>
   // If an admin is claiming a currently-locked name, clear its lock.
   await db.delete(usernameLocks).where(eq(usernameLocks.username, uname));
 
-  const [updated] = await db.update(users).set({ username: uname, usernameChangedAt: new Date() }).where(eq(users.id, current.id)).returning();
   await publish({ type: "user", userId: user.userId });
-  return { token: await renewSession(req, updated!), user: publicUser(updated!) };
+  return { token: await renewSession(req, updated), user: publicUser(updated) };
 });
 
 app.post("/reports", { preHandler: requireVerified }, async (req, reply) => {
-  const { messageId, reportedUserId, reason } = (req.body ?? {}) as Record<string, string>;
-  if (!reason || !reason.trim()) return reply.code(400).send({ error: "please say what is wrong" });
+  const messageId = text(req, "messageId"), reportedUserId = text(req, "reportedUserId"), reason = text(req, "reason").trim();
+  if (!reason) return reply.code(400).send({ error: "please say what is wrong" });
   if ((messageId && !UUID.test(messageId)) || (reportedUserId && !UUID.test(reportedUserId))) return reply.code(400).send({ error: "that report is not valid" });
-  let reported: string | null = reportedUserId ?? null, snapshot: string | null = null, workspaceId: string | null = null;
+  let reported: string | null = reportedUserId || null, snapshot: string | null = null, workspaceId: string | null = null;
   if (messageId) {
     // Only messages the reporter can see, so a report cannot probe staff channels or other nests.
     const [m] = await db.select({ authorId: messages.authorId, content: messages.content, stickerName: messages.stickerName, visibility: channels.visibility, viewRoles: channels.viewRoles, workspaceId: channels.workspaceId }).from(messages).innerJoin(channels, eq(messages.channelId, channels.id)).where(eq(messages.id, messageId));
@@ -363,7 +394,7 @@ app.post("/reports", { preHandler: requireVerified }, async (req, reply) => {
     if (!access?.active || (reported && !(await accessTo(reported, access.workspaceId)))) return reply.code(404).send({ error: "that person is not in this nest" });
     workspaceId = access.workspaceId;
   }
-  await db.insert(reports).values({ workspaceId, messageId: messageId ?? null, reportedUserId: reported, reporterId: userId(req), reason: reason.trim().slice(0, 2000), snapshot });
+  await db.insert(reports).values({ workspaceId, messageId: messageId || null, reportedUserId: reported, reporterId: userId(req), reason: reason.slice(0, 2000), snapshot });
   return { ok: true };
 });
 
@@ -392,10 +423,10 @@ app.get("/admin/reports/count", { preHandler: requirePermission("view_reports") 
   return { count: Number(rows[0]?.c ?? 0) };
 });
 
-app.post("/admin/reports/:id/resolve", { preHandler: requirePermission("view_reports") }, async (req) => {
-  const user = { userId: userId(req) };
+app.post("/admin/reports/:id/resolve", { preHandler: requirePermission("view_reports") }, async (req, reply) => {
   const id = (req.params as { id: string }).id;
-  await db.update(reports).set({ status: "resolved", handledBy: user.userId, handledAt: new Date() }).where(and(eq(reports.id, id), eq(reports.workspaceId, accessOf(req).workspaceId)));
+  const done = UUID.test(id) ? await db.update(reports).set({ status: "resolved", handledBy: userId(req), handledAt: new Date() }).where(and(eq(reports.id, id), eq(reports.workspaceId, accessOf(req).workspaceId), eq(reports.status, "open"))).returning() : [];
+  if (!done.length) return reply.code(404).send({ error: "that report is not open" });
   await audit(req, "report.resolve");
   return { ok: true };
 });
@@ -411,6 +442,11 @@ app.get("/admin/members", { preHandler: requireAnyStaff }, async (req) => {
 });
 
 // ---- Roles & permissions ----
+// Nobody can hand out a permission they do not have themselves, or managing
+// roles would be a way to gain all the others.
+const beyond = (mine: string[], perms: string[]) => perms.some((p) => !hasPerm(mine, p));
+const BEYOND = { error: "you cannot give out a permission you do not have" };
+
 app.get("/roles", { preHandler: requireMember }, async (req) => {
   const rows = await db.select().from(roles).where(eq(roles.workspaceId, accessOf(req).workspaceId)).orderBy(desc(roles.rank));
   return { roles: rows.map((r) => ({ id: r.id, name: r.name, label: r.label, color: r.color ?? null, rank: r.rank, permissions: parsePerms(r.permissions), isSystem: r.isSystem })) };
@@ -420,13 +456,15 @@ app.post("/admin/roles", { preHandler: requirePermission("manage_roles") }, asyn
   const { workspaceId, rank: actorRank, perms: actorPerms } = accessOf(req);
   const actorAdmin = hasPerm(actorPerms, "administrator");
   const body = (req.body ?? {}) as Record<string, unknown>;
-  const label = String(body.label ?? "").trim();
+  const label = cleanText(body.label, MAX_ROLE_NAME);
   if (!label) return reply.code(400).send({ error: "role name is required" });
   const name = roleKey(label);
   if (!name) return reply.code(400).send({ error: "role name must contain letters or numbers" });
   const perms = cleanPermissions(body.permissions);
   if (perms.includes("administrator") && !actorAdmin) return reply.code(400).send({ error: "only an administrator can grant the administrator permission" });
-  const rank = Math.max(0, Math.min(99, Math.round(Number(body.rank ?? 1) || 1)));
+  if (beyond(actorPerms, perms)) return reply.code(400).send(BEYOND);
+  const wanted = Math.round(Number(body.rank ?? 1));
+  const rank = Number.isFinite(wanted) ? Math.max(0, Math.min(99, wanted)) : 1;
   if (!actorAdmin && rank >= actorRank) return reply.code(400).send({ error: "you cannot create a role at or above your own rank" });
   const color = typeof body.color === "string" && /^#[0-9a-fA-F]{6}$/.test(body.color) ? body.color : null;
   const existing = await db.select({ id: roles.id }).from(roles).where(and(eq(roles.workspaceId, workspaceId), eq(roles.name, name)));
@@ -446,13 +484,15 @@ app.patch("/admin/roles/:id", { preHandler: requirePermission("manage_roles") },
   if (!actorAdmin && role.rank >= actorRank) return reply.code(400).send({ error: "you cannot edit a role at or above your own rank" });
   const body = (req.body ?? {}) as Record<string, unknown>;
   const patch: Record<string, unknown> = {};
-  if (typeof body.label === "string" && body.label.trim() && !role.isSystem) patch.label = body.label.trim();
+  const label = cleanText(body.label, MAX_ROLE_NAME);
+  if (label && !role.isSystem) patch.label = label;
   if (typeof body.color === "string" && /^#[0-9a-fA-F]{6}$/.test(body.color)) patch.color = body.color;
   if (body.color === null) patch.color = null;
   if (body.permissions !== undefined) {
     const perms = cleanPermissions(body.permissions);
-    const hadAdmin = parsePerms(role.permissions).includes("administrator");
-    if (perms.includes("administrator") && !hadAdmin && !actorAdmin) return reply.code(400).send({ error: "only an administrator can grant the administrator permission" });
+    const had = parsePerms(role.permissions);
+    if (perms.includes("administrator") && !had.includes("administrator") && !actorAdmin) return reply.code(400).send({ error: "only an administrator can grant the administrator permission" });
+    if (beyond(actorPerms, perms.filter((p) => !had.includes(p)))) return reply.code(400).send(BEYOND);
     patch.permissions = JSON.stringify(perms);
   }
   if (body.rank !== undefined && !role.isSystem) {
@@ -528,7 +568,7 @@ app.post("/admin/members/:id/unban", { preHandler: requirePermission("ban_member
 app.post("/admin/members/:id/remove", { preHandler: requirePermission("ban_members") }, async (req, reply) => {
   const id = await guardTarget(req, reply);
   if (!id) return reply;
-  await db.delete(memberships).where(and(memberRow(accessOf(req).workspaceId, id), eq(memberships.banned, false)));
+  await dropMember(accessOf(req).workspaceId, id);
   await audit(req, "member.remove", await nameOf(id));
   await publish({ type: "user", userId: id });
   return { ok: true };
@@ -550,6 +590,7 @@ app.post("/admin/members/:id/role", { preHandler: requirePermission("manage_role
   // Can't hand out a role at or above your own rank, or an administrator role, unless you are an admin.
   if (!actorAdmin && newRole.rank >= actorRank) return reply.code(400).send({ error: "you cannot assign a role at or above your own rank" });
   if (hasPerm(parsePerms(newRole.permissions), "administrator") && !actorAdmin) return reply.code(400).send({ error: "only an administrator can assign the administrator permission" });
+  if (newRole.name !== "member" && beyond(actorPerms, parsePerms(newRole.permissions))) return reply.code(400).send({ error: "that role has permissions you do not have" });
   await db.update(memberships).set({ role: newRole.name }).where(memberRow(workspaceId, id));
   await audit(req, "member.role", await nameOf(id), newRole.name);
   await publish({ type: "user", userId: id });
@@ -562,7 +603,7 @@ app.get("/admin/words", { preHandler: requirePermission("manage_words") }, async
 });
 
 app.post("/admin/words", { preHandler: requirePermission("manage_words") }, async (req, reply) => {
-  const word = (((req.body ?? {}) as Record<string, string>).word ?? "").trim().toLowerCase();
+  const word = cleanText(body(req).word, MAX_BLOCKED_WORD)?.toLowerCase();
   if (!word) return reply.code(400).send({ error: "word required" });
   await db.insert(blockedWords).values({ word, workspaceId: accessOf(req).workspaceId }).onConflictDoNothing();
   await audit(req, "filter.add", word);
@@ -572,7 +613,7 @@ app.post("/admin/words", { preHandler: requirePermission("manage_words") }, asyn
 
 app.delete("/admin/words/:id", { preHandler: requirePermission("manage_words") }, async (req) => {
   const id = (req.params as { id: string }).id;
-  const [gone] = await db.delete(blockedWords).where(and(eq(blockedWords.id, id), eq(blockedWords.workspaceId, accessOf(req).workspaceId))).returning();
+  const [gone] = UUID.test(id) ? await db.delete(blockedWords).where(and(eq(blockedWords.id, id), eq(blockedWords.workspaceId, accessOf(req).workspaceId))).returning() : [];
   if (gone) await audit(req, "filter.remove", gone.word);
   await publish({ type: "settings" });
   return { ok: true };

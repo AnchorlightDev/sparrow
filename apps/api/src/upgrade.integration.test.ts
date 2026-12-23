@@ -54,4 +54,20 @@ const rows = async (q: string) => (await pdb.query(q)).rows as any[];
     expect((await rows(`SELECT count(*)::int AS n FROM memberships`))[0].n).toBe(4);
     expect((await rows(`SELECT count(*)::int AS n FROM users WHERE app_role = 'keeper'`))[0].n).toBe(0);
   });
+
+  it("lowercases email addresses, but leaves two that would clash for a person to sort out", async () => {
+    const emails = async () => (await rows(`SELECT email FROM users WHERE lower(email) LIKE 'old%' ORDER BY email COLLATE "C"`)).map((r) => r.email);
+    const index = async () => (await rows(`SELECT 1 FROM pg_indexes WHERE indexname = 'users_email_lower'`)).length;
+    expect(await index()).toBe(1);
+    await pdb.exec(`DROP INDEX users_email_lower; INSERT INTO users (email, display_name, password_hash) VALUES ('Old1@t.co', 'x', 'x'), ('Old2@t.co', 'x', 'x'), ('old2@t.co', 'x', 'x')`);
+    vi.resetModules();
+    await import("@sparrow/db/push");
+    expect(await emails()).toEqual(["Old2@t.co", "old1@t.co", "old2@t.co"]);
+    expect(await index()).toBe(0);
+    await pdb.exec(`DELETE FROM users WHERE email = 'old2@t.co'`);
+    vi.resetModules();
+    await import("@sparrow/db/push");
+    expect(await emails()).toEqual(["old1@t.co", "old2@t.co"]);
+    expect(await index()).toBe(1);
+  });
 });
