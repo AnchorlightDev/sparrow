@@ -1,4 +1,4 @@
-FROM node:20-alpine AS build
+FROM node:22-alpine AS build
 RUN corepack enable
 WORKDIR /app
 ARG CACHEBUST=dev
@@ -14,10 +14,11 @@ ENV VITE_COMMIT=$VITE_COMMIT
 ENV VITE_VERSION=$VITE_VERSION
 RUN pnpm --filter @sparrow/web build
 
-FROM nginx:alpine
+# Runs without root, for hosts that drop container privileges. Listens on 8080.
+FROM nginxinc/nginx-unprivileged:alpine
 COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
 # app (SPA) at /app, marketing site at /site (brand assets from public, then site overlay)
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html/app
 COPY apps/web/public/ /usr/share/nginx/html/site/
 COPY apps/web/site/ /usr/share/nginx/html/site/
-EXPOSE 80
+EXPOSE 8080

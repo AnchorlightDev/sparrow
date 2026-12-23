@@ -16,6 +16,6 @@ sparrowapp.au {
 
 	# Everything else: the web client.
 	handle {
-		reverse_proxy web:80
+		reverse_proxy web:8080
 	}
 }

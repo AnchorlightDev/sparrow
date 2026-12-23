@@ -73,7 +73,7 @@ services:
         VITE_COMMIT: ${VITE_COMMIT:-dev}
         VITE_VERSION: ${VITE_VERSION:-0.1.0}
     ports:
-      - "5173:80"
+      - "5173:8080"
     depends_on:
       - api
       - gateway
