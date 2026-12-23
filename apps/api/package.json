@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
-    "build": "tsc -p tsconfig.json",
+    "build": "node ../../scripts/bundle.mjs dist src/index.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

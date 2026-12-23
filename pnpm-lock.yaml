@@ -129,6 +129,9 @@ importers:
         specifier: ^3.4.4
         version: 3.4.11
     devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
       drizzle-kit:
         specifier: ^0.28.0
         version: 0.28.1
@@ -141,6 +144,9 @@ importers:
 
   packages/shared:
     devDependencies:
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
       typescript:
         specifier: ^5.6.2
         version: 5.9.3

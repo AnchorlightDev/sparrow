@@ -24,7 +24,11 @@ Sparrow is at 0.1: text chat is live and in day-to-day use by Crafting For Chris
 
 A living list. Order within each group is rough, not a commitment. Deferred items are deliberate scope decisions, not oversights.
 
-### Shipped (0.1)
+### Shipped in 0.1.0
+
+See [CHANGELOG.md](CHANGELOG.md) for the short version.
+
+The basics:
 
 - Accounts: register and login, email verification, self-service password reset
 - Mandatory multi-factor auth: authenticator app (TOTP), emailed codes, single-use recovery codes
@@ -38,7 +42,7 @@ A living list. Order within each group is rough, not a commitment. Deferred item
 - Public marketing homepage, with login at /login
 - Self-hosted Docker stack, Cloudflare tunnel, installable PWA
 
-### Shipped since (0.2)
+Talking and moderating:
 
 - Message editing and author deletion
 - Message formatting: markdown, links, emoji
@@ -49,21 +53,21 @@ A living list. Order within each group is rough, not a commitment. Deferred item
 - Ignore a member: hide their messages in your own view
 - Slow mode and a configurable word filter
 
-### Shipped since (0.3)
+Files, history and profiles:
 
 - Replies with an optional ping, and threads that live under their channel
-- Image, video, audio and file attachments on your own disk (`UPLOAD_DIR`), served by signed links, with photo location data removed
+- Image, video, audio and file attachments on your own disk (`UPLOAD_DIR`), served by signed links, with location data removed from JPEG photos
 - Profile pictures, statuses (online, idle, do not disturb, invisible) and a custom status line
-- Unread markers, mention badges, @everyone and @here (by permission), and notifications while Sparrow is open
+- Unread markers, mention badges, @everyone and @here (by permission), and notifications, including while Sparrow is closed
 - Full history: scroll back, jump to any message, search with `from:`, `in:`, `has:`, `before:` and `after:`
 - Member list grouped by role with role colours, a channel settings dialog, topics and ordering
 - Quick channel switcher (Ctrl+K), mention and emoji suggestions, multi-line messages, drafts kept per channel
 - Staff audit log
 
-### Shipped since (0.4)
+Nests, the Aviary and Premium:
 
 - Nests: many communities on one Sparrow, each with its own owner, channels, roles, rules, word filter and audit log
-- Invite links with an expiry and a limit on uses
+- Invite links with an expiry and a limit on uses, and a preview card in Discord and other apps
 - The Aviary: overview, reports from every nest, nest and people management, a word filter for everywhere, and a log of everything keepers and wardens do
 - Remove a member from a nest without banning them
 - Automatic moderation for each nest: block links, shouting and spam, with an optional mute for people who keep going
@@ -79,7 +83,7 @@ A living list. Order within each group is rough, not a commitment. Deferred item
 
 ### Building next
 
-- Web push notifications while Sparrow is closed, with per-channel preferences
+- Notification preferences for each channel
 
 ### Community and events
 
