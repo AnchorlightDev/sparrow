@@ -337,6 +337,56 @@ const unread = async (who: string, channelId: string) => (await call("GET", "/ch
     expect((await call("GET", "/members", "bob")).json.members.find((x: any) => x.id === id.ada).avatarUrl).toMatch(/^\/files\//);
   });
 
+  it("shows a banner on profiles, and lets Aviary staff take pictures down", async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]);
+    const up = async (b: Buffer) => (await call("POST", "/uploads?filename=wide.png", "ada", b, true)).json.attachment.id;
+    const seen = async () => (await call("GET", `/users/${id.ada}`, "bob")).json.profile;
+    expect((await seen()).bannerUrl).toBeNull();
+    // Banners are for Premium, which only keepers can give, one month at a time or more.
+    const early = await up(png);
+    expect((await call("PUT", "/me/banner", "ada", { attachmentId: early })).status).toBe(403);
+    await m.db.update(m.users).set({ appRole: "keeper" }).where(eq(m.users.id, id.admin));
+    await m.db.update(m.users).set({ appRole: "warden" }).where(eq(m.users.id, id.mod));
+    const premium = (months: unknown, who = "admin", to = id.ada) => call("POST", `/aviary/people/${to}/premium`, who, { months });
+    for (const who of ["ada", "mod"]) expect((await premium(1, who)).status).toBe(403);
+    for (const odd of [-1, 1.5, 25, "1", undefined]) expect((await premium(odd)).status).toBe(400);
+    const days = (r: any) => Math.round((Date.parse(r.json.premiumUntil) - Date.now()) / 86_400_000);
+    const one = days(await premium(1)), three = days(await premium(2)); // more time is added on, not started again
+    expect(one >= 28 && one <= 31 && three >= 89 && three <= 92, `${one}, ${three}`).toBe(true);
+    for (const to of [id.admin, id.bob]) expect((await premium(1, "admin", to)).status).toBe(200);
+    expect((await call("PUT", "/me/banner", "ada", { attachmentId: await up(Buffer.from("nope")) })).status).toBe(400);
+    const file = await up(png);
+    expect((await call("PUT", "/me/banner", "bob", { attachmentId: file })).status).toBe(400); // not bob's file
+    const first = (await call("PUT", "/me/banner", "ada", { attachmentId: file })).json.bannerUrl;
+    expect((await seen()).bannerUrl).toBe(first);
+    expect((await call("GET", "/me", "ada")).json.profile.bannerUrl).toBe(first);
+    // When it runs out the banner is hidden, not deleted, and comes back on renewal.
+    await m.db.update(m.users).set({ premiumUntil: new Date(Date.now() - 1000) }).where(eq(m.users.id, id.ada));
+    expect((await seen()).bannerUrl).toBeNull();
+    expect((await call("GET", "/me", "ada")).json.profile).toMatchObject({ bannerUrl: first, premiumUntil: null });
+    expect((await call("PUT", "/me/banner", "ada", { attachmentId: early })).status).toBe(403);
+    expect(days(await premium(1))).toBe(one); // counted from today, not from when it ran out
+    expect((await seen()).bannerUrl).toBe(first);
+    // One file cannot be both, or removing one would break the other.
+    expect((await call("PUT", "/me/avatar", "ada", { attachmentId: file })).status).toBe(400);
+    const second = (await call("PUT", "/me/banner", "ada", { attachmentId: await up(png) })).json.bannerUrl;
+    const face = (await call("PUT", "/me/avatar", "ada", { attachmentId: await up(png) })).json.avatarUrl;
+    expect([(await call("GET", first)).status, (await call("GET", second)).status]).toEqual([404, 200]);
+
+    expect((await call("POST", `/aviary/people/${id.ada}/clear-pictures`, "bob")).status).toBe(403);
+    expect((await call("GET", "/aviary/people?q=ada", "mod")).json.people[0]).toMatchObject({ avatarUrl: face, bannerUrl: second });
+    expect((await call("POST", `/aviary/people/${id.ada}/clear-pictures`, "mod")).status).toBe(200);
+    expect(await seen()).toMatchObject({ avatarUrl: null, bannerUrl: null });
+    for (const url of [second, face]) expect((await call("GET", url)).status).toBe(404);
+    expect((await call("GET", "/aviary/log", "mod")).json.entries[0].action).toBe("person.pictures");
+    // Ending Premium stops new banners, but nobody is stuck with an old one.
+    await call("PUT", "/me/banner", "ada", { attachmentId: early });
+    expect((await premium(0)).json.premiumUntil).toBeNull();
+    expect((await seen()).bannerUrl).toBeNull();
+    expect((await call("PUT", "/me/banner", "ada", { attachmentId: null })).status).toBe(200);
+    for (const who of ["mod", "admin", "bob"]) await m.db.update(m.users).set({ appRole: "member", premiumUntil: null }).where(eq(m.users.id, id[who]));
+  });
+
   it("hides invisible people and shares statuses", async () => {
     const ada = await login("ada"), bob = await login("bob");
     ada.send({ type: "presence.set", status: "dnd", customStatus: "at church" });

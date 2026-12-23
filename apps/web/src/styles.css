@@ -789,3 +789,10 @@ button.ws-name:hover { background: var(--sp-ui-selected); }
 .devices .ghost { flex: none; }
 .account-row { display: flex; gap: 10px; margin-top: 12px; }
 .account-row > button { flex: 1; }
+
+.banner-preview, .profile-banner { display: block; aspect-ratio: 3 / 1; object-fit: cover; }
+.banner-preview { width: 100%; border-radius: var(--sp-radius-md, 8px); }
+.ask-body .banner-preview + .avatar-wrap { margin-top: 12px; }
+.profile-banner { width: calc(100% + 48px); max-width: none; margin: -24px -24px 0; }
+.profile-head.with-banner { align-items: flex-start; margin-top: 12px; }
+.profile-head.with-banner > .avatar-wrap { margin-top: -40px; border-radius: 50%; box-shadow: 0 0 0 4px var(--sp-ui-surface); }

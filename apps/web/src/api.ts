@@ -43,8 +43,8 @@ export function login(email: string, password: string): Promise<AuthChallenge> {
   return request("/auth/login", { method: "POST", body: { email, password } });
 }
 
-export interface Profile { bio: string | null; timezone: string | null; }
-export interface PublicProfile { id: string; username: string | null; displayName: string; role: string; bio: string | null; timezone: string | null; avatarUrl?: string | null; joinedAt: string; }
+export interface Profile { bio: string | null; timezone: string | null; bannerUrl?: string | null; premiumUntil?: string | null; }
+export interface PublicProfile { id: string; username: string | null; displayName: string; role: string; bio: string | null; timezone: string | null; avatarUrl?: string | null; bannerUrl?: string | null; joinedAt: string; }
 export interface MeResult { user: AuthUser; usernameChangeableAt: string | null; profile: Profile; rules: string | null; rulesRequired: boolean; permissions: string[]; rank: number; roleLabel: string; roleColor: string | null; }
 export function getMe(token: string): Promise<MeResult> {
   return request("/me", { token });
@@ -261,6 +261,9 @@ export function discardUpload(token: string, id: string): Promise<{ ok: boolean 
 export function setAvatar(token: string, attachmentId: string | null): Promise<{ avatarUrl: string | null }> {
   return request("/me/avatar", { method: "PUT", body: { attachmentId }, token });
 }
+export function setBanner(token: string, attachmentId: string | null): Promise<{ bannerUrl: string | null }> {
+  return request("/me/banner", { method: "PUT", body: { attachmentId }, token });
+}
 
 // ---------- nests ----------
 export interface Nest { id: string; name: string; description: string | null; home: boolean; owner: boolean; closed: boolean; closedReason: string | null; unread: boolean; mentions: number; }
@@ -289,7 +292,7 @@ export interface AviaryNestDetail {
   members: { id: string; displayName: string; username: string | null; appRole: string; suspended: boolean; role: string; roleLabel: string; banned: boolean; mutedUntil: string | null; joinedAt: string }[];
 }
 export interface AviaryReport { id: string; reason: string; createdAt: string; handledAt: string | null; handledBy: string | null; nestId: string | null; nestName: string | null; channelId: string | null; channelName: string | null; messageId: string | null; content: string | null; removed: boolean; reporterName: string | null; reportedUserId: string | null; reportedName: string | null; reportedSuspended: boolean | null; }
-export interface AviaryPerson { id: string; displayName: string; username: string | null; email: string | null; appRole: string; suspended: boolean; mutedUntil: string | null; createdAt: string; nests: number; reports: number; warnings: number; }
+export interface AviaryPerson { id: string; displayName: string; username: string | null; email: string | null; appRole: string; suspended: boolean; mutedUntil: string | null; createdAt: string; nests: number; reports: number; warnings: number; avatarUrl: string | null; bannerUrl: string | null; premiumUntil: string | null; }
 export interface AviaryLogEntry { id: string; action: string; target: string | null; detail: string | null; actorName: string; nestName: string | null; createdAt: string; }
 
 export function aviary(token: string) {
@@ -316,6 +319,8 @@ export function aviary(token: string) {
     warnings: async (id: string) => (await get<{ warnings: Warning[] }>(`/people/${id}/warnings`)).warnings,
     warn: (id: string, reason: string) => send("POST", `/people/${id}/warnings`, { reason }),
     withdraw: (id: string, warningId: string) => send("DELETE", `/people/${id}/warnings/${warningId}`),
+    premium: (id: string, months: number) => send("POST", `/people/${id}/premium`, { months }),
+    clearPictures: (id: string) => send("POST", `/people/${id}/clear-pictures`),
     restore: (id: string) => send("POST", `/people/${id}/restore`),
     mute: (id: string, minutes: number) => send("POST", `/people/${id}/mute`, { minutes }),
     setRole: (id: string, role: string) => send("POST", `/people/${id}/role`, { role }),

@@ -19,6 +19,9 @@ export const query = (req: FastifyRequest) => (req.query ?? {}) as Record<string
 export const body = (req: FastifyRequest) => (req.body ?? {}) as Record<string, unknown>;
 export const cleanText = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) || null : null);
 
+// Premium is bought by the month, so it is simply a date that has not passed yet.
+export const isPremium = (u: { premiumUntil: Date | null }) => !!u.premiumUntil && u.premiumUntil.getTime() > Date.now();
+
 export async function requireAuth(req: FastifyRequest, reply: FastifyReply): Promise<void> {
   const header = req.headers.authorization;
   const payload = header?.startsWith("Bearer ") ? verifyToken(header.slice(7), env.TOKEN_SECRET) : null;

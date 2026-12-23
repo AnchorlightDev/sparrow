@@ -334,7 +334,7 @@ async function login(who: string) {
         ["POST", `/aviary/nests/${id.nest}/close`], ["POST", `/aviary/nests/${id.nest}/reopen`], ["POST", `/aviary/nests/${id.nest}/owner`], ["DELETE", `/aviary/nests/${id.nest}`],
         ["POST", `/aviary/nests/${id.nest}/members/${id.bob}/ban`], ["GET", `/aviary/channels/${id.general}/messages`], ["DELETE", `/aviary/messages/${id.bob}`],
         ["GET", "/aviary/reports"], ["POST", `/aviary/reports/${id.bob}/resolve`], ["GET", "/aviary/people"], ["GET", `/aviary/people/${id.bob}/nests`],
-        ["POST", `/aviary/people/${id.bob}/suspend`], ["POST", `/aviary/people/${id.bob}/restore`], ["POST", `/aviary/people/${id.bob}/mute`], ["POST", `/aviary/people/${id.bob}/role`],
+        ["POST", `/aviary/people/${id.bob}/suspend`], ["POST", `/aviary/people/${id.bob}/restore`], ["POST", `/aviary/people/${id.bob}/mute`], ["POST", `/aviary/people/${id.bob}/clear-pictures`], ["POST", `/aviary/people/${id.bob}/premium`], ["POST", `/aviary/people/${id.bob}/role`],
         ["GET", "/aviary/words"], ["POST", "/aviary/words"], ["DELETE", `/aviary/words/${id.bob}`], ["GET", "/aviary/log"]
       ];
       for (const [method, url] of routes) expect((await call(method, url, "ada", method === "GET" ? undefined : {})).status, `${method} ${url}`).toBe(403);

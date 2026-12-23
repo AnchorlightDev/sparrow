@@ -20,6 +20,8 @@ export const users = pgTable("users", {
   bio: text("bio"),
   timezone: text("timezone"),
   avatarId: uuid("avatar_id"),                       // attachments.id, kind "avatar"
+  bannerId: uuid("banner_id"),                       // attachments.id, kind "banner"
+  premiumUntil: timestamp("premium_until", { withTimezone: true }), // paid up to here, null = never or ended
   status: text("status").notNull().default("online"), // "online" | "idle" | "dnd" | "invisible"
   customStatus: text("custom_status"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
@@ -210,7 +212,7 @@ export const attachments = pgTable("attachments", {
   id: uuid("id").primaryKey().defaultRandom(),
   uploaderId: uuid("uploader_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   messageId: uuid("message_id").references(() => messages.id, { onDelete: "set null" }),
-  kind: text("kind").notNull().default("file"),       // "file" | "avatar"
+  kind: text("kind").notNull().default("file"),       // "file" | "avatar" | "banner"
   filename: text("filename").notNull(),
   mime: text("mime").notNull(),
   size: integer("size").notNull(),

@@ -131,6 +131,8 @@ const statements = [
     created_at timestamptz NOT NULL DEFAULT now()
   )`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_id uuid`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS banner_id uuid`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS premium_until timestamptz`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'online'`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS custom_status text`,
   `ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS read_tracking_since timestamptz NOT NULL DEFAULT now()`,

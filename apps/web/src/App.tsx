@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry, PresenceStatus } from "@sparrow/shared";
 import { hasPerm, isAviaryStaff, isStaff as permIsStaff, PERMISSIONS } from "@sparrow/shared";
-import { register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createChannel, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
+import { register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createChannel, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
 import { Composer, clearDrafts, draftFor, type Draft } from "./Composer";
 import { MessageList } from "./MessageList";
 import { AuditLog, AutoModSettings, ChannelSettings, Devices, MemberPanel, PinsPopover, QuickSwitcher, SearchDialog, StatusPicker, ThreadDialog, WarningList, WarningNotice, errorText } from "./Panels";
 import { Ask, Aviary, type Question } from "./Aviary";
 import { AddNest, InviteDialog, NestRail, NestSettings, NoNest } from "./Nests";
-import { squareAvatar } from "./upload";
+import { cropPicture } from "./upload";
 import { Avatar, IconGear, IconMoon, IconPeople, IconPin, IconSearch, IconShield, IconSun, IconThread, Spark, mentionsMe } from "./ui";
 import QRCode from "qrcode";
 import { TERMS, PRIVACY, type LegalDoc } from "./legal";
@@ -1264,6 +1264,8 @@ export function App() {
     setSettingsMsg("");
     setSettingsErr("");
     setShowSettings(true);
+    // Premium may have started or ended since the page loaded.
+    void getMe(tokenRef.current).then((m) => setProfile(m.profile), () => {});
   }
 
   async function saveDisplay() {
@@ -1286,7 +1288,7 @@ export function App() {
     setSettingsMsg(""); setSettingsErr("");
     try {
       const { profile: next } = await updateProfile(tokenRef.current, { bio: sBio.trim() || null, timezone: sTz.trim() || null });
-      setProfile(next);
+      setProfile((p) => ({ ...p, ...next }));
       setSettingsMsg("Profile saved.");
     } catch (err) { setSettingsErr(errorText(err, "Could not update")); }
   }
@@ -1357,14 +1359,20 @@ export function App() {
     joinChannel(thread.id);
   }
 
-  async function changeAvatar(file: File | null) {
+  async function changePicture(kind: "avatar" | "banner", file: File | null) {
     setSettingsMsg(""); setSettingsErr("");
     try {
-      const small = file && await squareAvatar(file).catch(() => { throw new Error("That file is not an image Sparrow can read."); });
+      const small = file && await cropPicture(file, kind).catch(() => { throw new Error("That file is not an image Sparrow can read."); });
       const id = small ? (await uploadFile(tokenRef.current, small, small.name)).id : null;
-      const { avatarUrl } = await setAvatar(tokenRef.current, id);
-      setRoster((prev) => prev.map((r) => (r.id === user?.id ? { ...r, avatarUrl } : r)));
-      setSettingsMsg(id ? "Profile picture updated." : "Profile picture removed.");
+      if (kind === "avatar") {
+        const { avatarUrl } = await setAvatar(tokenRef.current, id);
+        setRoster((prev) => prev.map((r) => (r.id === user?.id ? { ...r, avatarUrl } : r)));
+      } else {
+        const { bannerUrl } = await setBanner(tokenRef.current, id);
+        setProfile((p) => ({ ...p, bannerUrl }));
+      }
+      const what = kind === "avatar" ? "Profile picture" : "Banner";
+      setSettingsMsg(id ? `${what} updated.` : `${what} removed.`);
     } catch (e) { setSettingsErr(errorText(e, "Could not update your picture")); }
   }
 
@@ -1791,8 +1799,15 @@ export function App() {
             <h3 className="modal-title">Profile</h3>
             <div className="avatar-edit">
               <Avatar name={me} url={byId.get(user?.id ?? "")?.avatarUrl} size={64} />
-              <label className="ghost file-label">Change picture<input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void changeAvatar(f); }} /></label>
-              {byId.get(user?.id ?? "")?.avatarUrl && <button className="link small" onClick={() => void changeAvatar(null)}>Remove</button>}
+              <label className="ghost file-label">Change picture<input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void changePicture("avatar", f); }} /></label>
+              {byId.get(user?.id ?? "")?.avatarUrl && <button className="link small" onClick={() => void changePicture("avatar", null)}>Remove</button>}
+            </div>
+            {profile.bannerUrl && <img className="banner-preview" src={fileHref(profile.bannerUrl)} alt="Your banner" />}
+            <div className="avatar-edit">
+              {profile.premiumUntil && <label className="ghost file-label">{profile.bannerUrl ? "Change banner" : "Add a banner"}<input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void changePicture("banner", f); }} /></label>}
+              {profile.bannerUrl && <button className="link small" onClick={() => void changePicture("banner", null)}>Remove</button>}
+              {!profile.premiumUntil ? <span className="muted small">{profile.bannerUrl ? "Your Premium has ended, so other people cannot see your banner." : "Profile banners are part of Premium, a monthly subscription."}</span>
+                : !profile.bannerUrl && <span className="muted small">Shown across the top of your profile.</span>}
             </div>
             {"Notification" in window && (
               <div className="notify-row"><span className="small">Desktop notifications when someone mentions you</span>
@@ -1823,6 +1838,7 @@ export function App() {
               <span>About you</span>
               <textarea className="input bio-input" value={sBio} onChange={(e) => setSBio(e.target.value)} maxLength={300} rows={3} placeholder="A short bio (up to 300 characters)" />
             </label>
+            {profile.premiumUntil && <p className="muted small">You have Premium until {new Date(profile.premiumUntil).toLocaleDateString()}.</p>}
             <button className="button block" onClick={saveProfile}>Save profile</button>
             {settingsMsg && <p className="small">{settingsMsg}</p>}
             {settingsErr && <p className="error small">{settingsErr}</p>}
@@ -1835,7 +1851,8 @@ export function App() {
       {viewProfile && (
         <div className="modal-backdrop" onClick={() => setViewProfile(null)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="profile-head">
+            {viewProfile.bannerUrl && <img className="profile-banner" src={fileHref(viewProfile.bannerUrl)} alt="" />}
+            <div className={viewProfile.bannerUrl ? "profile-head with-banner" : "profile-head"}>
               <Avatar name={viewProfile.displayName} url={viewProfile.avatarUrl} size={56} status={online.find((o) => o.userId === viewProfile.id)?.status ?? "offline"} />
               <div>
                 <h3 className="profile-name">{viewProfile.displayName}</h3>

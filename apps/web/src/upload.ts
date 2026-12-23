@@ -24,14 +24,18 @@ export async function prepareAndUpload(token: string, file: File): Promise<Attac
   return uploadFile(token, blob, file.name || "file", dims);
 }
 
-// A square, small profile picture whatever was chosen.
-export async function squareAvatar(file: File): Promise<File> {
+// Profile pictures and banners: cut from the middle and made small, whatever was chosen.
+const SHAPES = { avatar: [256, 256, "image/png"], banner: [900, 300, "image/jpeg"] } as const;
+export async function cropPicture(file: File, kind: keyof typeof SHAPES): Promise<File> {
+  const [w, h, type] = SHAPES[kind];
   const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
-  const side = Math.min(bmp.width, bmp.height);
+  const scale = Math.min(bmp.width / w, bmp.height / h);
+  const cw = w * scale, ch = h * scale;
   const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 256;
-  canvas.getContext("2d")!.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, 256, 256);
-  const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/png"));
+  canvas.width = w; canvas.height = h;
+  canvas.getContext("2d")!.drawImage(bmp, (bmp.width - cw) / 2, (bmp.height - ch) / 2, cw, ch, 0, 0, w, h);
+  bmp.close();
+  const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, type, 0.88));
   if (!blob) throw new Error("could not read that image");
-  return new File([blob], "avatar.png", { type: "image/png" });
+  return new File([blob], `${kind}.${type === "image/png" ? "png" : "jpg"}`, { type });
 }

@@ -68,13 +68,15 @@ A living list. Order within each group is rough, not a commitment. Deferred item
 - Remove a member from a nest without banning them
 - Automatic moderation for each nest: block links, shouting and spam, with an optional mute for people who keep going
 - Per-channel permissions: choose which roles can see a channel and which can post in it
+- Premium membership by the month, given by keepers for now, which unlocks profile banners
+- A way for keepers and wardens to remove someone's pictures
 - Your devices: see where you are signed in, sign out one or all of the others, and have a password reset sign out everything
 - Warnings: staff give a reason, the member has to say they have read it, and staff can see the history or withdraw it
 
 ### Building next
 
+- Paying for Premium in the app
 - Web push notifications while Sparrow is closed, with per-channel preferences
-- Profile banners
 
 ### Community and events
 

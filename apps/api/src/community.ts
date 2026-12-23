@@ -11,7 +11,7 @@ import {
 } from "@sparrow/db";
 import { canPostIn, canViewChannel, hasPerm, isSearchable, parseSearch, MAX_UPLOAD_BYTES, type Viewer } from "@sparrow/shared";
 import { fileUrl, verifyFileUrl } from "@sparrow/shared/token";
-import { UUID, accessOf, audit, body, cleanText, enterNest, params, query, requireAuth, requireMember, requirePermission, requireVerified, userId } from "./access.js";
+import { UUID, accessOf, audit, auditAviary, aviarySubject, body, cleanText, enterNest, isPremium, nameOf, params, query, requireAuth, requireAviary, requireMember, requirePermission, requireVerified, userId } from "./access.js";
 import { env } from "./env.js";
 import { cleanFilename, isInline, sniffMime, stripJpegMetadata } from "./media.js";
 
@@ -285,22 +285,39 @@ export function registerCommunity(app: FastifyInstance): void {
     return reply.header("content-length", size).send(createReadStream(onDisk(id)));
   });
 
-  app.put("/me/avatar", { preHandler: requireVerified }, async (req, reply) => {
-    const me = userId(req);
-    const id = body(req).attachmentId;
-    let next: string | null = null;
-    if (id !== null) {
-      const [file] = typeof id === "string" && UUID.test(id) ? await db.select().from(attachments).where(and(eq(attachments.id, id), eq(attachments.uploaderId, me), isNull(attachments.messageId))) : [];
-      if (!file || !file.mime.startsWith("image/")) return reply.code(400).send({ error: "choose a PNG, JPEG, GIF or WebP image" });
-      if (file.size > 2 * 1024 * 1024) return reply.code(400).send({ error: "profile pictures can be up to 2 MB" });
-      next = file.id;
-    }
-    const [before] = await db.select({ avatarId: users.avatarId }).from(users).where(eq(users.id, me));
-    if (next) await db.update(attachments).set({ kind: "avatar" }).where(eq(attachments.id, next));
-    await db.update(users).set({ avatarId: next }).where(eq(users.id, me));
-    if (before?.avatarId && before.avatarId !== next) await removeFiles([before.avatarId]);
+  // The picture and banner on someone's profile. Each file is used once, so
+  // replacing one can always delete the old file.
+  for (const [kind, column] of [["avatar", "avatarId"], ["banner", "bannerId"]] as const) {
+    app.put(`/me/${kind}`, { preHandler: requireVerified }, async (req, reply) => {
+      const me = userId(req);
+      const id = body(req).attachmentId;
+      let next: string | null = null;
+      const [before] = await db.select({ id: users[column], premiumUntil: users.premiumUntil }).from(users).where(eq(users.id, me));
+      if (id !== null) {
+        // Anyone can take a banner off, but putting one up needs Premium.
+        if (kind === "banner" && !isPremium(before!)) return reply.code(403).send({ error: "banners are part of Premium" });
+        const [file] = typeof id === "string" && UUID.test(id) ? await db.select().from(attachments).where(and(eq(attachments.id, id), eq(attachments.uploaderId, me), eq(attachments.kind, "file"), isNull(attachments.messageId))) : [];
+        if (!file || !file.mime.startsWith("image/")) return reply.code(400).send({ error: "choose a PNG, JPEG, GIF or WebP image" });
+        if (file.size > 2 * 1024 * 1024) return reply.code(400).send({ error: `profile ${kind === "avatar" ? "pictures" : "banners"} can be up to 2 MB` });
+        next = file.id;
+      }
+      if (next) await db.update(attachments).set({ kind }).where(eq(attachments.id, next));
+      await db.update(users).set({ [column]: next }).where(eq(users.id, me));
+      if (before?.id) await removeFiles([before.id]);
+      if (kind === "avatar") await publish({ type: "roster" });
+      return { [`${kind}Url`]: next ? fileUrl(next, env.TOKEN_SECRET) : null };
+    });
+  }
+
+  // Take down someone's picture and banner. Here because it deletes the files.
+  app.post("/aviary/people/:id/clear-pictures", { preHandler: requireAviary("warden") }, async (req, reply) => {
+    const u = await aviarySubject(req, reply);
+    if (!u) return reply;
+    await db.update(users).set({ avatarId: null, bannerId: null }).where(eq(users.id, u.id));
+    await removeFiles([u.avatarId, u.bannerId].filter((x): x is string => !!x));
+    await auditAviary(req, "person.pictures", null, await nameOf(u.id));
     await publish({ type: "roster" });
-    return { avatarUrl: next ? fileUrl(next, env.TOKEN_SECRET) : null };
+    return { ok: true };
   });
 
   // Clear uploads that were never sent, and files whose message was deleted.

@@ -10,7 +10,8 @@ import { alias } from "drizzle-orm/pg-core";
 import { db, accessTo, appSettings, auditLog, blockedWords, channels, loadAccess, loadMessages, memberships, messages, publish, reports, roles, users, workspaces } from "@sparrow/db";
 import { APP_ROLE_LABEL, appRank, type AppRole } from "@sparrow/shared";
 import { env } from "./env.js";
-import { HOME_SLUG, UUID, appRoleOf, auditAviary, aviarySubject as subject, body, cleanText, nameOf, params, query, requireAviary, userId } from "./access.js";
+import { fileUrl } from "@sparrow/shared/token";
+import { HOME_SLUG, UUID, appRoleOf, isPremium, auditAviary, aviarySubject as subject, body, cleanText, nameOf, params, query, requireAviary, userId } from "./access.js";
 import { deleteNest, findNest, giveNest, nestCreation } from "./nests.js";
 
 const PAGE = 50;
@@ -199,7 +200,7 @@ export function registerAviary(app: FastifyInstance): void {
     const q = query(req).q?.trim(), show = query(req).show;
     const isKeeper = appRoleOf(req) === "keeper";
     const rows = await db.select({
-      id: users.id, displayName: users.displayName, username: users.username, email: users.email, appRole: users.appRole, suspended: users.banned, mutedUntil: users.mutedUntil, createdAt: users.createdAt,
+      id: users.id, displayName: users.displayName, username: users.username, email: users.email, appRole: users.appRole, suspended: users.banned, mutedUntil: users.mutedUntil, createdAt: users.createdAt, avatarId: users.avatarId, bannerId: users.bannerId, premiumUntil: users.premiumUntil,
       nests: sql<number>`(select count(*) from memberships mb where mb.user_id = users.id and not mb.banned)::int`,
       reports: sql<number>`(select count(*) from reports r where r.reported_user_id = users.id)::int`,
       warnings: sql<number>`(select count(*) from warnings w where w.user_id = users.id)::int`
@@ -208,7 +209,7 @@ export function registerAviary(app: FastifyInstance): void {
       show === "suspended" ? eq(users.banned, true) : show === "staff" ? inArray(users.appRole, ["warden", "keeper"]) : undefined
     )).orderBy(desc(users.createdAt), asc(users.id)).limit(PAGE + 1).offset(pageOf(req) * PAGE);
     // Email addresses are only for keepers.
-    return { more: rows.length > PAGE, people: rows.slice(0, PAGE).map((r) => ({ ...r, email: isKeeper ? r.email : null, mutedUntil: r.mutedUntil?.toISOString() ?? null, createdAt: r.createdAt.toISOString() })) };
+    return { more: rows.length > PAGE, people: rows.slice(0, PAGE).map(({ avatarId, bannerId, ...r }) => ({ ...r, avatarUrl: avatarId ? fileUrl(avatarId, env.TOKEN_SECRET) : null, bannerUrl: bannerId ? fileUrl(bannerId, env.TOKEN_SECRET) : null, email: isKeeper ? r.email : null, mutedUntil: r.mutedUntil?.toISOString() ?? null, premiumUntil: isPremium(r) ? r.premiumUntil!.toISOString() : null, createdAt: r.createdAt.toISOString() })) };
   });
 
   app.get("/aviary/people/:id/nests", warden, async (req) => {
@@ -258,6 +259,18 @@ export function registerAviary(app: FastifyInstance): void {
     await auditAviary(req, "person.role", null, await nameOf(u.id), APP_ROLE_LABEL[role]);
     await publish({ type: "user", userId: u.id });
     return { ok: true };
+  });
+
+  // Give someone Premium by the month, added to what they have. 0 ends it now.
+  // Keepers can do this for anyone, themselves and other keepers included.
+  app.post("/aviary/people/:id/premium", keeper, async (req, reply) => {
+    const id = params(req).id ?? "", months = body(req).months;
+    if (typeof months !== "number" || !Number.isInteger(months) || months < 0 || months > 24) return reply.code(400).send({ error: "choose between 1 and 24 months" });
+    const [u] = UUID.test(id) ? await db.update(users).set({ premiumUntil: months ? sql`greatest(now(), coalesce(${users.premiumUntil}, now())) + make_interval(months => ${months}::int)` : null }).where(eq(users.id, id)).returning() : [];
+    if (!u) return reply.code(404).send({ error: "no such person" });
+    await auditAviary(req, months ? "person.premium" : "person.unpremium", null, await nameOf(u.id), months ? `${months} ${months === 1 ? "month" : "months"}` : null);
+    await publish({ type: "user", userId: u.id });
+    return { premiumUntil: u.premiumUntil?.toISOString() ?? null };
   });
 
   // ---------- word filter for every nest ----------

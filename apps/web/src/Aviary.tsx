@@ -12,12 +12,13 @@ type Tab = "overview" | "reports" | "nests" | "people" | "words" | "log" | "sett
 const TABS: [Tab, string][] = [["overview", "Overview"], ["reports", "Reports"], ["nests", "Nests"], ["people", "People"], ["words", "Word filter"], ["log", "Log"], ["settings", "Settings"]];
 
 // One dialog for anything that needs a reason, a number or a second thought.
-export interface Question { title: string; body: ReactNode; label?: string; kind?: "text" | "minutes"; match?: string; button: string; danger?: boolean; run: (value: string) => Promise<unknown>; done: string; }
+export interface Question { title: string; body: ReactNode; label?: string; kind?: "text" | "minutes" | "months"; match?: string; button: string; danger?: boolean; run: (value: string) => Promise<unknown>; done: string; }
 export function Ask({ q, onDone, onClose }: { q: Question; onDone: (text: string) => void; onClose: () => void }) {
-  const [value, setValue] = useState(q.kind === "minutes" ? "60" : "");
+  const [value, setValue] = useState(q.kind === "minutes" ? "60" : q.kind === "months" ? "1" : "");
+  const number = q.kind === "minutes" || q.kind === "months";
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const ready = !q.label || (q.match !== undefined ? value === q.match : q.kind === "minutes" ? Number(value) >= 1 : !!value.trim());
+  const ready = !q.label || (q.match !== undefined ? value === q.match : number ? Number(value) >= 1 : !!value.trim());
   async function go() {
     if (!ready || busy) return;
     setBusy(true); setErr("");
@@ -26,7 +27,7 @@ export function Ask({ q, onDone, onClose }: { q: Question; onDone: (text: string
   return (
     <Modal title={q.title} onClose={onClose}>
       <div className="ask-body">{q.body}</div>
-      {q.label && <label className="field"><span>{q.label}</span><input className="input" autoFocus type={q.kind === "minutes" ? "number" : "text"} min={1} value={value} maxLength={300} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void go(); }} /></label>}
+      {q.label && <label className="field"><span>{q.label}</span><input className="input" autoFocus type={number ? "number" : "text"} min={1} value={value} maxLength={300} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void go(); }} /></label>}
       {err && <p className="error small">{err}</p>}
       <button className={q.danger ? "button block danger" : "button block"} autoFocus={!q.label} disabled={!ready || busy} onClick={() => void go()}>{q.button}</button>
       <button className="link center" onClick={onClose}>Cancel</button>
@@ -262,15 +263,29 @@ function People({ api, keeper, me, stamp, ask, changed, suspend, warn, openNest 
           const muted = !!p.mutedUntil && new Date(p.mutedUntil) > new Date();
           return (
             <li key={p.id}>
-              <Avatar name={p.displayName} size={36} />
+              <Avatar name={p.displayName} url={p.avatarUrl} size={36} />
               <div className="grow">
-                <p><strong>{p.displayName}</strong> {p.username && <span className="muted">@{p.username}</span>}{p.appRole !== "member" && <span className="note">{p.appRole}</span>}{p.suspended && <span className="note bad">suspended</span>}{muted && <span className="note bad">muted until {whenOf(p.mutedUntil!)}</span>}</p>
+                <p><strong>{p.displayName}</strong> {p.username && <span className="muted">@{p.username}</span>}{p.appRole !== "member" && <span className="note">{p.appRole}</span>}{p.premiumUntil && <span className="note">premium</span>}{p.suspended && <span className="note bad">suspended</span>}{muted && <span className="note bad">muted until {whenOf(p.mutedUntil!)}</span>}</p>
                 <p className="muted small">{p.email && `${p.email}. `}Joined {whenOf(p.createdAt)}. <button className="link" onClick={() => (nests?.id === p.id ? setNests(null) : void api.personNests(p.id).then((l) => setNests({ id: p.id, list: l })))}>{p.nests} {p.nests === 1 ? "nest" : "nests"}</button>.{p.reports > 0 && ` Reported ${p.reports} ${p.reports === 1 ? "time" : "times"}.`}{p.warnings > 0 && <> <button className="link" aria-expanded={warned === p.id} onClick={() => setWarned(warned === p.id ? "" : p.id)}>{p.warnings} {p.warnings === 1 ? "warning" : "warnings"}</button>.</>}</p>
                 {warned === p.id && <WarningList key={stamp} load={() => api.warnings(p.id)} withdraw={above ? undefined : (w) => api.withdraw(p.id, w)} onChanged={() => changed("Warning withdrawn.")} />}
                 {nests?.id === p.id && <ul className="nest-chips">{nests.list.map((n) => <li key={n.id}><button className="ghost" onClick={() => openNest(n.id)}>{n.name}{n.role !== "member" && `, ${n.role}`}{n.banned && ", banned"}</button></li>)}{!nests.list.length && <li className="muted small">Not in any nest.</li>}</ul>}
               </div>
               <div className="acts">
                 {keeper && p.id !== me.id && !p.suspended && <select className="input role-select" aria-label={`Aviary role for ${p.displayName}`} value={p.appRole} onChange={(e) => role(p, e.target.value as "member")}><option value="member">Member</option><option value="warden">Warden</option><option value="keeper">Keeper</option></select>}
+                {keeper && !p.suspended && <button className="ghost" onClick={() => ask({
+                  title: `Give ${p.displayName} Premium?`, label: "For how many months", kind: "months", button: "Give Premium",
+                  body: <p>{p.premiumUntil ? `They have it until ${new Date(p.premiumUntil).toLocaleDateString()}. This adds more time.` : "They can put a banner on their profile while it lasts."}</p>,
+                  run: (v) => api.premium(p.id, Number(v)), done: `${handle(p)} has Premium.`
+                })}>Give Premium</button>}
+                {keeper && p.premiumUntil && <button className="ghost" onClick={() => ask({
+                  title: `End ${p.displayName}'s Premium?`, body: <p>It stops now and their banner is hidden. This does not refund or cancel any payment.</p>, danger: true, button: "End Premium",
+                  run: () => api.premium(p.id, 0), done: `${handle(p)} no longer has Premium.`
+                })}>End Premium</button>}
+                {!above && (p.avatarUrl || p.bannerUrl) && <button className="ghost" onClick={() => ask({
+                  title: `Remove ${p.displayName}'s pictures?`, danger: true, button: "Remove pictures",
+                  body: <>{p.bannerUrl && <img className="banner-preview" src={fileHref(p.bannerUrl)} alt="Their banner" />}{p.avatarUrl && <Avatar name={p.displayName} url={p.avatarUrl} size={64} />}<p>Their profile picture and banner are deleted for good. They can add new ones unless you mute them.</p></>,
+                  run: () => api.clearPictures(p.id), done: `${handle(p)} has no pictures now.`
+                })}>Pictures</button>}
                 {!above && !p.suspended && <button className="ghost" onClick={() => ask(warn(p))}>Warn</button>}
                 {!above && !p.suspended && (muted
                   ? <button className="ghost" onClick={() => ask({ title: `Unmute ${p.displayName}?`, body: <p>They can post again in every nest that has not muted them itself.</p>, button: "Unmute", run: () => api.mute(p.id, 0), done: `${handle(p)} can post again.` })}>Unmute</button>
