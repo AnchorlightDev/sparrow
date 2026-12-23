@@ -997,3 +997,5 @@ button.ws-name:hover { background: var(--sp-ui-selected); }
 .account-row { flex-wrap: wrap; }
 .account-row > button { min-height: 40px; }
 .account-row > .wide { flex-basis: 100%; }
+.report-quote { max-height: 120px; margin: 0 0 12px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.modal .choices { margin: 16px 0; }

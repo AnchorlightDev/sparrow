@@ -18,6 +18,8 @@ import { registerEmojis } from "./emojis.js";
 import { registerEvents } from "./events.js";
 import { ensureHomeNest, registerNests } from "./nests.js";
 import { endAllSessions, registerSessions, renewSession, startSession } from "./sessions.js";
+import { limiter } from "./limits.js";
+import { passwordTry, resetDevices } from "./devices.js";
 import { registerWarnings } from "./warnings.js";
 import { registerPush } from "./push.js";
 import { codeTries, emailsSent, newRecoveryCodes, registerSecurity, sendEmailCode, spendEmailCode } from "./security.js";
@@ -37,6 +39,7 @@ const RESET_TTL = 60 * 60 * 1000;
 const MFA_TTL = 30 * 60 * 1000;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+const reportsMade = limiter(10, 60 * 60 * 1000);
 const MFA_SKIPS = 3; // how many times setting up two-factor can be put off
 
 // A field as text. Anything that is not text counts as left out.
@@ -158,7 +161,11 @@ app.post("/auth/login", async (req, reply) => {
   const email = emailIn(req), password = text(req, "password");
   if (!email || !password) return reply.code(400).send({ error: "email and password are required" });
   const user = await accountByEmail(email);
+  // Counted the same whether or not there is such an account, so it gives nothing away.
+  const right = await passwordTry(req, email, user?.id);
+  if (!right) return reply.code(429).send({ error: "too many wrong passwords. Wait 15 minutes and try again, or reset your password" });
   if (!user || !verifyPassword(password, user.passwordHash)) return reply.code(401).send({ error: "invalid email or password" });
+  right();
   if (user.banned) return reply.code(403).send({ error: "this account has been suspended" });
   await maybePromote(user);
   const mfaToken = signMfaToken(user);
@@ -203,10 +210,11 @@ app.post("/auth/reset-password", async (req, reply) => {
   if (password.length < 8) return reply.code(400).send({ error: "password must be at least 8 characters" });
   const who = await spendEmailToken(token, "reset");
   if (!who) return reply.code(400).send({ error: "this reset link is invalid or has expired" });
-  await db.update(users).set({ passwordHash: hashPassword(password), emailVerified: true }).where(eq(users.id, who));
+  const [user] = await db.update(users).set({ passwordHash: hashPassword(password), emailVerified: true }).where(eq(users.id, who)).returning();
   // Spend every reset link they have, and sign out everyone who was using the account.
   await db.update(emailTokens).set({ usedAt: new Date() }).where(and(eq(emailTokens.userId, who), eq(emailTokens.type, "reset")));
   await endAllSessions(who);
+  if (user) await resetDevices(req, user);
   return { ok: true };
 });
 
@@ -403,12 +411,19 @@ app.post("/reports", { preHandler: requireVerified }, async (req, reply) => {
     if (!access?.active || (reported && !(await accessTo(reported, access.workspaceId)))) return reply.code(404).send({ error: "that person is not in this nest" });
     workspaceId = access.workspaceId;
   }
-  await db.insert(reports).values({ workspaceId, messageId: messageId || null, reportedUserId: reported, reporterId: userId(req), reason: reason.slice(0, 2000), snapshot });
+  // Each one notifies staff, so nobody can use them to keep a phone buzzing.
+  if (!reportsMade.allow(userId(req))) return reply.code(429).send({ error: "you have sent a lot of reports. Staff have them, and you can send more in an hour" });
+  const [made] = await db.insert(reports).values({ workspaceId, messageId: messageId || null, reportedUserId: reported, reporterId: userId(req), reason: reason.slice(0, 2000), snapshot }).returning({ id: reports.id });
+  await publish({ type: "report", reportId: made!.id });
   return { ok: true };
 });
 
+// Staff never see, or close, a report about themselves. Someone else in the nest
+// can, and so can keepers and wardens in the Aviary.
+const openReports = (req: FastifyRequest) => and(eq(reports.status, "open"), eq(reports.workspaceId, accessOf(req).workspaceId), sql`${reports.reportedUserId} is distinct from ${userId(req)}::uuid`);
+
 app.get("/admin/reports", { preHandler: requirePermission("view_reports") }, async (req) => {
-  const rows = await db.select().from(reports).where(and(eq(reports.status, "open"), eq(reports.workspaceId, accessOf(req).workspaceId))).orderBy(desc(reports.createdAt));
+  const rows = await db.select().from(reports).where(openReports(req)).orderBy(desc(reports.createdAt));
   const out = [];
   for (const r of rows) {
     let reportedName: string | null = null, content: string | null = null, channelId: string | null = null;
@@ -428,13 +443,13 @@ app.get("/admin/reports", { preHandler: requirePermission("view_reports") }, asy
 });
 
 app.get("/admin/reports/count", { preHandler: requirePermission("view_reports") }, async (req) => {
-  const rows = (await db.execute(sql`select count(*)::int as c from reports where status = 'open' and workspace_id = ${accessOf(req).workspaceId}`)) as unknown as Array<{ c: number }>;
-  return { count: Number(rows[0]?.c ?? 0) };
+  const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(reports).where(openReports(req));
+  return { count: row!.n };
 });
 
 app.post("/admin/reports/:id/resolve", { preHandler: requirePermission("view_reports") }, async (req, reply) => {
   const id = (req.params as { id: string }).id;
-  const done = UUID.test(id) ? await db.update(reports).set({ status: "resolved", handledBy: userId(req), handledAt: new Date() }).where(and(eq(reports.id, id), eq(reports.workspaceId, accessOf(req).workspaceId), eq(reports.status, "open"))).returning() : [];
+  const done = UUID.test(id) ? await db.update(reports).set({ status: "resolved", handledBy: userId(req), handledAt: new Date() }).where(and(eq(reports.id, id), openReports(req))).returning() : [];
   if (!done.length) return reply.code(404).send({ error: "that report is not open" });
   await audit(req, "report.resolve");
   return { ok: true };

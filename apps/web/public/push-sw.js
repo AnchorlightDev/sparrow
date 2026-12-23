@@ -8,7 +8,7 @@ self.addEventListener("push", (event) => {
     if (!n.test && pages.some((p) => p.focused)) return; // the open page tells them itself
     await self.registration.showNotification(n.title, {
       body: n.body, tag: n.tag, renotify: true, icon: "/sparrow-192.png",
-      data: { nestId: n.nestId, channelId: n.channelId, events: n.events }
+      data: { nestId: n.nestId, channelId: n.channelId, events: n.events, reports: n.reports }
     });
   })());
 });
@@ -22,6 +22,7 @@ self.addEventListener("notificationclick", (event) => {
       page.postMessage({ sparrow: "open", ...to });
       try { await page.focus(); return; } catch { /* closed in the meantime: open a new one */ }
     }
-    await self.clients.openWindow(to.nestId ? `/?open=${to.nestId}${to.channelId ? `.${to.channelId}` : ""}` : "/");
+    const place = to.channelId || (to.reports ? "reports" : to.events ? "events" : "");
+    await self.clients.openWindow(to.nestId ? `/?open=${to.nestId}${place ? `.${place}` : ""}` : "/");
   })());
 });

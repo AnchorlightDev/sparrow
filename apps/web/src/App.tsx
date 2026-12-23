@@ -15,6 +15,7 @@ import { Ask, Aviary, type Question } from "./Aviary";
 import { AddNest, InviteDialog, NestRail, NestSettings, NoNest } from "./Nests";
 import { NotificationsDialog } from "./Notifications";
 import { PremiumBox } from "./Premium";
+import { ReportDialog, type ReportTarget } from "./Report";
 import { APP_CODE_LABEL, AppKey, RecoveryCodes, SecurityDialog } from "./Security";
 import { NestEmojis } from "./customEmoji";
 import { EmojiManager } from "./NestEmojis";
@@ -802,6 +803,8 @@ export function App() {
   const [editCat, setEditCat] = useState<{ name?: string } | null>(null); // no name: a new one
   const [navOpen, setNavOpen] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
+  const [reporting, setReporting] = useState<ReportTarget | null>(null);
+  const [openFirst, setOpenFirst] = useState<{ nest: string; what: "reports" | "events" } | null>(null); // from a tapped notification
   const [toast, setToast] = useState("");
   const [banned, setBanned] = useState(false);
   const [mutedNotice, setMutedNotice] = useState("");
@@ -958,7 +961,7 @@ export function App() {
 
   // While Sparrow is in front of you, unread markers are enough for anything but a mention.
   const worthAlert = (a: Extract<ServerMessage, { type: "channel.activity" }>) => !!a.notify && (a.mention || !document.hasFocus()) && !live.current.ignored.includes(a.authorId);
-  function alertUser(title: string, text: string, tag: string, to: { nestId: string; channelId?: string; events?: boolean }) {
+  function alertUser(title: string, text: string, tag: string, to: { nestId: string; channelId?: string; events?: boolean; reports?: boolean }) {
     // Out of view, the server's own notification arrives instead.
     if (live.current.status.status === "dnd" || (pushRef.current && !document.hasFocus())) return;
     void showNotice(title, text, tag, to).catch(() => { /* not allowed here */ });
@@ -986,9 +989,9 @@ export function App() {
   // Tapping a notification while Sparrow is open somewhere.
   useEffect(() => {
     const onOpen = (e: MessageEvent) => {
-      const to = e.data as { sparrow?: string; nestId?: string; channelId?: string; events?: boolean } | null;
+      const to = e.data as { sparrow?: string; nestId?: string; channelId?: string; events?: boolean; reports?: boolean } | null;
       if (to?.sparrow !== "open" || !to.nestId) return;
-      if (to.channelId) goTo(to.nestId, to.channelId); else if (to.events) void openEvents(to.nestId);
+      if (to.channelId) goTo(to.nestId, to.channelId); else if (to.events) void openEvents(to.nestId); else if (to.reports) void openReports(to.nestId);
     };
     navigator.serviceWorker?.addEventListener("message", onOpen);
     return () => navigator.serviceWorker?.removeEventListener("message", onOpen);
@@ -1013,6 +1016,14 @@ export function App() {
     const next = live.current.nests.find((n) => n.id === inNest);
     if (inNest !== nestRef.current.id && next) await enterNest(next);
     setNestDialog("events");
+  }
+  // Keepers and wardens can be told about a nest they are not in. Theirs open in the Aviary.
+  async function openReports(inNest: string) {
+    const next = live.current.nests.find((n) => n.id === inNest);
+    if (!next) return navigate("/aviary");
+    if (window.location.pathname === "/aviary") navigate("/");
+    if (inNest !== nestRef.current.id) await enterNest(next);
+    setShowAdmin(true);
   }
   async function loadRoster() {
     const at = nestRef.current.id;
@@ -1119,7 +1130,8 @@ export function App() {
     const [toNest, toChannel] = (params.get("open") ?? "").split(".");
     if (toNest) {
       localStorage.setItem("sparrow.nest", toNest);
-      if (toChannel) lastChannel.current[toNest] = toChannel;
+      if (toChannel === "reports" || toChannel === "events") setOpenFirst({ nest: toNest, what: toChannel });
+      else if (toChannel) lastChannel.current[toNest] = toChannel;
       window.history.replaceState({}, "", "/");
     }
     // An invite link has to survive signing up, which can finish in another tab.
@@ -1151,7 +1163,8 @@ export function App() {
     if (!connected || !nestsReady) return;
     const code = localStorage.getItem("sparrow.invite");
     if (code) { localStorage.removeItem("sparrow.invite"); setAddNest({ code }); }
-  }, [connected, nestsReady]);
+    if (openFirst) { setOpenFirst(null); void (openFirst.what === "reports" ? openReports : openEvents)(openFirst.nest); }
+  }, [connected, nestsReady]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!connected || !backFromPaying) return;
     setBackFromPaying(false);
@@ -1264,6 +1277,11 @@ export function App() {
         const when = whenText(msg.startsAt, null);
         setToast(`Starting soon: ${msg.title}, ${when}.`);
         alertUser(`${msg.title} is starting soon`, `Starts ${when}.`, `event-${msg.eventId}`, { nestId: msg.nestId, events: true });
+      }
+      else if (msg.type === "report.new") {
+        if (msg.nestId === nestRef.current.id) void reportsCount(tokenRef.current).then(setReportCount, () => {});
+        setToast(`New report in ${msg.nestName}.`);
+        alertUser(`New report in ${msg.nestName}`, "Tap to see it.", `reports-${msg.nestId}`, { nestId: msg.nestId, reports: true });
       }
       else if (msg.type === "me.changed") { void refreshMe(); void loadWarnings(); }
       else if (msg.type === "message.edited") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, content: msg.content, editedAt: msg.editedAt } : m))); }
@@ -1501,7 +1519,7 @@ export function App() {
     items.push({ label: "Copy text", onClick: () => { try { void navigator.clipboard?.writeText(m.content); } catch { /* ignore */ } } });
     items.push({ label: "View profile", onClick: () => openUserProfile(m.authorId) });
     if (!mine) items.push({ label: `Ignore ${m.authorName}`, onClick: () => toggleIgnore(m.authorId) });
-    if (!mine) items.push({ label: "Report", onClick: () => reportMessage(m) });
+    if (!mine) items.push({ label: "Report", onClick: () => setReporting({ messageId: m.id, name: m.authorName, text: m.content }) });
     if (mine || can("manage_messages")) items.push({ label: "Delete", danger: true, onClick: () => deleteMsg(m) });
     setCtx({ x: e.clientX, y: e.clientY, items });
   }
@@ -1510,7 +1528,7 @@ export function App() {
     e.stopPropagation();
     const mine = id === user?.id;
     const items: { label: string; danger?: boolean; onClick: () => void }[] = [{ label: "View profile", onClick: () => openUserProfile(id) }];
-    if (!mine) items.push({ label: `Ignore ${name}`, onClick: () => toggleIgnore(id) });
+    if (!mine) items.push({ label: `Ignore ${name}`, onClick: () => toggleIgnore(id) }, { label: `Report ${name}`, onClick: () => setReporting({ userId: id, name }) });
     if (!mine && (can("mute_members") || can("ban_members"))) {
       if (can("mute_members")) items.push({ label: `Warn ${name}`, onClick: () => setAsking(warnQuestion(tokenRef.current, id, name)) });
       if (can("mute_members")) items.push({ label: `Mute ${name}`, onClick: () => ctxMute(id, name) });
@@ -1573,13 +1591,6 @@ export function App() {
     setAdding(null); setNavOpen(false);
     if (inAviary) navigate("/");
     joinChannel(channel.id);
-  }
-
-  async function reportMessage(m: ChatMessage) {
-    const reason = window.prompt(`Report this message from ${m.authorName}? Tell staff what is wrong:`);
-    if (!reason || !reason.trim()) return;
-    try { await reportContent(tokenRef.current, { messageId: m.id, reason: reason.trim() }); setToast("Thanks. Staff have been notified."); }
-    catch { setToast("Could not send the report."); }
   }
 
   function finishEdit(m: ChatMessage, content: string | null) {
@@ -1933,7 +1944,7 @@ export function App() {
           intro={parent ? `This is the start of the thread "${activeName}".` : `This is the start of #${activeName}.`}
           onOlder={() => void loadPage("before")} onNewer={() => void loadPage("after")} onBottom={markRead} onPresent={toPresent} onJump={(id) => void showAround(active, id)}
           onEditStart={(m) => setEditingId(m.id)} onEditDone={finishEdit} onReact={react} onReply={replyTo} onThread={openThread}
-          onReport={(m) => void reportMessage(m)} onDelete={deleteMsg} onUnignore={toggleIgnore} onMenu={openMessageCtx} onUserMenu={openUserCtx} onProfile={(id) => void openUserProfile(id)} />
+          onReport={(m) => setReporting({ messageId: m.id, name: m.authorName, text: m.content })} onDelete={deleteMsg} onUnignore={toggleIgnore} onMenu={openMessageCtx} onUserMenu={openUserCtx} onProfile={(id) => void openUserProfile(id)} />
         {Object.keys(typing).length > 0 && <div className="typing-line">{typingLabel(Object.values(typing))}</div>}
         {mutedNotice && (
           <div className="muted-banner">
@@ -2040,6 +2051,7 @@ export function App() {
           </div>
         </div>
       )}
+      {reporting && <ReportDialog token={tokenRef.current} about={reporting} onClose={() => setReporting(null)} onSent={() => { setReporting(null); setToast("Thank you. Staff have been told."); }} />}
       {showSecurity && <SecurityDialog token={tokenRef.current} onClose={() => setShowSecurity(false)} />}
       {showDevices && <Devices token={tokenRef.current} onClose={() => setShowDevices(false)} />}
       {viewProfile && (

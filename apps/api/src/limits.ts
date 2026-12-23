@@ -11,6 +11,8 @@ export function limiter(max: number, ms: number, now: () => number = Date.now) {
       seen.set(key, entry);
       return ++entry.n <= max;
     },
+    // Takes back a try that turned out not to be a wrong one.
+    undo(key: string): void { const entry = seen.get(key); if (entry && entry.n > 0) entry.n--; },
     clear(key: string): void { seen.delete(key); }
   };
 }

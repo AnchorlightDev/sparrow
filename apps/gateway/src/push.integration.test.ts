@@ -202,6 +202,29 @@ const to = () => got.map((g) => g.who).sort();
     expect(got.map((g) => [g.who, g.notice.title, g.notice.body, g.notice.events])).toEqual([["ada", "Build night is starting soon", "Starts in 10 minutes.", true]]);
   });
 
+  it("tells staff about a report, but never the person it is about", async () => {
+    const role = (who: string, to: string) => m.db.update(m.memberships).set({ role: to }).where(eq(m.memberships.userId, id[who]));
+    const report = async (by: string, about: string, extra: object = {}) => {
+      got = [];
+      const [r] = await m.db.insert(m.reports).values({ workspaceId: id.home, reporterId: id[by], reportedUserId: id[about], reason: "secret reason", ...extra }).returning();
+      const live = new Promise<any>((ok) => { const on = (d: any) => { const x = JSON.parse(d.toString()); if (x.type === "report.new") { ws.off("message", on); ok(x); } }; ws.on("message", on); setTimeout(() => { ws.off("message", on); ok(null); }, 300); });
+      await gateway.onBusEvent({ type: "report", reportId: r.id });
+      await settle();
+      return live;
+    };
+    await role("ada", "admin"); await role("bob", "admin");
+    const name = (await m.db.select().from(m.workspaces).where(eq(m.workspaces.id, id.home)))[0].name;
+    expect(await report("cat", "bob")).toEqual({ type: "report.new", nestId: id.home, nestName: name }); // the boss has Sparrow open
+    expect(got.map((g) => [g.who, g.notice])).toEqual([["ada", { title: `New report in ${name}`, body: "Someone reported bob.", tag: `reports-${id.home}`, nestId: id.home, reports: true }]]);
+    // Nobody here can deal with this one, so it goes to the people who run Sparrow.
+    await role("ada", "member"); await role("bob", "member");
+    await m.db.update(m.users).set({ appRole: "warden" }).where(eq(m.users.id, id.cat));
+    expect(await report("ada", "boss")).toBeNull();
+    expect(to()).toEqual(["cat"]);
+    await m.db.update(m.users).set({ appRole: "member" }).where(eq(m.users.id, id.cat));
+    await m.db.delete(m.reports);
+  });
+
   it("sends a test to this device only, and can be turned off", async () => {
     expect((await call("POST", "/push/test", "ada")).status).toBe(200);
     expect(got.map((g) => [g.who, g.notice.test])).toEqual([["ada", true]]);
@@ -249,7 +272,9 @@ describe("the service worker on the device", () => {
   it("opens the right channel when tapped", async () => {
     const closed = worker();
     await closed.tap({ nestId: "n", channelId: "c" });
-    expect(closed.opened).toEqual(["/?open=n.c"]);
+    await closed.tap({ nestId: "n", reports: true });
+    await closed.tap({ nestId: "n", events: true });
+    expect(closed.opened).toEqual(["/?open=n.c", "/?open=n.reports", "/?open=n.events"]);
     const page = { postMessage: vi.fn(), focus: vi.fn(async () => {}) }, w = worker([page]);
     await w.tap({ nestId: "n", channelId: "c" });
     expect(page.postMessage).toHaveBeenCalledWith({ sparrow: "open", nestId: "n", channelId: "c" });

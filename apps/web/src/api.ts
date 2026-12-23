@@ -19,11 +19,26 @@ export interface AuthChallenge { mfaRequired?: boolean; enrollRequired?: boolean
 export interface EnableResult { token: string; user: AuthUser; recoveryCodes: string[]; }
 export interface Channel { notify?: NotifyLevel | null; id: string; name: string; kind: string; slowMode?: number; category?: string | null; visibility?: string; topic?: string | null; position?: number; parentId?: string | null; parentMessageId?: string | null; unread?: number; mentions?: number; canPost?: boolean; viewRoles?: string[] | null; postRoles?: string[] | null; }
 
+// A random key this browser makes up once, so Sparrow can tell a device you have
+// used before from a new one. Only sent when signing in, and it outlasts signing out.
+function deviceKey(): string {
+  try {
+    let key = localStorage.getItem("sparrow.device");
+    if (!key) {
+      key = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("");
+      localStorage.setItem("sparrow.device", key);
+    }
+    return key;
+  } catch { return ""; }
+}
+
 async function request<T>(path: string, opts: { method?: string; body?: unknown; token?: string } = {}): Promise<T> {
   const headers: Record<string, string> = {};
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
   if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
   if (nest) headers["X-Sparrow-Nest"] = nest;
+  const device = path.startsWith("/auth/") ? deviceKey() : "";
+  if (device) headers["X-Sparrow-Device"] = device;
   const res = await fetch(`${API}${path}`, {
     method: opts.method ?? "GET",
     headers,

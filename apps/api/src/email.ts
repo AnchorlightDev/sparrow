@@ -76,6 +76,20 @@ export function securityChangedEmail(what: string): { subject: string; html: str
   };
 }
 
+export function newDeviceEmail(device: string, at: Date, timezone: string | null): { subject: string; html: string } {
+  const say = (timeZone: string) => `${at.toLocaleString("en-AU", { dateStyle: "long", timeStyle: "short", timeZone })} (${timeZone.replace(/_/g, " ")} time)`;
+  let when: string;
+  try { when = say(timezone || "UTC"); } catch { when = say("UTC"); }
+  return {
+    subject: "New sign-in to your Sparrow account",
+    html: shell("New sign-in to your account", [
+      `Someone signed in to your account with <strong>${device}</strong> on ${when}. We had not seen this device on your account before.`,
+      "If this was you, there is nothing to do.",
+      "If it was not you, choose Forgot password on the log in page to set a new password. That also signs out every device."
+    ], { href: `${env.APP_URL}/login`, label: "Open Sparrow" })
+  };
+}
+
 export function mfaCodeEmail(code: string): { subject: string; html: string } {
   return {
     subject: `Your Sparrow sign-in code: ${code}`,

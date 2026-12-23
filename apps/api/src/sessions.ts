@@ -1,11 +1,13 @@
 // Sign-ins. Every token names a row in the sessions table, so ending the row
 // ends the sign-in at once, on the API and on the live connection. We keep the
-// kind of browser and when it was used, and never an address or location.
+// kind of browser, a random key it made up, and when it was used, and never an
+// address or location.
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { and, desc, eq, gt, lt, ne } from "drizzle-orm";
 import { db, publish, sessions } from "@sparrow/db";
 import { signToken } from "@sparrow/shared/token";
 import { UUID, params, requireAuth, sessionId, userId } from "./access.js";
+import { deviceKey, forgetDevice, forgetOtherDevices, noteDevice } from "./devices.js";
 import { env } from "./env.js";
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;
@@ -20,10 +22,12 @@ export function deviceName(agent: string | undefined): string {
 type Person = { id: string; displayName: string };
 const sign = (user: Person, sid: string, expiresAt: Date) => signToken({ userId: user.id, displayName: user.displayName, exp: expiresAt.getTime(), sid }, env.TOKEN_SECRET);
 
-export async function startSession(req: FastifyRequest, user: Person): Promise<string> {
+export async function startSession(req: FastifyRequest, user: Person & Parameters<typeof noteDevice>[1]): Promise<string> {
+  const device = deviceName(req.headers["user-agent"]);
   await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
   const expiresAt = new Date(Date.now() + WEEK);
-  const [row] = await db.insert(sessions).values({ userId: user.id, device: deviceName(req.headers["user-agent"]), expiresAt }).returning();
+  const [row] = await db.insert(sessions).values({ userId: user.id, device, deviceKey: deviceKey(req), expiresAt }).returning();
+  await noteDevice(req, user, device);
   return sign(user, row!.id, expiresAt);
 }
 // A fresh token for the same sign-in, after a name change.
@@ -45,12 +49,15 @@ export function registerSessions(app: FastifyInstance): void {
   });
   app.delete("/me/sessions/:id", signedIn, async (req) => {
     const id = params(req).id ?? "";
-    if (UUID.test(id)) await db.delete(sessions).where(and(eq(sessions.id, id), eq(sessions.userId, userId(req))));
+    const [ended] = UUID.test(id) ? await db.delete(sessions).where(and(eq(sessions.id, id), eq(sessions.userId, userId(req)))).returning() : [];
+    if (ended?.deviceKey) await forgetDevice(userId(req), ended.deviceKey);
     await publish({ type: "sessions", userId: userId(req) });
     return { ok: true };
   });
   app.post("/me/sessions/end-others", signedIn, async (req) => {
     await db.delete(sessions).where(and(eq(sessions.userId, userId(req)), ne(sessions.id, sessionId(req))));
+    const [mine] = await db.select({ key: sessions.deviceKey }).from(sessions).where(eq(sessions.id, sessionId(req)));
+    await forgetOtherDevices(userId(req), mine?.key ?? null);
     await publish({ type: "sessions", userId: userId(req) });
     return { ok: true };
   });

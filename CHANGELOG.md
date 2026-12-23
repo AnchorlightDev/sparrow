@@ -10,7 +10,11 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 - Nest owners are notified about every message, and when someone joins, unless they choose otherwise. Everyone else still starts on mentions.
 - Set up two-factor sign-in with emailed codes, with nothing to install. An authenticator app is still there for people who use one, and can now be opened, or its key copied, on the same phone, with links to install one.
 - Setting up two-factor can be put off three times. After that it is needed to log in. Keepers and wardens cannot put it off.
+- Staff get a notification when someone reports something, even with Sparrow closed, and tapping it opens the reports. If a nest has nobody else to deal with it, keepers and wardens are told instead.
+- A proper report form with reasons to pick from, and you can report a person as well as a message.
 - Sign-in security, in your profile: turn two-factor on, switch between email and an app, move to a new app, or get new recovery codes. It asks for your password, and emails you when something changes.
+- An email when a device you have not used before signs in to your account.
+- Too many wrong passwords stops more guesses for 15 minutes. Devices you have used before are counted on their own, so a stranger guessing cannot lock you out of them.
 
 ### Changed
 

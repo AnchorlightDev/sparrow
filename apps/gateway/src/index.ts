@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import { and, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
-  db, client, attachments, auditLog, blockedWords, channels, eventReplies, events, memberships, messageReactions, messages, nestEmojis, polls, pollVotes, readStates, sessions as signIns, users, workspaces,
+  db, client, attachments, auditLog, blockedWords, channels, eventReplies, events, memberships, messageReactions, messages, nestEmojis, polls, pollVotes, readStates, reports, sessions as signIns, users, workspaces,
   groupReactions, loadAccess, loadMessage, loadMessages, loadPoll, notifyPeople, peopleToNotify, threadSummary, type Access
 } from "@sparrow/db";
 import { tokenSecret, verifyToken } from "@sparrow/shared/token";
@@ -446,6 +446,20 @@ async function handle(session: Session, msg: ClientMessage): Promise<void> {
   }
 }
 
+// A new report goes to the nest's staff, or to keepers and wardens when nobody
+// there can deal with it. Never to the person who sent it or the one it is about.
+async function tellStaff(reportId: string): Promise<void> {
+  const [r] = await db.select({ nestId: workspaces.id, nestName: workspaces.name, reporterId: reports.reporterId, reportedId: reports.reportedUserId, messageId: reports.messageId, about: users.displayName })
+    .from(reports).innerJoin(workspaces, eq(reports.workspaceId, workspaces.id)).leftJoin(users, eq(reports.reportedUserId, users.id)).where(eq(reports.id, reportId));
+  if (!r) return;
+  const others = (ids: string[]) => ids.filter((id) => id !== r.reporterId && id !== r.reportedId);
+  let staff = others((await loadAccess({ workspaceId: r.nestId })).filter((a) => a.active && hasPerm(a.perms, "view_reports")).map((a) => a.userId));
+  if (!staff.length) staff = others((await db.select({ id: users.id }).from(users).where(ne(users.appRole, "member"))).map((u) => u.id));
+  for (const s of sessions.values()) if (staff.includes(s.userId)) send(s.socket, { type: "report.new", nestId: r.nestId, nestName: r.nestName });
+  const what = r.messageId ? "a message" : "a member";
+  void notifyPeople(staff, { title: `New report in ${r.nestName}`, body: `Someone reported ${r.messageId && r.about ? `a message from ${r.about}` : r.about ?? what}.`, tag: `reports-${r.nestId}`, nestId: r.nestId, reports: true });
+}
+
 // ---------- events from the API ----------
 export async function onBusEvent(event: BusEvent): Promise<void> {
   switch (event.type) {
@@ -463,6 +477,7 @@ export async function onBusEvent(event: BusEvent): Promise<void> {
       void notifyPeople(members.filter((a) => a.active).map((a) => a.userId), { title: `${e.title} is starting soon`, body: `Starts in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`, tag: `event-${e.id}`, nestId: e.workspaceId, events: true });
       return;
     }
+    case "report": return tellStaff(event.reportId);
     case "sessions": return dropEnded(event.userId);
     case "message.removed": return toChannel(event.channelId, { type: "message.deleted", channelId: event.channelId, messageId: event.messageId });
     case "thread": {

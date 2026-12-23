@@ -84,23 +84,19 @@ Nests, the Aviary and Songbird:
 ### New in 0.2.0
 
 - Notification choices for each nest and channel: all messages, only mentions, or nothing
+- Staff are notified as soon as someone reports a message or a member, even with Sparrow closed
 - Two-factor sign-in by email or with an app, and a page to switch between them or get new recovery codes
+- A limit on wrong passwords, and an email when a device someone has not used before signs in to their account
 
 ### Community and events
 
 - Repeating events and a calendar view
 - Reaction roles (members self-assign roles by reacting)
-- Rules and onboarding channel with an agree-to-the-rules gate before posting
 
 ### Safety and moderation
 
-- Configurable word and profanity filter
-- Slow mode per channel
 - New-member approval or age gate before access
-- Timeouts (lighter than a ban) and staff alerts when a report comes in
-- Block or ignore a member (hide their messages in your own view)
 - Image and attachment safe-mode
-- Anti-spam and rate limiting
 
 ### Owner and self-hosting
 
@@ -111,7 +107,6 @@ Nests, the Aviary and Songbird:
 
 ### Account and security
 
-- Sign-in history and an email when a new device signs in
 - Passkeys or WebAuthn as an MFA option, with trusted devices
 
 ### Later
@@ -141,7 +136,8 @@ Sparrow is built to be a safe space for communities, including families and youn
 
 ## Security
 
-- Accounts use scrypt-hashed passwords (8 characters minimum) and HMAC-signed session tokens. Each token belongs to a sign-in recorded in the database, so signing out or resetting a password ends it at once. Only the kind of browser and the times are kept, never an address.
+- Accounts use scrypt-hashed passwords (8 characters minimum) and HMAC-signed session tokens. Each token belongs to a sign-in recorded in the database, so signing out or resetting a password ends it at once. Only the kind of browser, the hash of a random key it made up, and the times are kept, never an address.
+- Signing in allows 10 wrong passwords per account in 15 minutes, and 50 per network address behind Cloudflare. A browser that has signed in to the account before has its own 10, so guessing cannot lock the owner out. The address is only held in memory. A sign-in from a browser the account has not seen sends an email.
 - Email verification on signup and self-service password reset, sent via the owner's configured mail provider.
 - Mandatory multi-factor authentication for every account: emailed one-time codes or an authenticator app (TOTP), with single-use recovery codes as a fallback. People can put setting it up off three times, except keepers and wardens. Login is two-step and never issues a session token on a password alone.
 

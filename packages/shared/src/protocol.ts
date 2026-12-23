@@ -105,6 +105,7 @@ export type ServerMessage =
   | { type: "emojis.changed" }
   | { type: "events.changed" }
   | { type: "event.soon"; nestId: string; eventId: string; title: string; startsAt: string }
+  | { type: "report.new"; nestId: string; nestName: string } // only to people who can deal with it
   | { type: "me.changed" }
   | { type: "typing"; channelId: string; userId: string; displayName: string }
   | { type: "presence.update"; online: PresenceEntry[] }
@@ -123,6 +124,7 @@ export type BusEvent =
   | { type: "emojis"; nestId: string }
   | { type: "events"; nestId: string }
   | { type: "event.soon"; eventId: string }
+  | { type: "report"; reportId: string }
   | { type: "thread"; channelId: string; messageId: string };
 export const BUS_CHANNEL = "sparrow_events";
 

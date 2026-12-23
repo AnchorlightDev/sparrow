@@ -29,7 +29,7 @@ export async function turnPushOff(token: string): Promise<void> {
 }
 
 // Phones only allow notifications that come from the service worker.
-export async function showNotice(title: string, body: string, tag: string, to: { nestId?: string; channelId?: string; events?: boolean }): Promise<void> {
+export async function showNotice(title: string, body: string, tag: string, to: { nestId?: string; channelId?: string; events?: boolean; reports?: boolean }): Promise<void> {
   if (!("Notification" in window) || Notification.permission !== "granted" || localStorage.getItem(OFF)) return;
   const reg = await navigator.serviceWorker?.getRegistration();
   await reg?.showNotification(title, { body, tag, icon: "/sparrow-192.png", data: to });

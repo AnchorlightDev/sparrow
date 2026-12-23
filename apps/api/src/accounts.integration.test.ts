@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { sha256, totpCode } from "./totp.js";
 
@@ -122,6 +122,96 @@ const half = async (email: string) => (await call("POST", "/auth/login", { email
       const { html } = verificationEmail("https://app.example.com/verify?token=x", "zed_1");
       expect(html).toContain("@zed_1"); expect(html).toMatch(/did not create this account/);
       expect(mfaCodeEmail("123456").html).toContain('href="https://app.example.com"');
+    });
+  });
+
+  describe("protecting signing in", () => {
+    const from = (url: string, body: object, headers: Record<string, string> = {}, token?: string, method = "POST") => app.inject({ method, url, payload: body, headers: { "content-type": "application/json", ...headers, ...(token ? { authorization: `Bearer ${token}` } : {}) } })
+      .then((r: any) => ({ status: r.statusCode as number, json: r.json() }));
+    const phone = { "x-sparrow-device": "a".repeat(64) }, laptop = { "x-sparrow-device": "b".repeat(64) }, tablet = { "x-sparrow-device": "c".repeat(64) };
+    const guess = (email: string, headers = {}, password = "wrong password") => from("/auth/login", { email, password }, headers).then((r: any) => r.status as number);
+    const many = async (n: number, go: (i: number) => Promise<number>) => { const all: number[] = []; for (let i = 0; i < n; i++) all.push(await go(i)); return all; };
+    // An account that has been around a while, and has signed in on a phone.
+    async function settled(name: string) {
+      const p = await member(name);
+      await m.db.update(m.users).set({ createdAt: new Date("2026-01-01") }).where(eq(m.users.id, p.id));
+      const signIn = async (headers = {}) => {
+        const { mfaToken } = (await from("/auth/login", { email: `${name}@t.co`, password: PASSWORD }, headers)).json;
+        return (await from("/auth/mfa/verify", { mfaToken, method: "totp", code: totpCode(p.secret) }, headers)).json.token as string;
+      };
+      return { ...p, email: `${name}@t.co`, signIn, first: await signIn(phone) };
+    }
+    async function mailsDuring(go: () => Promise<unknown>) {
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      try { await go(); await new Promise((r) => setTimeout(r, 50)); return log.mock.calls.map((c) => String(c[0])).filter((l) => l.includes("New sign-in")).length; } finally { log.mockRestore(); }
+    }
+
+    it("stops guessing at a password, without locking out a device the owner uses", async () => {
+      const p = await settled("guessed");
+      expect(await many(11, () => guess(p.email))).toEqual([...Array(10).fill(401), 429]);
+      expect(await guess(p.email, laptop, PASSWORD)).toBe(429); // even with the right one, or it could still be guessed
+      expect(await guess(p.email, phone, PASSWORD)).toBe(200);
+      // A made-up or borrowed key gets nobody round it.
+      expect(await guess(p.email, { "x-sparrow-device": "a" })).toBe(429);
+      expect(await many(11, () => guess(p.email, phone))).toEqual([...Array(10).fill(401), 429]);
+      expect(await many(11, () => guess("not.an.account@t.co"))).toEqual([...Array(10).fill(401), 429]);
+    });
+    it("starts the count again after the right password, and after a reset", async () => {
+      const p = await settled("fumbles");
+      await many(9, () => guess(p.email));
+      expect(await guess(p.email, {}, PASSWORD)).toBe(200);
+      expect(await many(11, () => guess(p.email))).toEqual([...Array(10).fill(401), 429]);
+      await m.db.insert(m.emailTokens).values({ token: "fumble", userId: p.id, type: "reset", expiresAt: new Date(Date.now() + 60_000) });
+      expect((await from("/auth/reset-password", { token: "fumble", password: "another password" }, laptop)).status).toBe(200);
+      expect(await guess(p.email, {}, "another password")).toBe(200);
+      const known = await m.db.select().from(m.knownDevices).where(eq(m.knownDevices.userId, p.id));
+      expect(known.map((d: any) => d.keyHash)).toEqual([sha256("b".repeat(64))]); // only the one that did the reset
+    });
+    it("stops one address trying many accounts, and not its neighbours", async () => {
+      const at = (ip: string) => ({ "cf-connecting-ip": ip });
+      expect(await guess("cap@t.co", at("203.0.113.9"), PASSWORD)).toBe(200); // the right password is not held against them
+      expect(new Set(await many(50, (i) => guess(`spray${i}@t.co`, at("203.0.113.9"))))).toEqual(new Set([401]));
+      expect(await guess("spray99@t.co", at("203.0.113.9"))).toBe(429);
+      expect(await guess("spray99@t.co", at("203.0.113.10"))).toBe(401);
+    });
+    it("treats one IPv6 network as one address", async () => {
+      const { addressOf } = await import("./devices.js");
+      const of = (ip?: string) => addressOf({ headers: { "cf-connecting-ip": ip } } as any);
+      expect(of("2001:db8:0:12::1")).toBe(of("2001:0DB8:0000:0012:9:8:7:6"));
+      expect(of("2001:db8::1")).toBe("2001:db8:0:0");
+      expect(of("::1")).toBe("0:0:0:0");
+      expect(of("2001:db8:0:13::1")).not.toBe(of("2001:db8:0:12::1"));
+      expect([of("203.0.113.9"), of(undefined)]).toEqual(["203.0.113.9", null]);
+    });
+    it("emails about a new device once, and not about the one used to sign up", async () => {
+      expect(await mailsDuring(() => member("fresh"))).toBe(0);
+      const p = await settled("devices");
+      expect(await mailsDuring(() => p.signIn(phone))).toBe(0);
+      expect(await mailsDuring(() => p.signIn(laptop))).toBe(1);
+      expect(await mailsDuring(() => p.signIn(laptop))).toBe(0);
+      expect(await mailsDuring(() => p.signIn())).toBe(1); // a browser that will not say
+      expect(await mailsDuring(() => guess(p.email, tablet, PASSWORD))).toBe(0); // not in yet
+    });
+    it("forgets a device that is signed out from the list", async () => {
+      const p = await settled("forget"), laptopToken = await p.signIn(laptop);
+      const { sessions } = (await call("GET", "/me/sessions", undefined, laptopToken)).json;
+      const phoneSession = (await m.db.select().from(m.sessions).where(and(eq(m.sessions.userId, p.id), eq(m.sessions.deviceKey, sha256("a".repeat(64))))))[0].id;
+      expect(sessions.map((s: any) => s.id)).toContain(phoneSession);
+      expect(JSON.stringify(sessions)).not.toContain(sha256("a".repeat(64)));
+      await call("DELETE", `/me/sessions/${phoneSession}`, undefined, laptopToken);
+      expect(await mailsDuring(() => p.signIn(phone))).toBe(1);
+      await call("POST", "/me/sessions/end-others", {}, laptopToken);
+      expect(await mailsDuring(() => p.signIn(laptop))).toBe(0);
+      expect(await mailsDuring(() => p.signIn(phone))).toBe(1);
+      // Signing yourself out is not a reason to be warned next time.
+      await call("POST", "/auth/logout", {}, await p.signIn(phone));
+      expect(await mailsDuring(() => p.signIn(phone))).toBe(0);
+    });
+    it("says when and on what in the email", async () => {
+      const { newDeviceEmail } = await import("./email.js");
+      const at = new Date("2026-12-24T06:10:00Z");
+      expect(newDeviceEmail("Chrome on Android", at, "Australia/Sydney").html).toMatch(/Chrome on Android<\/strong> on 24 December 2026 at 5:10\spm \(Australia\/Sydney time\)/);
+      for (const zone of [null, "Not/AZone"]) expect(newDeviceEmail("Firefox", at, zone).html).toContain("(UTC time)");
     });
   });
 
@@ -260,6 +350,20 @@ const half = async (email: string) => (await call("POST", "/auth/login", { email
     expect((await call("POST", `/admin/reports/${report.id}/resolve`, {}, boss.token)).status).toBe(200);
     expect((await call("POST", `/admin/reports/${report.id}/resolve`, {}, boss.token)).status).toBe(404);
     expect((await call("GET", "/admin/reports", undefined, boss.token)).json.reports).toEqual([]);
+    // Staff cannot see or close one about themselves. Another member of staff can.
+    const other = await member("secondboss", "admin");
+    expect((await call("POST", "/reports", { reason: "unfair", reportedUserId: boss.id }, a.token)).status).toBe(200);
+    const [about] = (await call("GET", "/admin/reports", undefined, other.token)).json.reports;
+    expect((await call("GET", "/admin/reports", undefined, boss.token)).json.reports).toEqual([]);
+    expect((await call("GET", "/admin/reports/count", undefined, boss.token)).json.count).toBe(0);
+    expect((await call("GET", "/admin/reports/count", undefined, other.token)).json.count).toBe(1);
+    expect((await call("POST", `/admin/reports/${about.id}/resolve`, {}, boss.token)).status).toBe(404);
+    expect((await call("POST", `/admin/reports/${about.id}/resolve`, {}, other.token)).status).toBe(200);
+    // Each one notifies staff, so there is a limit.
+    const many = [];
+    for (let i = 0; i < 9; i++) many.push((await call("POST", "/reports", { reason: "again", reportedUserId: b.id }, a.token)).status);
+    expect(many).toEqual([...Array(8).fill(200), 429]);
+    await m.db.delete(m.reports);
     expect((await call("DELETE", "/admin/words/nonsense", undefined, boss.token)).status).toBe(200);
     const stats = await call("GET", "/admin/stats", undefined, boss.token);
     expect([stats.status, stats.json.messages]).toEqual([200, 0]);

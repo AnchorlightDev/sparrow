@@ -7,7 +7,7 @@ import { appSettings, pushSubscriptions, sessions, users } from "./schema.js";
 export interface Notice {
   title: string; body: string;
   tag: string; // a newer notice with the same tag replaces the older one
-  nestId?: string; channelId?: string; events?: boolean; test?: boolean;
+  nestId?: string; channelId?: string; events?: boolean; reports?: boolean; test?: boolean;
 }
 
 // Made once, on first use, and shared by the API and the gateway. Changing them

@@ -220,6 +220,13 @@ const statements = [
     expires_at timestamptz NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id)`,
+  `ALTER TABLE sessions ADD COLUMN IF NOT EXISTS device_key text`,
+  `CREATE TABLE IF NOT EXISTS known_devices (
+    user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    key_hash text NOT NULL,
+    last_used_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, key_hash)
+  )`,
   `ALTER TABLE messages ADD COLUMN IF NOT EXISTS sticker_id uuid`,
   `ALTER TABLE messages ADD COLUMN IF NOT EXISTS sticker_name text`,
   `CREATE TABLE IF NOT EXISTS polls (

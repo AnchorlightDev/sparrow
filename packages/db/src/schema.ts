@@ -149,10 +149,19 @@ export const sessions = pgTable("sessions", {
   id: uuid("id").primaryKey().defaultRandom(),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   device: text("device").notNull(), // "Chrome on Windows"
+  deviceKey: text("device_key"),    // which of knownDevices it is, if the browser said
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull()
 });
+
+// Browsers that have fully signed in to an account before. The browser holds a
+// random key and we keep its hash, so a sign-in from anywhere else stands out.
+export const knownDevices = pgTable("known_devices", {
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  keyHash: text("key_hash").notNull(),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }).notNull().defaultNow()
+}, (t) => ({ pk: primaryKey({ columns: [t.userId, t.keyHash] }) }));
 
 // Devices that want notifications while Sparrow is closed. Tied to a sign-in, so
 // ending that sign-in ends them too.
