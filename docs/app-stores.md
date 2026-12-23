@@ -7,7 +7,7 @@ What Google Play and the App Store need, what is done, and what is left. Checked
 | | Google Play | App Store |
 | --- | --- | --- |
 | Kind of app | A thin Android app that shows app.sparrowapp.au full screen (a Trusted Web Activity) | An iPhone app around the same web app (Capacitor), with Apple's own notifications |
-| Suggested ID | `au.sparrowapp.app` (cannot be changed after release) | `au.sparrowapp.app` |
+| ID | `au.sparrowapp.app` (cannot be changed after the first upload) | `au.sparrowapp.app` |
 | Notifications | The ones Sparrow already sends | New work: Apple does not pass web notifications to apps like this |
 | Built on | GitHub's Linux machines | GitHub's Mac machines, with Xcode 26 or later |
 | Main risk | Low | Apple rejects apps that are only a website (rule 4.2), so it needs real phone features |
@@ -28,7 +28,7 @@ Build and sign on GitHub, not on a personal PC. Whoever holds the signing keys c
 | Subscriptions sold through the store | 3.1.1 | Required | Songbird is not offered in the store apps. Selling it there means adding store payments |
 | Age | Age rating questions | Age screen if not for children | **Decision needed**, see below |
 | New personal developer accounts | | 12 testers for 14 days in a row | Not needed for an organisation account |
-| Recent Android version | | API level 36 | Set when the app is built |
+| Recent Android version | | API level 36 | Done |
 
 ## Decisions still needed
 
@@ -78,10 +78,35 @@ Reviewers need a working account with two-factor put off, in a nest with a few m
 
 - [ ] Decide the minimum age and update sign-up and the Terms
 - [ ] Open the developer accounts
-- [ ] Android project, signing on GitHub, and `.well-known/assetlinks.json` with the signing key's fingerprint
+- [x] Android project, in `apps/android`, built by GitHub
+- [ ] Upload key, first upload to Google Play, and `.well-known/assetlinks.json` (steps below)
 - [ ] iPhone project, Apple notifications, and `.well-known/apple-app-site-association`
 - [ ] Store screenshots
 - [ ] Test on a real Android phone and a real iPhone
+
+## Putting the Android app on Google Play
+
+The app is only a frame, in `apps/android`. Everything people see comes from the website, so most updates never need a new upload. GitHub builds it when that folder changes: see the Android workflow under Actions, and download the files from the bottom of a run's page.
+
+1. **Make the upload key**, once, from the repository folder. It saves the key in GitHub, shows no secrets, and prints a fingerprint.
+
+   ```powershell
+   ./scripts/android-upload-key.ps1
+   ```
+
+2. **Run the Android workflow again.** The files now include a signed `.aab`.
+3. **Create the app in Play Console**, and upload the `.aab` to Internal testing.
+4. **Copy Google's fingerprint** from App integrity, App signing. Google signs what people install with its own key, so this one is different from the upload key's.
+5. **Link the website to the app**: put both fingerprints in `apps/web/public/.well-known/assetlinks.json` and deploy. Until then the app works, but shows the website's address along the top, and links do not open in it by themselves.
+
+   ```json
+   [{
+     "relation": ["delegate_permission/common.handle_all_urls"],
+     "target": { "namespace": "android_app", "package_name": "au.sparrowapp.app", "sha256_cert_fingerprints": ["GOOGLE'S", "UPLOAD KEY'S"] }
+   }]
+   ```
+
+6. **Try it on a phone** from the internal testing link: signing in, a notification with the app closed, tapping it, an invite link, sending a photo, and that Songbird is not offered.
 
 ## Sources
 

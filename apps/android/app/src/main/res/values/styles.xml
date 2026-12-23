@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- See-through, so the browser appears without a flash in between. -->
+    <style name="Launch" parent="@android:style/Theme.Translucent.NoTitleBar" />
+</resources>
