@@ -183,7 +183,7 @@ function Nests({ api, stamp, openNest }: Shared) {
           <thead><tr><th>Nest</th><th>Owner</th><th className="num">Flock</th><th className="num">Messages</th><th className="num">Reports</th><th>Last message</th></tr></thead>
           <tbody>{rows.map((n) => (
             <tr key={n.id} className={n.closedAt ? "dim" : ""}>
-              <td><button className="nest-link" onClick={() => openNest(n.id)}><NestMark name={n.name} size={28} /><span>{n.name}</span>{n.home && <span className="note">home</span>}{n.closedAt && <span className="note bad">closed</span>}</button></td>
+              <td><button className="nest-link" onClick={() => openNest(n.id)}><NestMark name={n.name} url={n.iconUrl} size={28} /><span>{n.name}</span>{n.home && <span className="note">home</span>}{n.closedAt && <span className="note bad">closed</span>}</button></td>
               <td>{n.ownerName ?? <span className="muted">nobody</span>}</td><td className="num">{n.members}</td><td className="num">{n.messages.toLocaleString()}</td>
               <td className={n.reports ? "num bad" : "num"}>{n.reports}</td><td className="muted">{n.lastMessageAt ? new Date(n.lastMessageAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "never"}</td>
             </tr>
@@ -206,8 +206,8 @@ function NestView({ id, api, keeper, me, stamp, ask, suspend, read, back }: Shar
     <>
       <button className="link" onClick={back}>&lsaquo; All nests</button>
       <div className="nest-top">
-        <NestMark name={n.name} size={56} />
-        <div className="grow"><h3>{n.name}</h3><p className="muted small">Owned by {n.ownerName ?? "nobody"}{n.ownerUsername && ` (@${n.ownerUsername})`}. Started {whenOf(n.createdAt)}.</p>{n.description && <p>{n.description}</p>}</div>
+        <NestMark name={n.name} url={n.iconUrl} size={56} />
+        <div className="grow"><h3>{n.name}</h3><p className="muted small">Owned by {n.ownerName ?? "nobody"}{n.ownerUsername && ` (@${n.ownerUsername})`}. Started {whenOf(n.createdAt)}.</p>{n.description && <p>{n.description}</p>}{n.iconUrl && <button className="link small" onClick={() => ask({ title: `Remove the picture of ${n.name}?`, body: <p>The nest goes back to showing its initials.</p>, button: "Remove picture", danger: true, run: () => api.clearNestPicture(n.id), done: "Picture removed." })}>Remove picture</button>}</div>
         {!n.home && <div className="acts">
           {n.closedAt ? <button className="button sm" onClick={() => ask({ title: `Reopen ${n.name}?`, body: <p>Its members can use it again straight away.</p>, button: "Reopen nest", run: () => api.reopen(n.id), done: `${n.name} is open again.` })}>Reopen</button>
             : <button className="ghost" onClick={() => ask({ title: `Close ${n.name}?`, body: <p>Nobody in the nest can read or post until it is reopened. Nothing is deleted.</p>, label: "Reason, shown to its members", button: "Close nest", danger: true, run: (v) => api.close(n.id, v), done: `${n.name} is closed.` })}>Close nest</button>}

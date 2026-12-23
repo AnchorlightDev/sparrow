@@ -43,8 +43,9 @@ export function Avatar({ id, url, size = 40, status }: { id: string; url?: strin
   );
 }
 
-// A nest's initials in a circle, round like a nest. People have softer square pictures.
-export function NestMark({ name, size = 44 }: { name: string; size?: number }) {
+// A nest's picture or initials in a circle, round like a nest. People have softer square pictures.
+export function NestMark({ name, url, size = 44 }: { name: string; url?: string | null; size?: number }) {
+  if (url) return <img className="nest-mark" src={fileHref(url)} alt="" width={size} height={size} />;
   return <span className="nest-mark" aria-hidden="true" style={{ width: size, height: size, fontSize: size * 0.36, borderColor: colorFor(name) }}>{initials(name)}</span>;
 }
 

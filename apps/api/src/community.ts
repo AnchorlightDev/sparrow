@@ -6,7 +6,7 @@ import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { alias } from "drizzle-orm/pg-core";
 import {
-  db, attachments, auditLog, channelNotify, channels, memberships, messages, nestEmojis, roles, users,
+  db, attachments, auditLog, channelNotify, channels, memberships, messages, nestEmojis, roles, users, workspaces,
   loadMessages, publish, toAttachment
 } from "@sparrow/db";
 import { canPostIn, canViewChannel, cleanChannelName, hasPerm, isNotifyLevel, isSearchable, parseSearch, stickerLabel, MAX_UPLOAD_BYTES, type Viewer } from "@sparrow/shared";
@@ -34,6 +34,19 @@ export async function removeFiles(ids: string[]): Promise<void> {
   if (!ids.length) return;
   await db.delete(attachments).where(inArray(attachments.id, ids));
   await Promise.all(ids.map((id) => rm(onDisk(id), { force: true })));
+}
+
+// Swap a nest's picture and delete the old file. Returns the nest's name.
+async function changeNestPicture(nestId: string, next: string | null): Promise<string> {
+  const before = await db.transaction(async (tx) => {
+    const [ws] = await tx.select({ name: workspaces.name, iconId: workspaces.iconId }).from(workspaces).where(eq(workspaces.id, nestId)).for("update");
+    if (next) await tx.update(attachments).set({ kind: "nest" }).where(eq(attachments.id, next));
+    await tx.update(workspaces).set({ iconId: next }).where(eq(workspaces.id, nestId));
+    return ws;
+  });
+  if (before?.iconId && before.iconId !== next) await removeFiles([before.iconId]);
+  await publish({ type: "nest", nestId });
+  return before?.name ?? "";
 }
 
 export function registerCommunity(app: FastifyInstance): void {
@@ -338,6 +351,30 @@ export function registerCommunity(app: FastifyInstance): void {
     });
   }
 
+  // A nest's picture, by people who can change its settings. Null takes it down.
+  app.put("/nests/:id/picture", { preHandler: requireVerified }, async (req, reply) => {
+    const nestId = params(req).id ?? "", me = userId(req), id = body(req).attachmentId;
+    if (!UUID.test(nestId) || !await enterNest(req, nestId)) return reply.code(404).send({ error: "that nest is not available" });
+    if (!hasPerm(accessOf(req).perms, "manage_nest")) return reply.code(403).send({ error: "you do not have permission to do that" });
+    let next: string | null = null;
+    if (id !== null) {
+      const [file] = typeof id === "string" && UUID.test(id) ? await db.select().from(attachments).where(and(eq(attachments.id, id), eq(attachments.uploaderId, me), eq(attachments.kind, "file"), isNull(attachments.messageId))) : [];
+      if (!file || !file.mime.startsWith("image/")) return reply.code(400).send({ error: "choose a PNG, JPEG, GIF or WebP image" });
+      if (file.size > 2 * 1024 * 1024) return reply.code(400).send({ error: "nest pictures can be up to 2 MB" });
+      next = file.id;
+    }
+    const name = await changeNestPicture(nestId, next);
+    await audit(req, "nest.update", name, next ? "picture" : "picture removed");
+    return { iconUrl: next ? fileUrl(next, env.TOKEN_SECRET) : null };
+  });
+  app.post("/aviary/nests/:id/clear-picture", { preHandler: requireAviary("warden") }, async (req, reply) => {
+    const id = params(req).id ?? "";
+    const [nest] = UUID.test(id) ? await db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, id)) : [];
+    if (!nest) return reply.code(404).send({ error: "no such nest" });
+    await auditAviary(req, "nest.picture", id, await changeNestPicture(id, null));
+    return { ok: true };
+  });
+
   // Take down someone's picture and banner. Here because it deletes the files.
   app.post("/aviary/people/:id/clear-pictures", { preHandler: requireAviary("warden") }, async (req, reply) => {
     const u = await aviarySubject(req, reply);
@@ -357,7 +394,9 @@ export function registerCommunity(app: FastifyInstance): void {
     )));
     // Emojis and stickers whose nest was deleted.
     const lost = await db.select({ id: attachments.id }).from(attachments).leftJoin(nestEmojis, eq(nestEmojis.fileId, attachments.id)).where(and(inArray(attachments.kind, ["emoji", "sticker"]), isNull(nestEmojis.id)));
-    await removeFiles([...old, ...lost].map((o) => o.id));
+    // Pictures of nests that were deleted.
+    const bare = await db.select({ id: attachments.id }).from(attachments).leftJoin(workspaces, eq(workspaces.iconId, attachments.id)).where(and(eq(attachments.kind, "nest"), isNull(workspaces.id)));
+    await removeFiles([...old, ...lost, ...bare].map((o) => o.id));
   }
   const timer = setInterval(() => void sweep().catch((err) => app.log.error(err)), 60 * 60 * 1000);
   timer.unref();

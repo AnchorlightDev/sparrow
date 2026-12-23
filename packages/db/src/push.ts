@@ -275,6 +275,7 @@ const statements = [
   )`,
   `ALTER TABLE channels ADD COLUMN IF NOT EXISTS view_roles text[]`,
   `ALTER TABLE channels ADD COLUMN IF NOT EXISTS post_roles text[]`,
+  `ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS icon_id uuid REFERENCES attachments(id) ON DELETE SET NULL`,
   `ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS automod text NOT NULL DEFAULT '{}'`,
   `ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS categories text NOT NULL DEFAULT '[]'`,
   `CREATE TABLE IF NOT EXISTS warnings (

@@ -5,11 +5,14 @@ import { randomBytes } from "node:crypto";
 import { db, accessTo, appSettings, channels, invites, leftMutes, loadAccess, memberships, publish, roles, users, workspaces } from "@sparrow/db";
 import { MAX_NEST_NAME, canViewChannel, hasPerm, isAviaryStaff, isNotifyLevel, startingLevel } from "@sparrow/shared";
 import { isPremium, HOME_SLUG, UUID, accessOf, appRoleOf, audit, auditAviary, body, cleanText, dropMember, enterNest, homeNest, params, requireAuth, requirePermission, requireVerified, userId } from "./access.js";
+import { fileUrl } from "@sparrow/shared/token";
+import { env } from "./env.js";
 import { invitePreview } from "./preview.js";
 
 const FREE_NESTS = 1, MAX_OWNED = 10; // the second is for Songbird
 const DAY = 24 * 60 * 60 * 1000;
 type Nest = typeof workspaces.$inferSelect;
+const iconUrl = (ws: Nest) => (ws.iconId ? fileUrl(ws.iconId, env.TOKEN_SECRET) : null);
 
 export type NestCreation = "staff" | "everyone";
 export async function nestCreation(): Promise<NestCreation> {
@@ -109,7 +112,7 @@ export function registerNests(app: FastifyInstance): void {
         const a = access.get(w.id)!;
         const seen = activity.filter((x) => x.nest === w.id && open.has(x.id));
         return {
-          id: w.id, name: w.name, description: w.description, home: w.slug === HOME_SLUG, owner: a.owner, closed: a.closed, closedReason: w.closedReason, notify: m.notify ?? startingLevel(a.owner),
+          id: w.id, name: w.name, description: w.description, iconUrl: iconUrl(w), home: w.slug === HOME_SLUG, owner: a.owner, closed: a.closed, closedReason: w.closedReason, notify: m.notify ?? startingLevel(a.owner),
           unread: seen.some((x) => x.unread), mentions: seen.reduce((n, x) => n + Number(x.mentions), 0)
         };
       })
@@ -246,7 +249,7 @@ export function registerNests(app: FastifyInstance): void {
     const ws = await openInvite(params(req).code);
     if (!ws) return reply.code(404).send({ error: "that invite has expired or was cancelled" });
     const [n] = await db.select({ n: sql<number>`count(*)::int` }).from(memberships).where(and(eq(memberships.workspaceId, ws.id), eq(memberships.banned, false)));
-    return { nest: { id: ws.id, name: ws.name, description: ws.description, members: Number(n?.n ?? 0), joined: !!(await accessTo(userId(req), ws.id))?.active } };
+    return { nest: { id: ws.id, name: ws.name, description: ws.description, iconUrl: iconUrl(ws), members: Number(n?.n ?? 0), joined: !!(await accessTo(userId(req), ws.id))?.active } };
   });
 
   app.post("/invites/:code/join", { preHandler: requireVerified }, async (req, reply) => {

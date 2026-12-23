@@ -47,6 +47,7 @@ export const workspaces = pgTable("workspaces", {
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
   description: text("description"),
+  iconId: uuid("icon_id").references((): AnyPgColumn => attachments.id, { onDelete: "set null" }), // kind "nest"
   ownerId: uuid("owner_id").references(() => users.id, { onDelete: "set null" }),
   // Set when Aviary staff close a nest. Its members keep their place but cannot open it.
   closedAt: timestamp("closed_at", { withTimezone: true }),
@@ -250,7 +251,7 @@ export const attachments = pgTable("attachments", {
   id: uuid("id").primaryKey().defaultRandom(),
   uploaderId: uuid("uploader_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   messageId: uuid("message_id").references(() => messages.id, { onDelete: "set null" }),
-  kind: text("kind").notNull().default("file"),       // "file" | "avatar" | "banner" | "emoji" | "sticker"
+  kind: text("kind").notNull().default("file"),       // "file" | "avatar" | "banner" | "nest" | "emoji" | "sticker"
   filename: text("filename").notNull(),
   mime: text("mime").notNull(),
   size: integer("size").notNull(),

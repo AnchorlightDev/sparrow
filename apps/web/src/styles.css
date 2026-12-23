@@ -944,6 +944,7 @@ button.ws-name:hover { background: var(--sp-ui-selected); }
 .rail-ws.active { background: var(--sp-ui-surface-raised); color: var(--sp-ui-text); }
 .rail-name { max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nest-mark { flex: none; border-radius: 50%; }
+img.nest-mark { border: 0; object-fit: cover; }
 .rail-ws .nest-mark { border: 0; background: var(--sp-ui-surface-raised); color: var(--sp-ui-text); }
 .rail-ws:not(.active):hover .nest-mark { background: var(--sp-ui-selected); }
 .rail-ws.active .nest-mark { background: var(--sp-ui-primary); color: var(--sp-ui-on-primary); }

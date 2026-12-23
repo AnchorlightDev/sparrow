@@ -396,6 +396,31 @@ const unread = async (who: string, channelId: string) => (await call("GET", "/ch
     expect((await call("GET", "/members", "bob")).json.members.find((x: any) => x.id === id.ada).avatarUrl).toMatch(/^\/files\//);
   });
 
+  it("gives a nest a picture, which only its staff can change", async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]);
+    const up = async (who: string, b = png) => (await call("POST", "/uploads?filename=nest.png", who, b, true)).json.attachment.id;
+    const set = (who: string, attachmentId: unknown) => call("PUT", `/nests/${id.home}/picture`, who, { attachmentId });
+    const shown = async (who = "bob") => (await call("GET", "/nests", who)).json.nests.find((n: any) => n.id === id.home).iconUrl;
+    expect(await shown()).toBeNull();
+    expect((await set("bob", await up("bob"))).status).toBe(403);
+    expect((await set("admin", await up("admin", Buffer.from("nope")))).status).toBe(400);
+    expect((await set("admin", await up("bob"))).status).toBe(400); // somebody else's file
+    expect((await call("PUT", `/nests/${id.ada}/picture`, "admin", { attachmentId: null })).status).toBe(404);
+    const first = (await set("admin", await up("admin"))).json.iconUrl;
+    expect((await call("GET", first)).status).toBe(200);
+    expect(await shown()).toBe(first);
+    const second = (await set("admin", await up("admin"))).json.iconUrl;
+    expect([(await call("GET", first)).status, (await call("GET", second)).status]).toEqual([404, 200]);
+    expect((await call("POST", `/aviary/nests/${id.home}/clear-picture`, "bob")).status).toBe(403);
+    await m.db.update(m.users).set({ appRole: "warden" }).where(eq(m.users.id, id.mod));
+    expect((await call("POST", `/aviary/nests/${id.home}/clear-picture`, "mod")).status).toBe(200);
+    await m.db.update(m.users).set({ appRole: "member" }).where(eq(m.users.id, id.mod));
+    expect([await shown(), (await call("GET", second)).status]).toEqual([null, 404]);
+    await set("admin", await up("admin"));
+    expect((await set("admin", null)).json.iconUrl).toBeNull();
+    expect(await shown()).toBeNull();
+  });
+
   it("shows a banner on profiles, and lets Aviary staff take pictures down", async () => {
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]);
     const up = async (b: Buffer) => (await call("POST", "/uploads?filename=wide.png", "ada", b, true)).json.attachment.id;

@@ -73,14 +73,14 @@ export function registerAviary(app: FastifyInstance): void {
   // ---------- nests ----------
   const owner = alias(users, "owner");
   const nestRows = (where: SQL | undefined, page: number) => db.select({
-    id: workspaces.id, name: workspaces.name, description: workspaces.description, slug: workspaces.slug, ownerId: workspaces.ownerId, ownerName: owner.displayName, ownerUsername: owner.username,
+    id: workspaces.id, name: workspaces.name, description: workspaces.description, iconId: workspaces.iconId, slug: workspaces.slug, ownerId: workspaces.ownerId, ownerName: owner.displayName, ownerUsername: owner.username,
     closedAt: workspaces.closedAt, closedReason: workspaces.closedReason, createdAt: workspaces.createdAt,
     members: sql<number>`(select count(*) from memberships mb where mb.workspace_id = ${workspaces.id} and not mb.banned)::int`,
     messages: sql<number>`(select count(*) from messages m join channels c on c.id = m.channel_id where c.workspace_id = ${workspaces.id} and m.deleted_at is null)::int`,
     reports: sql<number>`(select count(*) from reports r where r.workspace_id = ${workspaces.id} and r.status = 'open')::int`,
     lastMessageAt: sql<string | null>`(select to_char(max(m.created_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') from messages m join channels c on c.id = m.channel_id where c.workspace_id = ${workspaces.id})`
   }).from(workspaces).leftJoin(owner, eq(workspaces.ownerId, owner.id)).where(where).orderBy(desc(workspaces.createdAt), asc(workspaces.id)).limit(PAGE + 1).offset(page * PAGE);
-  const nestOut = ({ slug, closedAt, createdAt, ...r }: Awaited<ReturnType<typeof nestRows>>[number]) => ({ ...r, home: slug === HOME_SLUG, closedAt: closedAt?.toISOString() ?? null, createdAt: createdAt.toISOString() });
+  const nestOut = ({ slug, iconId, closedAt, createdAt, ...r }: Awaited<ReturnType<typeof nestRows>>[number]) => ({ ...r, iconUrl: iconId ? fileUrl(iconId, env.TOKEN_SECRET) : null, home: slug === HOME_SLUG, closedAt: closedAt?.toISOString() ?? null, createdAt: createdAt.toISOString() });
 
   app.get("/aviary/nests", warden, async (req) => {
     const q = query(req).q?.trim();

@@ -1,12 +1,13 @@
 import { MAX_NEST_NAME } from "@sparrow/shared";
 import { useEffect, useState, type ReactNode } from "react";
 import {
-  cancelInvite, createInvite, createNest, deleteNest, getInvite, joinByInvite, leaveNest, listInvites, listNests, transferNest, updateNest,
+  cancelInvite, createInvite, createNest, deleteNest, getInvite, joinByInvite, leaveNest, listInvites, listNests, setNestPicture, transferNest, updateNest, uploadFile,
   type Invite, type InvitePreview, type Nest, type Profile, type RosterMember
 } from "./api";
 import { Modal, errorText } from "./Panels";
 import { inviteCode } from "./text";
 import { PremiumBox } from "./Premium";
+import { cropPicture } from "./upload";
 import { IconBack, IconBirdhouse, NestMark, whenOf } from "./ui";
 
 const linkFor = (code: string) => `${window.location.origin}/join/${code}`;
@@ -25,7 +26,7 @@ export function NestRail({ nests, active, open, aviary, aviaryOpen, onPick, onAd
           return (
             <button key={n.id} className={`rail-ws${on ? " active" : ""}${n.closed ? " closed" : ""}`} title={n.closed ? `${n.name} (closed)` : n.name}
               aria-label={`${n.name}${n.mentions ? `, ${n.mentions} mentions` : n.unread ? ", unread messages" : ""}`} aria-current={on || undefined} onClick={() => onPick(n.id)}>
-              <NestMark name={n.name} size={32} /><span className="rail-name">{n.name}</span>
+              <NestMark name={n.name} url={n.iconUrl} size={32} /><span className="rail-name">{n.name}</span>
               {n.mentions ? <span className="rail-badge">{badge(n.mentions)}</span> : n.unread && !on ? <span className="rail-dot" /> : null}
             </button>
           );
@@ -65,7 +66,7 @@ export function AddNest({ token, code: startCode, canCreate, profile, onDone, on
   if (found) {
     return (
       <Modal title={found.joined ? "You are already in this nest" : "Join this nest?"} onClose={onClose}>
-        <div className="invite-card"><NestMark name={found.name} size={56} /><div><strong>{found.name}</strong><p className="muted small">{found.members} {found.members === 1 ? "member" : "members"}</p></div></div>
+        <div className="invite-card"><NestMark name={found.name} url={found.iconUrl} size={56} /><div><strong>{found.name}</strong><p className="muted small">{found.members} {found.members === 1 ? "member" : "members"}</p></div></div>
         {found.description && <p className="invite-desc">{found.description}</p>}
         {err && <p className="error small">{err}</p>}
         <button className="button block" autoFocus disabled={busy} onClick={() => void run(async () => onDone(found.joined ? found.id : (await joinByInvite(token, code)).id))}>{found.joined ? "Open it" : "Join the flock"}</button>
@@ -163,11 +164,26 @@ export function NestSettings({ token, nest, roster, myId, canEdit, onDone, onGon
   const [heir, setHeir] = useState("");
   const [confirm, setConfirm] = useState("");
   const [err, setErr] = useState("");
+  const [icon, setIcon] = useState(nest.iconUrl);
+  const [busy, setBusy] = useState(false);
+  async function changePicture(file: File | null) {
+    setBusy(true);
+    await run(async () => {
+      const small = file && await cropPicture(file, "avatar").catch(() => { throw new Error("That file is not an image Sparrow can read."); });
+      setIcon((await setNestPicture(token, nest.id, small ? (await uploadFile(token, small, small.name)).id : null)).iconUrl);
+    }, () => onDone(file ? "Nest picture updated." : "Nest picture removed."));
+    setBusy(false);
+  }
   async function run(work: () => Promise<unknown>, after: () => void) { setErr(""); try { await work(); after(); } catch (e) { setErr(errorText(e, "That did not work")); } }
   return (
     <Modal title="Nest settings" onClose={onClose}>
       {canEdit && (
         <>
+          <div className="avatar-edit">
+            <NestMark name={nest.name} url={icon} size={64} />
+            <label className="ghost file-label">{busy ? "Saving..." : icon ? "Change picture" : "Add a picture"}<input type="file" accept="image/*" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void changePicture(f); }} /></label>
+            {icon && <button className="link small" disabled={busy} onClick={() => void changePicture(null)}>Remove</button>}
+          </div>
           <label className="field"><span className="field-top">Name<span className="field-count">{name.length}/{MAX_NEST_NAME}</span></span><input className="input" maxLength={MAX_NEST_NAME} value={name} onChange={(e) => setName(e.target.value)} /></label>
           <label className="field"><span>Description, shown to people you invite</span><textarea className="input bio-input" maxLength={300} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
           <button className="button block" disabled={!name.trim()} onClick={() => void run(() => updateNest(token, nest.id, { name, description }), () => { onDone("Nest updated."); onClose(); })}>Save</button>

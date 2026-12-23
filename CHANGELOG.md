@@ -14,6 +14,7 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 - A proper report form with reasons to pick from, and you can report a person as well as a message.
 - Sign-in security, in your profile: turn two-factor on, switch between email and an app, move to a new app, or get new recovery codes. It asks for your password, and emails you when something changes.
 - An email when a device you have not used before signs in to your account.
+- A picture for each nest, set in the nest's settings by its owner or anyone who can change them. It shows in the bar along the top and on invites. The Aviary can take one down.
 - Modules, in the staff tools of each nest: switch the word filter, link filter, shouting and spam checks on or off, each with its own settings.
 - The word and link filters are on in every nest unless its staff turn them off. The word filter comes with a list of slurs and a list of swear words, each with its own switch, and catches disguised spellings such as numbers for letters. It all runs on your own server. The link filter blocks sites that secretly record where people are, plus any the nest adds, or every link except to allowed sites.
 - The Aviary's word filter is now the System list: words and sites blocked in every nest, and Sparrow's built-in lists, where any entry can be allowed everywhere.
