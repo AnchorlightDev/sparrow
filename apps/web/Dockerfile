@@ -3,7 +3,7 @@ RUN corepack enable
 WORKDIR /app
 ARG CACHEBUST=dev
 COPY . .
-RUN pnpm install --no-frozen-lockfile
+RUN pnpm install --frozen-lockfile
 ARG VITE_API_URL
 ARG VITE_GATEWAY_URL
 ENV VITE_API_URL=$VITE_API_URL
@@ -16,6 +16,9 @@ RUN pnpm --filter @sparrow/web build
 
 # Runs without root, for hosts that drop container privileges. Listens on 8080.
 FROM nginxinc/nginx-unprivileged:alpine
+USER root
+RUN apk upgrade --no-cache
+USER nginx
 COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
 # app (SPA) at /app, marketing site at /site (brand assets from public, then site overlay)
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html/app

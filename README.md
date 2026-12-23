@@ -198,7 +198,6 @@ from the internet so Caddy can obtain a certificate. Set real secrets in `.env`
 
 ```
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
-docker compose exec api pnpm --filter @sparrow/db push
 ```
 
 Routing (in infra/Caddyfile): `/` serves the web client, `/api/*` goes to the API
