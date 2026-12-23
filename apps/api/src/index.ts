@@ -22,6 +22,7 @@ import { limiter } from "./limits.js";
 import { passwordTry, resetDevices } from "./devices.js";
 import { registerWarnings } from "./warnings.js";
 import { registerPush } from "./push.js";
+import { registerBlocks } from "./blocks.js";
 import { registerExport } from "./export.js";
 import { codeTries, emailsSent, newRecoveryCodes, registerSecurity, sendEmailCode, spendEmailCode } from "./security.js";
 import { env } from "./env.js";
@@ -692,6 +693,7 @@ registerPush(app);
 registerSessions(app);
 registerSecurity(app);
 registerExport(app);
+registerBlocks(app);
 registerBilling(app);
 
 async function bootstrap() {

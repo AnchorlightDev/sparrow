@@ -1053,9 +1053,10 @@ img.nest-mark { border: 0; object-fit: cover; }
   .rail { display: flex; top: 0; bottom: auto; z-index: 51; height: 64px; }
   .sidebar { top: 64px; bottom: 0; z-index: 50; padding-bottom: 24px; }
   .rail.open, .sidebar.open { transform: none; opacity: 1; visibility: visible; box-shadow: none; }
-  .rail-ws:not(.active) { padding: 0 6px; }
-  .rail-ws:not(.active) .rail-name { display: none; }
-  .rail-name { max-width: 110px; }
+  /* The open nest's name is the heading right below, so the bar only needs the pictures. */
+  .rail-ws { padding: 0 6px; }
+  .rail-list { padding-right: 20px; -webkit-mask: linear-gradient(90deg, #000 calc(100% - 20px), transparent); mask: linear-gradient(90deg, #000 calc(100% - 20px), transparent); }
+  .rail-name { display: none; }
   .channel { min-height: 64px; }
   .nest-menu .ctx-item { min-height: 44px; font-size: 15px; }
   .channel.events-row, .channel.thread { min-height: 44px; }
@@ -1117,3 +1118,6 @@ img.nest-mark { border: 0; object-fit: cover; }
   .msg :is(input, textarea) { user-select: text; -webkit-user-select: text; }
   .ctx-menu .ctx-item { min-height: 44px; font-size: 15px; }
 }
+
+.terms-line { text-align: center; }
+.terms-line .link { font-size: inherit; }

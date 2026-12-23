@@ -17,6 +17,8 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 - A picture for each nest, set in the nest's settings by its owner or anyone who can change them. It shows in the bar along the top and on invites. The Aviary can take one down.
 - Download my data, in your profile: a file with your account, messages, links to your files, sign-ins, warnings and more.
 - Delete my account, in your profile. It asks for your password, then removes your messages, files and everything else tied to you, and stops Songbird from renewing. Your username is held for 30 days so nobody can pose as you.
+- Block someone, from their name, a message or their profile. It replaces Ignore, follows your account to every device, and stops their notifications. Blocked people, in your profile, undoes it.
+- A web page that explains how to delete your account, and sign-up says you agree to the Terms and Privacy Policy.
 - Modules, in the staff tools of each nest: switch the word filter, link filter, shouting and spam checks on or off, each with its own settings.
 - The word and link filters are on in every nest unless its staff turn them off. The word filter comes with a list of slurs and a list of swear words, each with its own switch, and catches disguised spellings such as numbers for letters. It all runs on your own server. The link filter blocks sites that secretly record where people are, plus any the nest adds, or every link except to allowed sites.
 - The Aviary's word filter is now the System list: words and sites blocked in every nest, and Sparrow's built-in lists, where any entry can be allowed everywhere.
@@ -24,6 +26,9 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 
 ### Changed
 
+- Notifications are more reliable. A message is no longer missed because a phone was locked a moment earlier, a busy push service is tried again, and a phone given a new address by its browser keeps working while Sparrow is closed.
+- Several messages in one channel share a notification that shows the last few, and it goes away once you read them.
+- On phones, the bar along the top shows a picture for each nest without its name, so the open nest is never cut off.
 - Reading a channel on one device keeps your other devices quiet about it, except for mentions.
 - A new look, in forest greens or on warm paper. Your nests and your picture sit in a bar along the top, channels are a list of conversations that shows the latest message in each, and your own messages are on the right.
 - On phones, that list is a screen of its own, and the back button takes you to it.

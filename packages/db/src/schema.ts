@@ -176,6 +176,13 @@ export const pushSubscriptions = pgTable("push_subscriptions", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 
+// People someone has blocked, on every device they use.
+export const blocks = pgTable("blocks", {
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  blockedId: uuid("blocked_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+}, (t) => ({ pk: primaryKey({ columns: [t.userId, t.blockedId] }) }));
+
 // Short-lived tokens for email verification and password reset.
 export const emailTokens = pgTable("email_tokens", {
   token: text("token").primaryKey(),

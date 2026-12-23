@@ -1,0 +1,24 @@
+// Whether this is the app from Google Play or the App Store. Both stores only
+// allow subscriptions sold through them, so Songbird is not offered there.
+export type Store = "android" | "ios" | null;
+
+export function storeOf(at: { search: string; referrer: string; agent: string; standalone: boolean; saved: string | null }): Store {
+  const named = new URLSearchParams(at.search).get("store");
+  if (named === "android" || named === "ios") return named;
+  if (at.agent.includes("SparrowApp/ios")) return "ios";
+  if (at.referrer.startsWith("android-app://au.sparrowapp")) return "android";
+  // A tapped notification opens the app without either sign. The Play app shares
+  // its storage with Chrome, so what was saved only counts outside a browser tab.
+  return at.standalone && at.saved === "android" ? "android" : null;
+}
+
+let known: Store | undefined;
+export function store(): Store {
+  if (known !== undefined) return known;
+  const KEY = "sparrow.store";
+  let saved: string | null = null;
+  try { saved = localStorage.getItem(KEY); } catch { /* storage is off */ }
+  known = storeOf({ search: location.search, referrer: document.referrer, agent: navigator.userAgent, standalone: matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches, saved });
+  if (known) try { localStorage.setItem(KEY, known); } catch { /* storage is off */ }
+  return known;
+}

@@ -89,6 +89,9 @@ export interface SignIn { id: string; device: string; createdAt: string; lastSee
 export async function listSignIns(token: string): Promise<SignIn[]> { return (await request<{ sessions: SignIn[] }>("/me/sessions", { token })).sessions; }
 export function endSignIn(token: string, id: string): Promise<{ ok: boolean }> { return request(`/me/sessions/${id}`, { method: "DELETE", token }); }
 export function endOtherSignIns(token: string): Promise<{ ok: boolean }> { return request("/me/sessions/end-others", { method: "POST", token }); }
+export interface BlockedPerson { id: string; displayName: string; username: string | null; }
+export async function listBlocks(token: string): Promise<BlockedPerson[]> { return (await request<{ people: BlockedPerson[] }>("/me/blocks", { token })).people; }
+export function setBlock(token: string, id: string, on: boolean): Promise<unknown> { return request(`/me/blocks/${id}`, { method: on ? "PUT" : "DELETE", token }); }
 export function deleteMyAccount(token: string, password: string): Promise<unknown> { return request("/me/delete", { method: "POST", token, body: { password } }); }
 // What Sparrow keeps about you, saved as a file on this device.
 export async function downloadMyData(token: string): Promise<void> {
@@ -100,7 +103,8 @@ export async function downloadMyData(token: string): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 export async function pushKey(token: string): Promise<string> { return (await request<{ key: string }>("/push/key", { token })).key; }
-export function pushSubscribe(token: string, device: { endpoint: string; p256dh: string; auth: string; ignored: string[] }): Promise<{ ok: boolean }> { return request("/push/subscribe", { method: "POST", token, body: device }); }
+export const pushRenewUrl = `${API}/push/renew`;
+export function pushSubscribe(token: string, device: { endpoint: string; p256dh: string; auth: string }): Promise<{ ok: boolean }> { return request("/push/subscribe", { method: "POST", token, body: device }); }
 export function pushUnsubscribe(token: string): Promise<{ ok: boolean }> { return request("/push/unsubscribe", { method: "POST", token }); }
 export function pushTest(token: string): Promise<{ ok: boolean }> { return request("/push/test", { method: "POST", token }); }
 export function logout(token: string): Promise<{ ok: boolean }> { return request("/auth/logout", { method: "POST", token }); }

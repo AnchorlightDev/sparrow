@@ -312,6 +312,12 @@ const statements = [
     level text NOT NULL,
     PRIMARY KEY (channel_id, user_id)
   )`,
+  `CREATE TABLE IF NOT EXISTS blocks (
+    user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    blocked_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, blocked_id)
+  )`,
   // Email addresses are kept in lowercase. Two accounts that differ only by
   // capitals are both left alone, and then the index is skipped until one is gone.
   `UPDATE users SET email = lower(email) WHERE email <> lower(email) AND NOT EXISTS (SELECT 1 FROM users o WHERE o.id <> users.id AND lower(o.email) = lower(users.email))`,

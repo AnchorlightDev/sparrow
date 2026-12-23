@@ -1,5 +1,5 @@
 import { MAX_NEST_NAME } from "@sparrow/shared";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   cancelInvite, createInvite, createNest, deleteNest, getInvite, joinByInvite, leaveNest, listInvites, listNests, setNestPicture, transferNest, updateNest, uploadFile,
   type Invite, type InvitePreview, type Nest, type Profile, type RosterMember
@@ -7,6 +7,7 @@ import {
 import { Modal, errorText } from "./Panels";
 import { inviteCode } from "./text";
 import { PremiumBox } from "./Premium";
+import { store } from "./store";
 import { cropPicture } from "./upload";
 import { IconBack, IconBirdhouse, NestMark, whenOf } from "./ui";
 
@@ -17,10 +18,19 @@ const badge = (n: number) => (n > 99 ? "99+" : String(n));
 export function NestRail({ nests, active, open, aviary, aviaryOpen, onPick, onAdd, onAviary, children }: {
   nests: Nest[]; active: string; open: boolean; aviary: number | null; aviaryOpen: boolean; onPick: (id: string) => void; onAdd: () => void; onAviary: () => void; children: ReactNode;
 }) {
+  const list = useRef<HTMLDivElement>(null);
+  // With more nests than fit, slide the bar along so the open one is never cut off at the edge.
+  useEffect(() => {
+    const bar = list.current, on = bar?.querySelector<HTMLElement>(".rail-ws.active");
+    if (!bar || !on) return;
+    const b = bar.getBoundingClientRect(), n = on.getBoundingClientRect();
+    if (n.left < b.left) bar.scrollLeft -= b.left - n.left + 24;
+    else if (n.right > b.right) bar.scrollLeft += n.right - b.right + 24;
+  }, [active, open, nests.length]);
   return (
     <nav className={open ? "rail open" : "rail"} aria-label="Your nests">
       <span className="rail-logo" aria-hidden="true" />
-      <div className="rail-list">
+      <div className="rail-list" ref={list}>
         {nests.map((n) => {
           const on = n.id === active && !aviaryOpen;
           return (
@@ -77,7 +87,7 @@ export function AddNest({ token, code: startCode, canCreate, profile, onDone, on
   if (starting && needsPremium) {
     return (
       <Modal title="Start another nest" onClose={onClose}>
-        <p>You already have your free nest. With Songbird you can own up to 10.</p>
+        <p>{store() ? "You can own one nest, and you already have yours." : "You already have your free nest. With Songbird you can own up to 10."}</p>
         <PremiumBox token={token} profile={profile} />
         <button className="link center" onClick={() => setStarting(false)}>Back</button>
       </Modal>

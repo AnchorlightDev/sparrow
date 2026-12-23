@@ -1,5 +1,5 @@
 // Notifications on this device, including while Sparrow is closed.
-import { pushKey, pushSubscribe, pushUnsubscribe } from "./api";
+import { pushRenewUrl, pushKey, pushSubscribe, pushUnsubscribe } from "./api";
 
 export const canPush = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 // iPhones and iPads only allow this once Sparrow is on the Home Screen.
@@ -11,20 +11,23 @@ export const pushWanted = () => canPush && Notification.permission === "granted"
 const ready = () => Promise.race([navigator.serviceWorker.ready, new Promise<never>((_, no) => setTimeout(() => no(new Error("Sparrow is still setting up. Refresh and try again.")), 10_000))]);
 const same = (a: ArrayBuffer | null, b: Uint8Array) => !!a && a.byteLength === b.length && new Uint8Array(a).every((x, i) => x === b[i]);
 
-export async function turnPushOn(token: string, ignored: string[]): Promise<void> {
+export async function turnPushOn(token: string): Promise<void> {
   const [reg, key] = await Promise.all([ready(), pushKey(token)]);
   const raw = Uint8Array.from(atob(key.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
   let sub = await reg.pushManager.getSubscription();
   if (sub && !same(sub.options.applicationServerKey, raw)) { await sub.unsubscribe(); sub = null; }
   sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
   const { keys } = sub.toJSON();
-  await pushSubscribe(token, { endpoint: sub.endpoint, p256dh: keys?.p256dh ?? "", auth: keys?.auth ?? "", ignored });
+  await pushSubscribe(token, { endpoint: sub.endpoint, p256dh: keys?.p256dh ?? "", auth: keys?.auth ?? "" });
   localStorage.removeItem(OFF);
+  // For push-sw.js, which may have to tell the server about a new address by itself.
+  try { await (await caches.open("sparrow-push")).put("/push-device", new Response(JSON.stringify({ renew: pushRenewUrl, key: raw.join(), endpoint: sub.endpoint, auth: keys?.auth ?? "" }))); } catch { /* storage is off */ }
 }
 
 export async function turnPushOff(token: string): Promise<void> {
   localStorage.setItem(OFF, "1");
   await pushUnsubscribe(token);
+  await caches.delete("sparrow-push").catch(() => {});
   await (await (await ready()).pushManager.getSubscription())?.unsubscribe();
 }
 
@@ -32,5 +35,11 @@ export async function turnPushOff(token: string): Promise<void> {
 export async function showNotice(title: string, body: string, tag: string, to: { nestId?: string; channelId?: string; events?: boolean; reports?: boolean }): Promise<void> {
   if (!("Notification" in window) || Notification.permission !== "granted" || localStorage.getItem(OFF)) return;
   const reg = await navigator.serviceWorker?.getRegistration();
-  await reg?.showNotification(title, { body, tag, icon: "/sparrow-192.png", data: to });
+  await reg?.showNotification(title, { body, tag, icon: "/sparrow-192.png", badge: "/sparrow-badge.png", data: to });
+}
+
+// Takes a channel's notifications away once it has been read.
+export async function clearNotices(tag: string): Promise<void> {
+  const reg = await navigator.serviceWorker?.getRegistration();
+  for (const n of (await reg?.getNotifications?.({ tag })) ?? []) n.close();
 }

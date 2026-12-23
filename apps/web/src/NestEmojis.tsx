@@ -4,6 +4,7 @@ import { PREMIUM_EMOJIS, emojiNameFrom, isEmojiName, type EmojiKind, type NestEm
 import { addEmoji, discardUpload, fileHref, removeEmoji, uploadFile, type EmojiList, type Profile } from "./api";
 import { Modal, errorText } from "./Panels";
 import { PremiumBox } from "./Premium";
+import { store } from "./store";
 import { shrinkEmoji } from "./upload";
 
 const KINDS: { kind: EmojiKind; title: string; one: string; hint: string }[] = [
@@ -59,7 +60,7 @@ export function EmojiManager({ token, nestName, list, canManage, profile, onChan
       <p className="muted small">{k.hint} Everyone in {nestName} can use what you add here.</p>
       {used >= list.limit ? (
         <>
-          <p>You have used all {list.limit} of your {k.title.toLowerCase()}.{list.limit < PREMIUM_EMOJIS ? ` With Songbird you can add up to ${PREMIUM_EMOJIS}.` : ""}</p>
+          <p>You have used all {list.limit} of your {k.title.toLowerCase()}.{list.limit < PREMIUM_EMOJIS && !store() ? ` With Songbird you can add up to ${PREMIUM_EMOJIS}.` : ""}</p>
           {list.limit < PREMIUM_EMOJIS && <PremiumBox token={token} profile={profile} />}
         </>
       ) : file ? (

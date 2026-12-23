@@ -417,6 +417,22 @@ const half = async (email: string) => (await call("POST", "/auth/login", { email
     expect((await call("GET", "/me/export", undefined, me.token)).status).toBe(429);
   });
 
+  it("blocks people for the account, whatever the device", async () => {
+    const me = await member("blocker"), them = await member("blockee");
+    const list = async () => (await call("GET", "/me/blocks", undefined, me.token)).json.people;
+    expect((await call("GET", "/me/blocks")).status).toBe(401);
+    expect(await list()).toEqual([]);
+    for (let i = 0; i < 2; i++) expect((await call("PUT", `/me/blocks/${them.id}`, undefined, me.token)).status).toBe(200); // twice does no harm
+    expect(await list()).toEqual([{ id: them.id, displayName: "blockee", username: "blockee" }]);
+    expect((await call("GET", "/me/blocks", undefined, them.token)).json.people).toEqual([]); // theirs is their own, and does not say who blocked them
+    expect((await call("GET", "/me/export", undefined, me.token)).json.peopleYouBlocked).toMatchObject([{ username: "blockee" }]);
+    expect((await call("PUT", `/me/blocks/${me.id}`, undefined, me.token)).status).toBe(400);
+    for (const id of ["junk", "00000000-0000-4000-8000-0000000000ff"]) expect((await call("PUT", `/me/blocks/${id}`, undefined, me.token)).status).toBe(404);
+    expect((await call("DELETE", "/me/blocks/junk", undefined, me.token)).status).toBe(200);
+    expect((await call("DELETE", `/me/blocks/${them.id}`, undefined, me.token)).status).toBe(200);
+    expect(await list()).toEqual([]);
+  });
+
   it("deletes an account for good, and only with the password", async () => {
     const me = await member("leaver"), other = await member("stayer");
     const go = (password: unknown = PASSWORD, token = me.token) => call("POST", "/me/delete", { password }, token);

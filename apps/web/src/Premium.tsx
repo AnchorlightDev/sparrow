@@ -1,6 +1,7 @@
 // The Songbird part of your profile settings. Paying happens on Stripe's pages.
 import { useEffect, useState } from "react";
 import { getPremiumPrice, openPremiumPage, type PremiumPrice, type Profile } from "./api";
+import { store } from "./store";
 import { errorText } from "./text";
 
 const day = (iso: string) => new Date(iso).toLocaleDateString();
@@ -21,7 +22,9 @@ export function PremiumBox({ token, profile }: { token: string; profile: Profile
     setBusy(true); setErr("");
     try { window.location.assign(await openPremiumPage(token, where)); } catch (e) { setErr(errorText(e, "Could not open the payment page")); setBusy(false); }
   }
-  if (!profile.premiumUntil && !sub && !price) return null;
+  // The app stores do not allow paying, or being sent off to pay, outside them.
+  const inStore = !!store();
+  if (!profile.premiumUntil && !sub && (!price || inStore)) return null;
   return (
     <section className="premium-box">
       <h4>Sparrow Songbird</h4>
@@ -30,7 +33,7 @@ export function PremiumBox({ token, profile }: { token: string; profile: Profile
         : profile.premiumUntil ? <p className="small">You have Songbird until {day(profile.premiumUntil)}.</p>
         : <p className="small">Write up to 3,000 words in a message instead of 1,000, own up to 10 nests instead of 1, upload up to 50 emojis and 50 stickers instead of 5 of each, and add a banner to your profile. {price && `${money(price)}, and you can cancel at any time.`}</p>}
       {err && <p className="error small">{err}</p>}
-      {sub ? <button className="ghost" disabled={busy} onClick={() => void go("manage")}>Manage or cancel</button>
+      {inStore ? sub && <p className="muted small">Change or cancel it where you subscribed.</p> : sub ? <button className="ghost" disabled={busy} onClick={() => void go("manage")}>Manage or cancel</button>
         : !profile.premiumUntil && price && <button className="button" disabled={busy} onClick={() => void go("checkout")}>Get Songbird</button>}
       {!sub && !profile.premiumUntil && price && <p className="muted small">You pay on Stripe's website. Sparrow never sees your card details, but does give Stripe your email address.</p>}
     </section>

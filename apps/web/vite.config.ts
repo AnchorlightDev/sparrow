@@ -40,7 +40,11 @@ export default defineConfig({
       manifest: {
         name: "Sparrow",
         short_name: "Sparrow",
-        description: "Every voice matters.",
+        description: "A private home for your community. No ads, no tracking.",
+        id: "/",
+        scope: "/",
+        lang: "en",
+        categories: ["social"],
         theme_color: "#111814",
         background_color: "#111814",
         display: "standalone",

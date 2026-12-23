@@ -1,7 +1,11 @@
 {
   "name": "Sparrow",
   "short_name": "Sparrow",
-  "description": "Every voice matters.",
+  "description": "A private home for your community. No ads, no tracking.",
+  "id": "/",
+  "scope": "/",
+  "lang": "en",
+  "categories": ["social"],
   "display": "standalone",
   "start_url": "/",
   "background_color": "#111814",

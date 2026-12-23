@@ -122,7 +122,7 @@ export function MessageList(p: {
             </>);
             const joined = m.system ? splitJoinMessage(m.content) : null;
             if (m.system) return <div key={m.id} data-id={m.id}>{lines}<div className="sys-msg"><span className="sys-arrow">&#8594;</span><span className="sys-text">{joined ? <>{joined.before}<button className="sys-name" aria-label={`${joined.name}'s profile`} onClick={() => p.onProfile(m.authorId)} onContextMenu={(e) => p.onUserMenu(e, m.authorId, m.authorName)}>{joined.name}</button>{joined.after}</> : m.content}</span><span className="sys-time">{timeOf(m.createdAt)}</span></div></div>;
-            if (p.ignored.includes(m.authorId)) return <div key={m.id} data-id={m.id}>{lines}<div className="ignored-msg"><span className="muted small">Message hidden.</span> <button className="link small" onClick={() => p.onUnignore(m.authorId)}>Show {m.authorName}</button></div></div>;
+            if (p.ignored.includes(m.authorId)) return <div key={m.id} data-id={m.id}>{lines}<div className="ignored-msg"><span className="muted small">Message hidden.</span> <button className="link small" onClick={() => p.onUnignore(m.authorId)}>Unblock {m.authorName}</button></div></div>;
             const mine = m.authorId === me?.id;
             const grouped = !!prev && !newDay && !isNew && !m.replyTo && !prev.system && prev.authorId === m.authorId && Date.parse(m.createdAt) - Date.parse(prev.createdAt) < GROUP_MS;
             const look = p.look(m.authorId);

@@ -26,6 +26,21 @@ export function registerPush(app: FastifyInstance): void {
     return { ok: true };
   });
 
+  // Browsers swap a device's address now and then, even while Sparrow is closed.
+  // Nobody is signed in there, so knowing the old address and its secret is the proof.
+  app.post("/push/renew", async (req, reply) => {
+    const b = body(req), endpoint = text(b.endpoint), p256dh = text(b.p256dh), auth = text(b.auth), old = text(b.oldEndpoint), oldAuth = text(b.oldAuth);
+    if (!old || !oldAuth || !isPushEndpoint(endpoint)) return reply.code(400).send({ error: "this device is not known" });
+    try { encryptPush("check", { p256dh, auth }); } catch { return reply.code(400).send({ error: "this browser sent keys that do not work" }); }
+    const known = and(eq(pushSubscriptions.endpoint, old), eq(pushSubscriptions.auth, oldAuth));
+    const [device] = await db.select({ id: pushSubscriptions.id }).from(pushSubscriptions).where(known);
+    if (!device) return reply.code(404).send({ error: "this device is not known" });
+    const [taken] = await db.select({ id: pushSubscriptions.id }).from(pushSubscriptions).where(eq(pushSubscriptions.endpoint, endpoint));
+    if (taken && taken.id !== device.id) return reply.code(409).send({ error: "that address is already in use" });
+    await db.update(pushSubscriptions).set({ endpoint, p256dh, auth }).where(eq(pushSubscriptions.id, device.id));
+    return { ok: true };
+  });
+
   app.post("/push/unsubscribe", signedIn, async (req) => {
     await db.delete(pushSubscriptions).where(eq(pushSubscriptions.sessionId, sessionId(req)));
     return { ok: true };

@@ -1,7 +1,7 @@
 import { errorText } from "./text";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode, useId } from "react";
 import { AUTOMOD_MUTES, MAX_SITES, cleanSite, type AutoMod, type PresenceEntry, type PresenceStatus } from "@sparrow/shared";
-import { adminAudit, endOtherSignIns, endSignIn, listSignIns, getAutoMod, getRoles, saveAutoMod, channelPins, deleteChannel, searchMessages, updateChannel, type AuditEntry, type Channel, type PinnedMessage, type Role, type RosterMember, type SearchResult, type SignIn, type PendingWarning, type Warning } from "./api";
+import { adminAudit, endOtherSignIns, endSignIn, listBlocks, type BlockedPerson, listSignIns, getAutoMod, getRoles, saveAutoMod, channelPins, deleteChannel, searchMessages, updateChannel, type AuditEntry, type Channel, type PinnedMessage, type Role, type RosterMember, type SearchResult, type SignIn, type PendingWarning, type Warning } from "./api";
 import { CategoryPicker } from "./Channels";
 import { Avatar, STATUS_LABEL, roleStyle, whenOf } from "./ui";
 
@@ -359,6 +359,27 @@ export function Devices({ token, onClose }: { token: string; onClose: () => void
           {!s.current && <button className="ghost" disabled={busy} aria-label={`Sign out ${s.device}`} onClick={() => void run(() => endSignIn(token, s.id))}>Sign out</button>}</li>
       ))}</ul>
       {rows && rows.length > 1 && <button className="button block" disabled={busy} onClick={() => void run(() => endOtherSignIns(token))}>Sign out everywhere else</button>}
+      <button className="link center" onClick={onClose}>Close</button>
+    </Modal>
+  );
+}
+
+export function Blocked({ token, onChange, onClose }: { token: string; onChange: (id: string) => Promise<void>; onClose: () => void }) {
+  const [rows, setRows] = useState<BlockedPerson[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const load = () => listBlocks(token).then(setRows, (e) => setErr(errorText(e, "Could not load this list")));
+  useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <Modal title="Blocked people" onClose={onClose}>
+      <p className="muted small">Their messages are hidden from you and never notify you, on every device. They are not told.</p>
+      {err && <p className="error small">{err}</p>}
+      {!rows && !err && <p className="muted small">Loading...</p>}
+      {rows?.length === 0 && <p>You have not blocked anyone. To block someone, hold their name or a message, or right-click it.</p>}
+      <ul className="devices">{rows?.map((p) => (
+        <li key={p.id}><div><strong>{p.displayName}</strong>{p.username && <p className="muted small">@{p.username}</p>}</div>
+          <button className="ghost" disabled={busy} aria-label={`Unblock ${p.displayName}`} onClick={async () => { setBusy(true); await onChange(p.id); await load(); setBusy(false); }}>Unblock</button></li>
+      ))}</ul>
       <button className="link center" onClick={onClose}>Close</button>
     </Modal>
   );

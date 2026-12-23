@@ -52,7 +52,7 @@ const to = () => got.map((g) => g.who).sort();
     pdb = await PGlite.create();
     server = new PGLiteSocketServer({ db: pdb, port: DB_PORT, host: "127.0.0.1", maxConnections: 20 });
     await server.start();
-    Object.assign(process.env, { DATABASE_URL: `postgres://sparrow@127.0.0.1:${DB_PORT}/postgres?max=1`, GATEWAY_TOKEN_SECRET: SECRET, SPARROW_SKIP_LISTEN: "1", SPARROW_NO_LISTEN: "1", ADMIN_EMAILS: "", GATEWAY_PORT: String(WS_PORT) });
+    Object.assign(process.env, { DATABASE_URL: `postgres://sparrow@127.0.0.1:${DB_PORT}/postgres?max=1`, GATEWAY_TOKEN_SECRET: SECRET, SPARROW_SKIP_LISTEN: "1", SPARROW_NO_LISTEN: "1", ADMIN_EMAILS: "", GATEWAY_PORT: String(WS_PORT), READ_GRACE_MS: "600", PUSH_RETRY_MS: "50,100" });
     vi.stubGlobal("fetch", async (url: any, init: any) => {
       const who = String(url).split("/").pop()!;
       expect(String(url)).toMatch(/^https:\/\/fcm\.googleapis\.com\//); // nothing here reaches the real one
@@ -96,8 +96,32 @@ const to = () => got.map((g) => g.who).sort();
     expect(got).toEqual([]);
     await say("hello @ada");
     expect(to()).toEqual(["ada"]);
-    expect(got[0]!.notice).toEqual({ title: "boss in #general", body: "hello @ada", tag: id.general, nestId: id.home, channelId: id.general });
+    expect(got[0]!.notice).toEqual({ title: "boss in #general", body: "hello @ada", tag: id.general, nestId: id.home, channelId: id.general, from: "boss", place: "#general" });
     expect(got[0]!.headers).toMatchObject({ "content-encoding": "aes128gcm", ttl: "86400", authorization: expect.stringContaining((await call("GET", "/push/key", "ada")).json.key) });
+  });
+
+  it("tries again when the push service is busy, and gives up when it says no", async () => {
+    answer = 503;
+    await say("hello @ada");
+    expect(to()).toEqual(["ada", "ada", "ada"]); // once, then twice more
+    got = []; answer = 400;
+    await say("refused @ada");
+    expect(to()).toEqual(["ada"]);
+  });
+
+  it("follows a device to its new address, for someone who knows the old one", async () => {
+    const old = phones.ada!.device, next = { ...old, endpoint: old.endpoint.replace(/ada$/, "bob2") };
+    phones.bob2 = phones.ada!;
+    const renew = (over: object) => call("POST", "/push/renew", "ada", { oldEndpoint: old.endpoint, oldAuth: old.auth, ...next, ...over });
+    expect((await renew({ oldAuth: phones.bob!.device.auth })).status).toBe(404);
+    expect((await renew({ oldAuth: undefined })).status).toBe(400);
+    expect((await renew({ endpoint: "https://evil.example/x" })).status).toBe(400);
+    expect((await renew({ p256dh: "junk" })).status).toBe(400);
+    expect((await renew({ endpoint: phones.bob!.device.endpoint })).status).toBe(409);
+    expect((await renew({})).status).toBe(200);
+    await say("hello @ada");
+    expect(to()).toEqual(["bob2"]);
+    expect((await renew({})).status).toBe(404); // the old address is spent
   });
 
   it("stays quiet for do not disturb, ignored people, and people who left or signed out", async () => {
@@ -107,6 +131,12 @@ const to = () => got.map((g) => g.who).sort();
     expect(to()).toEqual(["cat"]);
     await m.db.update(m.users).set({ status: "online" }).where(eq(m.users.id, id.ada));
     await call("POST", "/push/subscribe", "bob", phones.bob!.device);
+    // Blocking belongs to the account, so it works without the device knowing.
+    expect((await call("PUT", `/me/blocks/${id.boss}`, "bob")).status).toBe(200);
+    got = [];
+    await say("@everyone hello again");
+    expect(to().sort()).toEqual(["ada", "cat"]);
+    expect((await call("DELETE", `/me/blocks/${id.boss}`, "bob")).status).toBe(200);
     await m.db.update(m.memberships).set({ banned: true }).where(eq(m.memberships.userId, id.ada));
     await call("POST", "/auth/logout", "cat");
     got = [];
@@ -181,8 +211,16 @@ const to = () => got.map((g) => g.who).sort();
     cat.send(JSON.stringify({ type: "presence.focus", focused: true }));
     await settle();
     got = [];
-    await say("cat is reading this");
+    const read = await say("cat is reading this");
     expect(got).toEqual([]);
+    cat.send(JSON.stringify({ type: "channel.ack", channelId: id.general, messageId: read.message.id }));
+    await new Promise((ok) => setTimeout(ok, 700));
+    expect(got).toEqual([]); // read in time
+    await say("cat's phone locked before this one");
+    expect(got).toEqual([]);
+    await new Promise((ok) => setTimeout(ok, 700));
+    expect(got.map((g) => [g.who, g.notice.body])).toEqual([["cat", "cat's phone locked before this one"]]);
+    got = [];
     await say("@cat but a mention still counts");
     expect(to()).toEqual(["cat"]);
     got = [];
@@ -251,22 +289,44 @@ const to = () => got.map((g) => g.who).sort();
 });
 
 describe("the service worker on the device", () => {
-  function worker(pages: any[] = []) {
+  function worker(pages: any[] = [], more: object = {}) {
     const on: Record<string, (e: any) => void> = {}, shown: any[] = [], opened: string[] = [];
-    const self = { addEventListener: (t: string, f: any) => { on[t] = f; }, clients: { matchAll: async () => pages, openWindow: async (u: string) => { opened.push(u); } }, registration: { showNotification: async (title: string, o: any) => { shown.push({ title, ...o }); } } };
-    vm.runInNewContext(readFileSync(new URL("../../web/public/push-sw.js", import.meta.url), "utf8"), { self });
+    const self = { addEventListener: (t: string, f: any) => { on[t] = f; }, clients: { matchAll: async () => pages, openWindow: async (u: string) => { opened.push(u); } }, registration: { getNotifications: async ({ tag }: any) => shown.filter((n) => n.tag === tag).slice(-1), showNotification: async (title: string, o: any) => { shown.push({ title, ...o }); } } };
+    vm.runInNewContext(readFileSync(new URL("../../web/public/push-sw.js", import.meta.url), "utf8"), { self, ...more });
     const fire = async (type: string, e: object) => { let work: any; on[type]!({ ...e, waitUntil: (p: any) => { work = p; } }); await work; };
-    return { shown, opened, push: (n: object) => fire("push", { data: { json: () => n } }), tap: (data: object) => fire("notificationclick", { notification: { data, close() {} } }) };
+    return { shown, opened, fire, push: (n: object) => fire("push", { data: { json: () => n } }), tap: (data: object) => fire("notificationclick", { notification: { data, close() {} } }) };
   }
   const note = { title: "boss in #general", body: "hi", tag: "c", nestId: "n", channelId: "c" };
 
   it("shows it, unless Sparrow is already in front of them", async () => {
-    const closed = worker(), behind = worker([{ focused: false }]), open = worker([{ focused: true }]);
-    for (const w of [closed, behind, open]) await w.push(note);
-    expect([closed, behind, open].map((w) => w.shown.length)).toEqual([1, 1, 0]);
+    const closed = worker(), behind = worker([{ focused: false }]), open = worker([{ focused: true, visibilityState: "visible" }]), locked = worker([{ focused: true, visibilityState: "hidden" }]);
+    for (const w of [closed, behind, open, locked]) await w.push(note);
+    expect([closed, behind, open, locked].map((w) => w.shown.length)).toEqual([1, 1, 0, 1]);
     expect(closed.shown[0]).toMatchObject({ title: note.title, body: "hi", tag: "c", data: { nestId: "n", channelId: "c" } });
     await open.push({ ...note, test: true });
     expect(open.shown).toHaveLength(1);
+  });
+
+  it("keeps the last few messages of a channel together", async () => {
+    const w = worker(), say = (from: string, body: string) => w.push({ ...note, title: `${from} in #general`, from, body, place: "#general" });
+    await say("Ada", "one");
+    expect(w.shown[0]).toMatchObject({ title: "Ada in #general", body: "one" });
+    for (const [from, body] of [["Bob", "two"], ["Ada", "three"], ["Ada", "four"], ["Bob", "five"]] as const) await say(from, body);
+    expect(w.shown.at(-1)).toMatchObject({ title: "5 new messages in #general", body: "Bob: two\nAda: three\nAda: four\nBob: five", tag: "c", data: { nestId: "n", channelId: "c" } });
+    await w.push({ title: "Build night is starting soon", body: "Starts in 5 minutes.", tag: "e" });
+    expect(w.shown.at(-1)).toMatchObject({ title: "Build night is starting soon", body: "Starts in 5 minutes." });
+  });
+
+  it("passes on a new address, and remembers it for the next change", async () => {
+    let kept: Response | undefined = new Response(JSON.stringify({ renew: "https://api.example/push/renew", key: "4,1", endpoint: "old", auth: "a1" }));
+    const sent: any[] = [], store = { match: async () => kept?.clone(), put: async (_: string, r: Response) => { kept = r; } };
+    const w = worker([], { Response, caches: { open: async () => store }, fetch: async (url: string, init: any) => { sent.push([url, JSON.parse(init.body)]); return { ok: true }; } });
+    await w.fire("pushsubscriptionchange", { newSubscription: { endpoint: "new", toJSON: () => ({ keys: { p256dh: "p2", auth: "a2" } }) } });
+    expect(sent).toEqual([["https://api.example/push/renew", { oldEndpoint: "old", oldAuth: "a1", endpoint: "new", p256dh: "p2", auth: "a2" }]]);
+    expect(await kept!.json()).toMatchObject({ endpoint: "new", auth: "a2", renew: "https://api.example/push/renew" });
+    kept = undefined;
+    await w.fire("pushsubscriptionchange", {}); // notifications are off here
+    expect(sent).toHaveLength(1);
   });
 
   it("opens the right channel when tapped", async () => {

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { ClientMessage, NestEmoji, NestEvent, ServerMessage, ChatMessage, PresenceEntry, PresenceStatus } from "@sparrow/shared";
 import { hasPerm, isAviaryStaff, isStaff as permIsStaff, MAX_DISPLAY_NAME, MAX_ROLE_NAME, MAX_RULES, PERMISSIONS, stickerLabel } from "@sparrow/shared";
-import { canPush, needsHomeScreen, pushWanted, showNotice, turnPushOff, turnPushOn } from "./push";
-import { downloadMyData, pushTest, verifyEmail, listEmojis, listEvents, type EmojiList, register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaLater, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, refreshPremium, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
+import { canPush, clearNotices, needsHomeScreen, pushWanted, showNotice, turnPushOff, turnPushOn } from "./push";
+import { listBlocks, setBlock, downloadMyData, pushTest, verifyEmail, listEmojis, listEvents, type EmojiList, register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaLater, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, refreshPremium, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
 import { Composer, clearDrafts, draftFor } from "./Composer";
 import { version } from "../package.json";
 import { putBack, type Draft } from "./drafts";
@@ -10,11 +10,12 @@ import { forgetToken, untilAnswered } from "./session";
 import { MessageList } from "./MessageList";
 import { CategoryDialog, CreateChannel } from "./Channels";
 import { deviceZone, zoneGroups, zoneLabel } from "./timezones";
-import { AuditLog, ChannelSettings, Devices, MemberPanel, Modules, PinsPopover, QuickSwitcher, SearchDialog, StatusPicker, ThreadDialog, WarningList, WarningNotice, errorText } from "./Panels";
+import { AuditLog, Blocked, ChannelSettings, Devices, MemberPanel, Modules, PinsPopover, QuickSwitcher, SearchDialog, StatusPicker, ThreadDialog, WarningList, WarningNotice, errorText } from "./Panels";
 import { Ask, Aviary, type Question } from "./Aviary";
 import { AddNest, InviteDialog, NestRail, NestSettings, NoNest } from "./Nests";
 import { NotificationsDialog } from "./Notifications";
 import { PremiumBox } from "./Premium";
+import { store } from "./store";
 import { ReportDialog, type ReportTarget } from "./Report";
 import { APP_CODE_LABEL, AppKey, DeleteAccount, RecoveryCodes, SecurityDialog } from "./Security";
 import { NestEmojis } from "./customEmoji";
@@ -816,7 +817,16 @@ export function App() {
   const [banned, setBanned] = useState(false);
   const [mutedNotice, setMutedNotice] = useState("");
   const [ignored, setIgnored] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem("sparrow.ignored") || "[]"); } catch { return []; } });
-  function toggleIgnore(uid: string) { setIgnored((prev) => { const next = prev.includes(uid) ? prev.filter((x) => x !== uid) : [...prev, uid]; try { localStorage.setItem("sparrow.ignored", JSON.stringify(next)); } catch { /* ignore */ } return next; }); }
+  // The copy on this device only hides people until the account's own list loads.
+  function keepBlocks(next: string[]) { setIgnored(next); try { localStorage.setItem("sparrow.ignored", JSON.stringify(next)); } catch { /* storage is off */ } }
+  async function toggleBlock(uid: string, name = "") {
+    const on = !live.current.ignored.includes(uid);
+    try {
+      await setBlock(tokenRef.current, uid, on);
+      keepBlocks(on ? [...live.current.ignored, uid] : live.current.ignored.filter((x) => x !== uid));
+      if (on) setToast(`You blocked ${name}. Undo it under Blocked people in your profile.`);
+    } catch (e) { setToast(errorText(e, on ? "Could not block them." : "Could not unblock them.")); }
+  }
   const [reportCount, setReportCount] = useState(0);
   const [editingId, setEditingId] = useState("");
   const [typing, setTyping] = useState<Record<string, string>>({});
@@ -831,6 +841,7 @@ export function App() {
   useEffect(() => { try { localStorage.setItem("sparrow.collapsed", JSON.stringify(collapsedCats)); } catch { /* storage is off, so it only lasts until a reload */ } }, [collapsedCats]);
 
   const [showSettings, setShowSettings] = useState(false);
+  const [showBlocked, setShowBlocked] = useState(false);
   const [showDevices, setShowDevices] = useState(false);
   const [showSecurity, setShowSecurity] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
@@ -925,6 +936,7 @@ export function App() {
     if (document.hidden || !document.hasFocus() || !atBottom.current || moreRef.current.newer) return;
     if (!wsSend({ type: "channel.ack", channelId: last.channelId, messageId: last.id })) return;
     lastAck.current = last.id;
+    void clearNotices(last.channelId).catch(() => { /* none to clear */ });
     patchChannel(last.channelId, () => ({ unread: 0, mentions: 0 }));
   }
   useEffect(() => {
@@ -987,7 +999,7 @@ export function App() {
     setPushBusy(true);
     try {
       if (on && (await Notification.requestPermission()) !== "granted") { setToast("Notifications are blocked. Allow them for Sparrow in your browser's site settings."); return; }
-      await (on ? turnPushOn(tokenRef.current, live.current.ignored) : turnPushOff(tokenRef.current));
+      await (on ? turnPushOn(tokenRef.current) : turnPushOff(tokenRef.current));
       setPushOn(on);
     } catch (e) { setToast(errorText(e, "Could not change notifications.")); }
     finally { setPushBusy(false); }
@@ -1001,8 +1013,21 @@ export function App() {
   // Again on each visit: browsers change these now and then, and it follows the sign-in.
   useEffect(() => {
     if (!connected || !pushWanted()) return;
-    turnPushOn(tokenRef.current, ignored).then(() => setPushOn(true), () => setPushOn(false));
-  }, [connected, ignored]);
+    turnPushOn(tokenRef.current).then(() => setPushOn(true), () => setPushOn(false));
+  }, [connected]);
+  // Blocks belong to the account. People hidden back when that was kept on one device are added to it once.
+  useEffect(() => {
+    if (!connected) return;
+    void (async () => {
+      try {
+        if (!localStorage.getItem("sparrow.blocks-moved")) {
+          for (const id of live.current.ignored) await setBlock(tokenRef.current, id, true).catch((e) => { if ((e as { status?: number }).status !== 404) throw e; });
+          localStorage.setItem("sparrow.blocks-moved", "1");
+        }
+        keepBlocks((await listBlocks(tokenRef.current)).map((p) => p.id));
+      } catch { /* the copy on this device still hides them */ }
+    })();
+  }, [connected]);
   // Tapping a notification while Sparrow is open somewhere.
   useEffect(() => {
     const onOpen = (e: MessageEvent) => {
@@ -1484,7 +1509,7 @@ export function App() {
     forgetAccount();
   }
   function forgetAccount() {
-    localStorage.removeItem("sparrow.token"); localStorage.removeItem("sparrow.nest"); clearDrafts();
+    localStorage.removeItem("sparrow.token"); localStorage.removeItem("sparrow.nest"); localStorage.removeItem("sparrow.ignored"); clearDrafts();
     window.location.assign("/login");
   }
 
@@ -1549,7 +1574,7 @@ export function App() {
     if (mine) items.push({ label: "Edit", onClick: () => setEditingId(m.id) });
     items.push({ label: "Copy text", onClick: () => { try { void navigator.clipboard?.writeText(m.content); } catch { /* ignore */ } } });
     items.push({ label: "View profile", onClick: () => openUserProfile(m.authorId) });
-    if (!mine) items.push({ label: `Ignore ${m.authorName}`, onClick: () => toggleIgnore(m.authorId) });
+    if (!mine) items.push({ label: `Block ${m.authorName}`, onClick: () => void toggleBlock(m.authorId, m.authorName) });
     if (!mine) items.push({ label: "Report", onClick: () => setReporting({ messageId: m.id, name: m.authorName, text: m.content }) });
     if (mine || can("manage_messages")) items.push({ label: "Delete", danger: true, onClick: () => deleteMsg(m) });
     setCtx({ x: e.clientX, y: e.clientY, items });
@@ -1559,7 +1584,7 @@ export function App() {
     e.stopPropagation();
     const mine = id === user?.id;
     const items: { label: string; danger?: boolean; onClick: () => void }[] = [{ label: "View profile", onClick: () => openUserProfile(id) }];
-    if (!mine) items.push({ label: `Ignore ${name}`, onClick: () => toggleIgnore(id) }, { label: `Report ${name}`, onClick: () => setReporting({ userId: id, name }) });
+    if (!mine) items.push({ label: `${ignored.includes(id) ? "Unblock" : "Block"} ${name}`, onClick: () => void toggleBlock(id, name) }, { label: `Report ${name}`, onClick: () => setReporting({ userId: id, name }) });
     if (!mine && (can("mute_members") || can("ban_members"))) {
       if (can("mute_members")) items.push({ label: `Warn ${name}`, onClick: () => setAsking(warnQuestion(tokenRef.current, id, name)) });
       if (can("mute_members")) items.push({ label: `Mute ${name}`, onClick: () => ctxMute(id, name) });
@@ -1801,6 +1826,7 @@ export function App() {
                 <button className="button block" onClick={submitAuth} disabled={busy}>
                   {busy ? "Please wait..." : mode === "register" ? "Create account" : "Log in"}
                 </button>
+                {mode === "register" && <p className="muted small terms-line">By creating an account you agree to the <button className="link" onClick={() => navigate("/terms")}>Terms</button> and <button className="link" onClick={() => navigate("/privacy")}>Privacy Policy</button>.</p>}
                 {error && <p className="error small">{error}</p>}
                 {mode === "login" && (
                   <button className="link center" onClick={() => { setMode("forgot"); setError(""); }}>Forgot your password?</button>
@@ -1998,7 +2024,7 @@ export function App() {
           intro={parent ? `This is the start of the thread "${activeName}".` : `This is the start of ${activeName}.`}
           onOlder={() => void loadPage("before")} onNewer={() => void loadPage("after")} onBottom={markRead} onPresent={toPresent} onJump={(id) => void showAround(active, id)}
           onEditStart={(m) => setEditingId(m.id)} onEditDone={finishEdit} onReact={react} onReply={replyTo} onThread={openThread}
-          onReport={(m) => setReporting({ messageId: m.id, name: m.authorName, text: m.content })} onDelete={deleteMsg} onUnignore={toggleIgnore} onMenu={openMessageCtx} onUserMenu={openUserCtx} onProfile={(id) => void openUserProfile(id)} />
+          onReport={(m) => setReporting({ messageId: m.id, name: m.authorName, text: m.content })} onDelete={deleteMsg} onUnignore={(id) => void toggleBlock(id)} onMenu={openMessageCtx} onUserMenu={openUserCtx} onProfile={(id) => void openUserProfile(id)} />
         {Object.keys(typing).length > 0 && <div className="typing-line">{typingLabel(Object.values(typing))}</div>}
         {mutedNotice && (
           <div className="muted-banner">
@@ -2058,11 +2084,11 @@ export function App() {
             <div className="avatar-edit">
               {profile.premiumUntil && <label className="ghost file-label">{profile.bannerUrl ? "Change banner" : "Add a banner"}<input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void changePicture("banner", f); }} /></label>}
               {profile.bannerUrl && <button className="link small" onClick={() => void changePicture("banner", null)}>Remove</button>}
-              {!profile.premiumUntil ? <span className="muted small">{profile.bannerUrl ? "Your Songbird has ended, so other people cannot see your banner." : "Profile banners are part of Songbird, a monthly subscription."}</span>
+              {!profile.premiumUntil ? <span className="muted small">{profile.bannerUrl ? "Your Songbird has ended, so other people cannot see your banner." : store() ? "" : "Profile banners are part of Songbird, a monthly subscription."}</span>
                 : !profile.bannerUrl && <span className="muted small">Shown across the top of your profile.</span>}
             </div>
             {(canPush || needsHomeScreen) && (
-              <div className="notify-row"><span className="small">Notifications on this device<br /><span className="muted">Choose what you hear about under Notifications in a nest's menu</span></span>
+              <div className="notify-row"><span className="small">Notifications on this device<br /><span className="muted">Choose what you hear about under Notifications in a nest's menu{/Android/.test(navigator.userAgent) && ". If some arrive late, open your phone's settings for " + (store() ? "Sparrow and Chrome" : "Chrome") + ", choose Battery, then Unrestricted"}.</span></span>
                 {needsHomeScreen ? <span className="muted small">Add Sparrow to your Home Screen first, then turn them on there</span>
                   : pushOn ? <><button className="ghost" disabled={pushBusy} onClick={() => void testPush()}>Test</button><button className="ghost" disabled={pushBusy} onClick={() => void switchPush(false)}>Turn off</button></>
                   : <button className="ghost" disabled={pushBusy} onClick={() => void switchPush(true)}>{pushBusy ? "Turning on..." : "Turn on"}</button>}
@@ -2099,7 +2125,7 @@ export function App() {
             {settingsMsg && <p className="small">{settingsMsg}</p>}
             {settingsErr && <p className="error small">{settingsErr}</p>}
             <PremiumBox token={tokenRef.current} profile={profile} />
-            <div className="account-row"><button className="ghost wide" onClick={() => { setShowSettings(false); setShowSecurity(true); }}>Sign-in security</button><button className="ghost" onClick={() => { setShowSettings(false); setShowDevices(true); }}>Your devices</button><button className="ghost" disabled={gettingData} onClick={() => void getMyData()}>{gettingData ? "Collecting..." : "Download my data"}</button><button className="ghost wide" onClick={() => void signOut()}>Sign out</button></div>
+            <div className="account-row"><button className="ghost wide" onClick={() => { setShowSettings(false); setShowSecurity(true); }}>Sign-in security</button><button className="ghost" onClick={() => { setShowSettings(false); setShowDevices(true); }}>Your devices</button><button className="ghost" onClick={() => { setShowSettings(false); setShowBlocked(true); }}>Blocked people</button><button className="ghost" disabled={gettingData} onClick={() => void getMyData()}>{gettingData ? "Collecting..." : "Download my data"}</button><button className="ghost wide" onClick={() => void signOut()}>Sign out</button></div>
             {dataErr && <p className="error small">{dataErr}</p>}
             <button className="link danger center" onClick={() => { setShowSettings(false); setShowDelete(true); }}>Delete my account</button>
             <button className="link center" onClick={() => setShowSettings(false)}>Close</button>
@@ -2109,6 +2135,7 @@ export function App() {
       {reporting && <ReportDialog token={tokenRef.current} about={reporting} onClose={() => setReporting(null)} onSent={() => { setReporting(null); setToast("Thank you. Staff have been told."); }} />}
       {showSecurity && <SecurityDialog token={tokenRef.current} onClose={() => setShowSecurity(false)} />}
       {showDelete && <DeleteAccount token={tokenRef.current} onDeleted={forgetAccount} onClose={() => setShowDelete(false)} />}
+      {showBlocked && <Blocked token={tokenRef.current} onChange={toggleBlock} onClose={() => setShowBlocked(false)} />}
       {showDevices && <Devices token={tokenRef.current} onClose={() => setShowDevices(false)} />}
       {viewProfile && (
         <div className="modal-backdrop" onClick={() => setViewProfile(null)}>
@@ -2127,6 +2154,10 @@ export function App() {
             </div>
             {viewProfile.bio && <p className="profile-bio">{viewProfile.bio}</p>}
             <p className="muted small">Joined {new Date(viewProfile.joinedAt).toLocaleDateString()}</p>
+            {viewProfile.id !== user?.id && <div className="account-row">
+              <button className="ghost" onClick={() => { void toggleBlock(viewProfile.id, viewProfile.displayName); setViewProfile(null); }}>{ignored.includes(viewProfile.id) ? "Unblock" : "Block"}</button>
+              <button className="ghost" onClick={() => { setReporting({ userId: viewProfile.id, name: viewProfile.displayName }); setViewProfile(null); }}>Report</button>
+            </div>}
             <button className="link center" onClick={() => setViewProfile(null)}>Close</button>
           </div>
         </div>

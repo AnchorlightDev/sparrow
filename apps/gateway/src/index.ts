@@ -3,7 +3,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { and, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
   db, client, appSettings, attachments, auditLog, blockedWords, channels, eventReplies, events, memberships, messageReactions, messages, nestEmojis, polls, pollVotes, readStates, reports, sessions as signIns, users, workspaces,
-  groupReactions, loadAccess, loadMessage, loadMessages, loadPoll, notifyPeople, peopleToNotify, threadSummary, type Access
+  groupReactions, loadAccess, loadMessage, loadMessages, loadPoll, notifyPeople, peopleToNotify, threadSummary, type Access, type Notice
 } from "@sparrow/db";
 import { tokenSecret, verifyToken } from "@sparrow/shared/token";
 import type { AutoMod, BusEvent, ClientMessage, PresenceEntry, PresenceStatus, ServerMessage, SystemList } from "@sparrow/shared";
@@ -201,6 +201,17 @@ async function maybeWelcome(session: Session): Promise<void> {
 }
 
 // ---------- delivery ----------
+// A phone that locks or loses signal cannot say it stopped reading. So someone
+// who seems to be reading is given a moment, and told if they did not see it.
+const READ_GRACE_MS = Number(process.env.READ_GRACE_MS ?? 12_000);
+async function tellIfUnread(people: string[], channelId: string, messageId: string, notice: Notice, authorId: string): Promise<void> {
+  try {
+    const seen = await db.select({ id: readStates.userId }).from(readStates).innerJoin(messages, eq(messages.id, messageId))
+      .where(and(eq(readStates.channelId, channelId), inArray(readStates.userId, people), sql`${readStates.lastReadAt} >= ${messages.createdAt}`));
+    const [there] = await db.select({ id: messages.id }).from(messages).where(and(eq(messages.id, messageId), isNull(messages.deletedAt)));
+    if (there) await notifyPeople(people.filter((p) => !seen.some((s) => s.id === p)), notice, { authorId });
+  } catch (err) { console.error("[sparrow] could not check who read a message", err); }
+}
 // Send a saved message to everyone looking at the channel, and an unread nudge
 // to everyone else who is allowed to know the channel exists.
 async function deliver(channel: Channel, messageId: string, author: Session, mentioned: Set<string>, nonce?: string): Promise<void> {
@@ -216,7 +227,10 @@ async function deliver(channel: Channel, messageId: string, author: Session, men
     else if (s.userId !== author.userId) send(s.socket, { type: "channel.activity", nestId: channel.workspaceId, channelId: channel.id, mention: mentioned.has(s.userId), notify, ...(message.system ? { system: true } : {}), authorId: author.userId, authorName: message.authorName, preview, messageId: message.id, at: message.createdAt });
   }
   // Not waited for: a slow push service must not hold up the chat.
-  void notifyPeople([...wanted].filter((id) => mentioned.has(id) || !isReading(id, channel.id)), { title: message.system ? `New member: ${message.authorName}` : `${message.authorName} in #${channel.name}`, body: preview || "Sent a file", tag: channel.id, nestId: channel.workspaceId, channelId: channel.id }, { authorId: author.userId });
+  const notice: Notice = { title: message.system ? `New member: ${message.authorName}` : `${message.authorName} in #${channel.name}`, body: preview || "Sent a file", tag: channel.id, nestId: channel.workspaceId, channelId: channel.id, ...(message.system ? {} : { from: message.authorName }), place: `#${channel.name}` };
+  const reading = [...wanted].filter((id) => !mentioned.has(id) && isReading(id, channel.id));
+  void notifyPeople([...wanted].filter((id) => !reading.includes(id)), notice, { authorId: author.userId });
+  if (reading.length) setTimeout(() => void tellIfUnread(reading, channel.id, message.id, notice, author.userId), READ_GRACE_MS).unref();
   if (channel.parentId && channel.parentMessageId) {
     const thread = await threadSummary(channel.parentMessageId);
     if (thread) toChannel(channel.parentId, { type: "message.thread", channelId: channel.parentId, messageId: channel.parentMessageId, thread });
