@@ -1,0 +1,360 @@
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { WebSocket } from "ws";
+import { eq } from "drizzle-orm";
+import { signToken } from "@sparrow/shared/token";
+
+// Two nests on one Sparrow, and the Aviary above them. Most of these try to use
+// power or knowledge from one nest inside another.
+const RUN = process.env.RUN_DB_TESTS === "1";
+const DB_PORT = 59451;
+const WS_PORT = 59452;
+const SECRET = "nests-secret";
+
+let pdb: any, server: any, api: any, gateway: any, m: any;
+const id: any = {};
+const tok = (userId: string) => signToken({ userId, displayName: "x", exp: Date.now() + 3_600_000 }, SECRET);
+
+async function call(method: string, url: string, who: string, body?: unknown, nest?: string) {
+  const headers: Record<string, string> = { authorization: `Bearer ${tok(id[who])}` };
+  if (nest) headers["x-sparrow-nest"] = nest;
+  if (body !== undefined) headers["content-type"] = "application/json";
+  const res = await api.app.inject({ method, url, headers, payload: body as any });
+  return { status: res.statusCode as number, json: JSON.parse(res.body) };
+}
+const open: WebSocket[] = [];
+async function login(who: string) {
+  const ws = new WebSocket(`ws://127.0.0.1:${WS_PORT}`);
+  open.push(ws);
+  const seen: any[] = [];
+  ws.on("message", (d) => seen.push(JSON.parse(d.toString())));
+  await new Promise((ok, bad) => { ws.once("open", ok); ws.once("error", bad); });
+  const send = (msg: unknown) => ws.send(JSON.stringify(msg));
+  const wait = async (match: (msg: any) => boolean, ms = 4000): Promise<any> => {
+    for (const end = Date.now() + ms; Date.now() < end;) {
+      const i = seen.findIndex(match);
+      if (i >= 0) return seen.splice(i, 1)[0];
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    throw new Error(`timed out; saw ${JSON.stringify(seen.map((s) => s.type))}`);
+  };
+  send({ type: "auth", token: tok(id[who]) });
+  await wait((x) => x.type === "auth.ok");
+  return {
+    seen, send, wait,
+    join: (channelId: string) => { send({ type: "channel.join", channelId }); return wait((x) => (x.type === "history" && x.channelId === channelId) || x.type === "error"); },
+    say: (channelId: string, content: string) => { const nonce = Math.random().toString(36); send({ type: "message.send", channelId, content, nonce }); return wait((x) => x.nonce === nonce); }
+  };
+}
+
+(RUN ? describe : describe.skip)("nests and the Aviary", () => {
+  beforeAll(async () => {
+    const { PGlite } = await import("@electric-sql/pglite");
+    const { PGLiteSocketServer } = await import("@electric-sql/pglite-socket");
+    pdb = await PGlite.create();
+    server = new PGLiteSocketServer({ db: pdb, port: DB_PORT, host: "127.0.0.1", maxConnections: 20 });
+    await server.start();
+    Object.assign(process.env, {
+      DATABASE_URL: `postgres://sparrow@127.0.0.1:${DB_PORT}/postgres?max=1`, GATEWAY_TOKEN_SECRET: SECRET, SESSION_SECRET: "x", SPARROW_SKIP_LISTEN: "1",
+      SPARROW_NO_LISTEN: "1", ADMIN_EMAILS: "", GATEWAY_PORT: String(WS_PORT)
+    });
+    await import("@sparrow/db/push");
+    api = await import("../../api/src/index.js");
+    await api.bootstrap();
+    m = await import("@sparrow/db");
+    id.home = (await m.db.select().from(m.workspaces))[0].id;
+    // keeper, keeper2 and warden run the app. ada owns the second nest. bob and cat are ordinary members.
+    for (const [name, appRole] of [["keeper", "keeper"], ["keeper2", "keeper"], ["warden", "warden"], ["warden2", "warden"], ["ada", "member"], ["bob", "member"], ["cat", "member"], ["dan", "member"]] as const) {
+      const [u] = await m.db.insert(m.users).values({ email: `${name}@t.co`, username: name, displayName: name, passwordHash: "x:y", emailVerified: true, appRole }).returning();
+      id[name] = u.id;
+      await m.db.insert(m.memberships).values({ workspaceId: id.home, userId: u.id, welcomedAt: new Date() });
+    }
+    gateway = await import("./index.js");
+    id.homeGeneral = (await call("GET", "/channels", "ada")).json.channels[0].id;
+    await call("PUT", "/aviary/settings", "keeper", { nestCreation: "everyone" });
+    id.nest = (await call("POST", "/nests", "ada", { name: "Ada's nest" })).json.nest.id;
+    id.general = (await call("GET", "/channels", "ada", undefined, id.nest)).json.channels[0].id;
+    id.secret = (await call("POST", "/channels", "ada", { name: "secret", visibility: "staff" }, id.nest)).json.channel.id;
+    const code = (await call("POST", "/admin/invites", "ada", {}, id.nest)).json.code;
+    expect((await call("POST", `/invites/${code}/join`, "bob", {})).status).toBe(200);
+    id.code = code;
+  }, 60_000);
+
+  afterAll(async () => {
+    for (const ws of open) ws.close();
+    gateway?.wss.close();
+    await api?.app.close();
+    await m?.client.end({ timeout: 1 }).catch(() => {});
+    await server?.stop().catch(() => {});
+    await pdb?.close().catch(() => {});
+  });
+
+  describe("keeping nests apart", () => {
+    it("gives a new nest its own channels, roles and owner", async () => {
+      expect((await call("GET", "/channels", "ada", undefined, id.nest)).json.channels.map((c: any) => c.name)).toEqual(["general", "secret"]);
+      expect((await call("GET", "/roles", "ada", undefined, id.nest)).json.roles).toHaveLength(3);
+      expect((await call("GET", "/members", "ada", undefined, id.nest)).json.members.map((x: any) => x.displayName)).toEqual(["ada", "bob"]);
+      expect((await call("GET", "/nests", "ada")).json.nests.find((n: any) => n.id === id.nest)).toMatchObject({ name: "Ada's nest", owner: true, home: false });
+    });
+
+    it("shows nothing of a nest to people outside it", async () => {
+      for (const url of ["/channels", "/members", "/roles", "/rules", "/search?q=hello"]) expect((await call("GET", url, "cat", undefined, id.nest)).status, url).toBe(403);
+      expect((await call("GET", `/channels/${id.general}/messages`, "cat")).status).toBe(404);
+      const cat = await login("cat");
+      expect((await cat.join(id.general)).type).toBe("error");
+      expect((await cat.say(id.general, "hi")).type).toBe("error");
+    });
+
+    it("does not let the owner of one nest act in another", async () => {
+      // ada has every power in her nest and none in the home nest. Naming her own
+      // nest in the header must not help her reach things in the other one.
+      for (const nest of [undefined, id.nest]) {
+        expect((await call("PATCH", `/channels/${id.homeGeneral}`, "ada", { topic: "mine now" }, nest)).status).toBe(403);
+        expect((await call("DELETE", `/channels/${id.homeGeneral}`, "ada", undefined, nest)).status).toBe(403);
+      }
+      expect((await call("POST", `/admin/members/${id.cat}/ban`, "ada", {})).status).toBe(403);
+      expect((await call("POST", `/admin/members/${id.cat}/ban`, "ada", {}, id.nest)).status).toBe(404);
+      const homeRole = (await call("GET", "/roles", "ada")).json.roles.find((r: any) => r.name === "member");
+      expect((await call("PATCH", `/admin/roles/${homeRole.id}`, "ada", { permissions: ["administrator"] }, id.nest)).status).toBe(404);
+      const cat = await login("cat"), ada = await login("ada");
+      await cat.join(id.homeGeneral); await ada.join(id.homeGeneral);
+      const said = (await cat.say(id.homeGeneral, "leave this alone")).message;
+      ada.send({ type: "message.delete", channelId: id.homeGeneral, messageId: said.id });
+      expect((await ada.wait((x) => x.type === "error")).reason).toMatch(/own messages/);
+      ada.send({ type: "message.pin", channelId: id.homeGeneral, messageId: said.id, pinned: true });
+      expect((await ada.wait((x) => x.type === "error")).reason).toMatch(/only staff/);
+      expect((await ada.say(id.homeGeneral, "@everyone hello")).message.pingsAll).toBe(false);
+    });
+
+    it("keeps activity, pings and presence inside the nest", async () => {
+      const ada = await login("ada"), bob = await login("bob"), cat = await login("cat");
+      await ada.join(id.general);
+      cat.seen.length = 0;
+      expect((await ada.say(id.general, "@everyone @cat hello")).message.pingsAll).toBe(true);
+      expect(await bob.wait((x) => x.type === "channel.activity")).toMatchObject({ nestId: id.nest, mention: true });
+      expect(cat.seen.some((x) => x.type === "channel.activity" || x.type === "message.new")).toBe(false);
+      expect(await m.db.select().from(m.readStates).where(eq(m.readStates.userId, id.cat))).not.toContainEqual(expect.objectContaining({ channelId: id.general }));
+      const mine = (await call("GET", "/nests", "bob")).json.nests.find((n: any) => n.id === id.nest);
+      expect(mine).toMatchObject({ unread: true, mentions: 1 });
+      // dan shares no nest with bob once he leaves the home nest.
+      expect((await call("POST", `/nests/${id.home}/leave`, "dan", {})).status).toBe(200);
+      await login("dan");
+      bob.seen.length = 0;
+      bob.send({ type: "presence.ping" });
+      const online = (await bob.wait((x) => x.type === "presence.update")).online.map((p: any) => p.userId);
+      expect(online).toContain(id.ada);
+      expect(online).not.toContain(id.dan);
+      expect((await call("GET", `/users/${id.dan}`, "bob")).status).toBe(404);
+      expect((await call("GET", `/users/${id.ada}`, "bob")).status).toBe(200);
+    });
+
+    it("keeps rules, word filters, search, reports and logs per nest", async () => {
+      await call("PUT", "/rules", "ada", { rules: "Be kind" }, id.nest);
+      await call("POST", "/admin/words", "ada", { word: "badger" }, id.nest);
+      await gateway.onBusEvent({ type: "settings" });
+      const bob = await login("bob");
+      await bob.join(id.homeGeneral);
+      expect((await bob.say(id.homeGeneral, "a badger in the home nest")).type).toBe("message.new");
+      expect((await bob.say(id.general, "hi")).reason).toMatch(/rules/);
+      expect((await call("GET", "/me", "bob", undefined, id.nest)).json.rulesRequired).toBe(true);
+      expect((await call("GET", "/me", "bob")).json.rulesRequired).toBe(false);
+      await call("POST", "/me/accept-rules", "bob", {}, id.nest);
+      expect((await bob.say(id.general, "a badger")).reason).toMatch(/not allowed/);
+      expect((await call("GET", "/search?q=badger", "bob", undefined, id.nest)).json.results).toEqual([]);
+      expect((await call("GET", "/search?q=badger", "bob")).json.results).toHaveLength(1);
+      expect((await call("GET", "/admin/audit", "ada", undefined, id.nest)).json.entries.map((e: any) => e.action)).toEqual(expect.arrayContaining(["nest.create", "filter.add"]));
+      expect((await call("GET", "/admin/audit", "ada")).status).toBe(403);
+    });
+
+    it("bans from one nest only, and a new invite does not undo it", async () => {
+      expect((await call("POST", `/admin/members/${id.ada}/ban`, "bob", {}, id.nest)).status).toBe(403);
+      const bob = await login("bob"); await bob.join(id.general);
+      expect((await call("POST", `/admin/members/${id.bob}/ban`, "ada", {}, id.nest)).status).toBe(200);
+      await gateway.onBusEvent({ type: "user", userId: id.bob });
+      expect((await bob.say(id.general, "still here?")).type).toBe("error");
+      await bob.join(id.homeGeneral);
+      expect((await bob.say(id.homeGeneral, "fine over here")).type).toBe("message.new");
+      expect((await call("POST", `/invites/${id.code}/join`, "bob", {})).status).toBe(403);
+      expect((await call("POST", `/nests/${id.nest}/leave`, "bob", {})).status).toBe(404); // leaving would clear the ban
+      expect((await call("POST", `/admin/members/${id.bob}/unban`, "ada", {}, id.nest)).status).toBe(200);
+    });
+  });
+
+  describe("invites and ownership", () => {
+    it("honours limits, cancelling and expiry", async () => {
+      const one = (await call("POST", "/admin/invites", "ada", { maxUses: 1 }, id.nest)).json.code;
+      expect((await call("GET", `/invites/${one}`, "cat")).json.nest).toMatchObject({ name: "Ada's nest", joined: false });
+      expect((await call("POST", `/invites/${one}/join`, "cat", {})).status).toBe(200);
+      expect((await call("POST", `/invites/${one}/join`, "warden", {})).status).toBe(404);
+      const two = (await call("POST", "/admin/invites", "ada", {}, id.nest)).json.code;
+      await m.db.update(m.invites).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(m.invites.code, two));
+      expect((await call("POST", `/invites/${two}/join`, "warden", {})).status).toBe(404);
+      await call("DELETE", `/admin/invites/${id.code}`, "ada", undefined, id.nest);
+      expect((await call("GET", `/invites/${id.code}`, "warden")).status).toBe(404);
+      expect((await call("POST", "/admin/invites", "cat", {}, id.nest)).status).toBe(403);
+    });
+    it("welcomes a newcomer in the nest they joined", async () => {
+      const cat = await login("cat");
+      const page = await cat.join(id.general);
+      expect(page.messages.filter((x: any) => x.system && x.authorId === id.cat)).toHaveLength(1);
+    });
+    it("protects the owner and the home nest", async () => {
+      await call("POST", `/admin/members/${id.cat}/role`, "ada", { role: "admin" }, id.nest);
+      expect((await call("POST", `/admin/members/${id.ada}/ban`, "cat", {}, id.nest)).json.error).toMatch(/owner/);
+      expect((await call("POST", `/admin/members/${id.ada}/role`, "cat", { role: "member" }, id.nest)).status).toBe(400);
+      expect((await call("DELETE", `/nests/${id.nest}`, "cat", { confirm: "Ada's nest" })).status).toBe(403);
+      expect((await call("POST", `/nests/${id.nest}/leave`, "ada", {})).status).toBe(400);
+      expect((await call("DELETE", `/aviary/nests/${id.home}`, "keeper", { confirm: "Sparrow" })).status).toBe(400);
+      expect((await call("POST", `/aviary/nests/${id.home}/close`, "keeper", { reason: "x" })).status).toBe(400);
+      await call("POST", `/admin/members/${id.cat}/role`, "ada", { role: "member" }, id.nest);
+    });
+    it("lets keepers decide who can start nests", async () => {
+      await call("PUT", "/aviary/settings", "keeper", { nestCreation: "staff" });
+      expect((await call("POST", "/nests", "cat", { name: "Cat's" })).status).toBe(403);
+      expect((await call("GET", "/nests", "cat")).json.canCreate).toBe(false);
+      expect((await call("PUT", "/aviary/settings", "warden", { nestCreation: "everyone" })).status).toBe(403);
+    });
+  });
+
+  describe("the Aviary", () => {
+    it("is closed to everyone else, on every route", async () => {
+      const printed: string = api.app.printRoutes({ commonPrefix: false });
+      expect(printed).toContain("aviary");
+      const routes: [string, string][] = [
+        ["GET", "/aviary/overview"], ["GET", "/aviary/settings"], ["PUT", "/aviary/settings"], ["GET", "/aviary/nests"], ["GET", `/aviary/nests/${id.nest}`],
+        ["POST", `/aviary/nests/${id.nest}/close`], ["POST", `/aviary/nests/${id.nest}/reopen`], ["POST", `/aviary/nests/${id.nest}/owner`], ["DELETE", `/aviary/nests/${id.nest}`],
+        ["POST", `/aviary/nests/${id.nest}/members/${id.bob}/ban`], ["GET", `/aviary/channels/${id.general}/messages`], ["DELETE", `/aviary/messages/${id.bob}`],
+        ["GET", "/aviary/reports"], ["POST", `/aviary/reports/${id.bob}/resolve`], ["GET", "/aviary/people"], ["GET", `/aviary/people/${id.bob}/nests`],
+        ["POST", `/aviary/people/${id.bob}/suspend`], ["POST", `/aviary/people/${id.bob}/restore`], ["POST", `/aviary/people/${id.bob}/mute`], ["POST", `/aviary/people/${id.bob}/role`],
+        ["GET", "/aviary/words"], ["POST", "/aviary/words"], ["DELETE", `/aviary/words/${id.bob}`], ["GET", "/aviary/log"]
+      ];
+      for (const [method, url] of routes) expect((await call(method, url, "ada", method === "GET" ? undefined : {})).status, `${method} ${url}`).toBe(403);
+      for (const [method, url] of [["POST", `/aviary/nests/${id.nest}/owner`], ["DELETE", `/aviary/nests/${id.nest}`], ["POST", `/aviary/people/${id.bob}/role`]] as const) {
+        expect((await call(method, url, "warden", {})).status, `warden ${url}`).toBe(403);
+      }
+    });
+
+    it("gives no extra power inside a nest", async () => {
+      expect((await call("GET", "/channels", "keeper", undefined, id.nest)).status).toBe(403);
+      expect((await call("GET", "/me", "keeper")).json).toMatchObject({ permissions: [], user: { appRole: "keeper" } });
+      expect((await call("POST", `/admin/members/${id.cat}/ban`, "keeper", {})).status).toBe(403);
+    });
+
+    it("lists every nest and person, with emails for keepers only", async () => {
+      const list = (await call("GET", "/aviary/nests", "warden")).json;
+      expect(list.nests.map((n: any) => n.name).sort()).toEqual(["Ada's nest", "Sparrow"]);
+      expect(list.nests.find((n: any) => n.id === id.nest)).toMatchObject({ ownerName: "ada", members: 3 });
+      expect((await call("GET", "/aviary/nests?q=ada", "warden")).json.nests).toHaveLength(1);
+      expect((await call("GET", "/aviary/nests?q=%25", "warden")).json.nests).toHaveLength(0);
+      const overview = (await call("GET", "/aviary/overview", "warden")).json;
+      expect(overview.totals).toMatchObject({ nests: 2, people: 8 });
+      expect(overview.messagesPerDay).toHaveLength(14);
+      expect((await call("GET", "/aviary/people?q=bob", "warden")).json.people[0]).toMatchObject({ email: null, nests: 2 });
+      expect((await call("GET", "/aviary/people?q=bob@t.co", "keeper")).json.people[0].email).toBe("bob@t.co");
+      expect((await call("GET", "/aviary/people?q=bob@t.co", "warden")).json.people).toEqual([]);
+      const detail = (await call("GET", `/aviary/nests/${id.nest}`, "warden")).json;
+      expect(detail.channels.map((c: any) => c.name)).toEqual(["general", "secret"]);
+      expect(detail.members.find((x: any) => x.id === id.ada).roleLabel).toBe("Owner");
+    });
+
+    it("reads and removes messages anywhere, and logs both", async () => {
+      const ada = await login("ada"), cat = await login("cat");
+      await ada.join(id.secret); await ada.say(id.secret, "staff plans");
+      await cat.join(id.general);
+      await call("POST", "/me/accept-rules", "cat", {}, id.nest);
+      const bad = (await cat.say(id.general, "something awful")).message;
+      expect((await call("GET", `/aviary/channels/${id.secret}/messages`, "warden")).json.messages.map((x: any) => x.content)).toContain("staff plans");
+      expect((await call("DELETE", `/aviary/messages/${bad.id}`, "warden")).status).toBe(200);
+      await gateway.onBusEvent({ type: "message.removed", channelId: id.general, messageId: bad.id });
+      await cat.wait((x) => x.type === "message.deleted" && x.messageId === bad.id);
+      const log = (await call("GET", "/aviary/log", "warden")).json.entries;
+      expect(log[0]).toMatchObject({ action: "message.delete", target: "@cat", nestName: "Ada's nest", actorName: "warden" });
+      expect(log[1]).toMatchObject({ action: "channel.read", target: "#secret" });
+      const kept = (await call("GET", `/aviary/channels/${id.secret}/messages`, "warden")).json.messages.length;
+      const shown = (await call("GET", `/aviary/nests/${id.nest}`, "warden")).json.channels.find((c: any) => c.id === id.secret);
+      expect(kept).toBeGreaterThan(0);
+      expect(shown.messages).toBe(kept);
+      // The nest's own staff see the removal, but not who did it or what was read.
+      const own = (await call("GET", "/admin/audit", "ada", undefined, id.nest)).json.entries;
+      expect(own.find((e: any) => e.action === "message.delete").actorName).toBe("The Aviary");
+      expect(own.some((e: any) => e.action === "channel.read")).toBe(false);
+    });
+
+    it("gathers reports from every nest and keeps what was said", async () => {
+      const cat = await login("cat"), ada = await login("ada");
+      await cat.join(id.general);
+      const said = (await cat.say(id.general, "original words")).message;
+      expect((await call("POST", "/reports", "warden", { messageId: said.id, reason: "probe" })).status).toBe(404); // not in that nest
+      expect((await call("POST", "/reports", "bob", { messageId: said.id, reason: "rude", reportedUserId: id.ada })).status).toBe(200);
+      cat.send({ type: "message.edit", channelId: id.general, messageId: said.id, content: "nothing to see" });
+      await cat.wait((x) => x.type === "message.edited");
+      cat.send({ type: "message.delete", channelId: id.general, messageId: said.id });
+      await cat.wait((x) => x.type === "message.deleted");
+      const [r] = (await call("GET", "/aviary/reports", "warden")).json.reports;
+      // The author comes from the message, not from whoever the reporter named.
+      expect(r).toMatchObject({ content: "original words", removed: true, nestName: "Ada's nest", reportedName: "cat", reporterName: "bob" });
+      expect((await call("GET", "/aviary/people?q=cat", "warden")).json.people[0].reports).toBe(1);
+      expect((await call("GET", "/admin/reports/count", "ada", undefined, id.nest)).json.count).toBe(1);
+      expect((await call("POST", `/aviary/reports/${r.id}/resolve`, "warden", {})).status).toBe(200);
+      expect((await call("POST", `/aviary/reports/${r.id}/resolve`, "warden", {})).status).toBe(404);
+      expect((await call("GET", "/aviary/reports?status=resolved", "warden")).json.reports[0].handledBy).toBe("warden");
+      void ada;
+    });
+
+    it("closes a nest for everyone in it, then reopens it", async () => {
+      const ada = await login("ada"); await ada.join(id.general);
+      expect((await call("POST", `/aviary/nests/${id.nest}/close`, "warden", {})).status).toBe(400); // needs a reason
+      await call("POST", `/aviary/nests/${id.nest}/close`, "warden", { reason: "Under review" });
+      await gateway.onBusEvent({ type: "nest", nestId: id.nest });
+      await ada.wait((x) => x.type === "nests.changed");
+      expect((await ada.say(id.general, "hello?")).type).toBe("error");
+      expect((await call("GET", "/channels", "ada", undefined, id.nest)).status).toBe(403);
+      expect((await call("GET", "/nests", "ada")).json.nests.find((n: any) => n.id === id.nest)).toMatchObject({ closed: true, closedReason: "Under review", unread: false });
+      expect((await call("DELETE", `/nests/${id.nest}`, "ada", { confirm: "Ada's nest" })).status).toBe(404); // cannot destroy it while it is looked into
+      await call("POST", `/aviary/nests/${id.nest}/reopen`, "warden", {});
+      await gateway.onBusEvent({ type: "nest", nestId: id.nest });
+      expect((await ada.say(id.general, "back")).type).toBe("message.new");
+    });
+
+    it("suspends and mutes people everywhere", async () => {
+      const cat = await login("cat");
+      await call("POST", `/aviary/people/${id.cat}/mute`, "warden", { minutes: 5 });
+      for (const ch of [id.general, id.homeGeneral]) expect((await cat.say(ch, "hi")).reason).toMatch(/muted/);
+      await call("POST", `/aviary/people/${id.cat}/mute`, "warden", { minutes: 0 });
+      await call("POST", `/aviary/people/${id.cat}/suspend`, "warden", { reason: "spam" });
+      await gateway.onBusEvent({ type: "user", userId: id.cat });
+      await cat.wait((x) => x.type === "auth.error");
+      expect((await call("GET", "/me", "cat")).status).toBe(403);
+      await call("POST", `/aviary/people/${id.cat}/restore`, "warden", {});
+      expect((await call("GET", "/me", "cat")).status).toBe(200);
+    });
+
+    it("protects Aviary staff from each other and always leaves a keeper", async () => {
+      for (const who of ["keeper", "warden2"]) expect((await call("POST", `/aviary/people/${id[who]}/suspend`, "warden", { reason: "coup" })).status).toBe(403);
+      expect((await call("POST", `/aviary/people/${id.keeper}/role`, "keeper", { role: "member" })).status).toBe(400);
+      expect((await call("POST", `/aviary/people/${id.bob}/role`, "keeper", { role: "constructor" })).status).toBe(400);
+      expect((await call("POST", `/aviary/people/${id.keeper2}/role`, "keeper", { role: "member" })).status).toBe(200);
+      expect((await call("GET", "/aviary/overview", "keeper2")).status).toBe(403); // at once, on the same token
+      expect((await call("POST", `/aviary/people/${id.warden2}/suspend`, "keeper", { reason: "left" })).status).toBe(200);
+    });
+
+    it("filters words in every nest", async () => {
+      await call("POST", "/aviary/words", "warden", { word: "wombat" });
+      await gateway.onBusEvent({ type: "settings" });
+      const ada = await login("ada");
+      for (const ch of [id.general, id.homeGeneral]) expect((await ada.say(ch, "a wombat")).reason).toMatch(/not allowed/);
+      expect((await call("GET", "/admin/words", "ada", undefined, id.nest)).json.words.map((w: any) => w.word)).toEqual(["badger"]);
+    });
+
+    it("hands over and deletes nests, keeping the reports", async () => {
+      expect((await call("POST", `/aviary/nests/${id.nest}/owner`, "keeper", { userId: id.dan })).status).toBe(400); // not a member
+      expect((await call("POST", `/aviary/nests/${id.nest}/owner`, "keeper", { userId: id.cat })).status).toBe(200);
+      expect((await call("GET", "/nests", "cat")).json.nests.find((n: any) => n.id === id.nest).owner).toBe(true);
+      expect((await call("DELETE", `/aviary/nests/${id.nest}`, "keeper", { confirm: "wrong" })).status).toBe(400);
+      expect((await call("DELETE", `/aviary/nests/${id.nest}`, "keeper", { confirm: "Ada's nest" })).status).toBe(200);
+      await gateway.onBusEvent({ type: "nest", nestId: id.nest });
+      expect((await call("GET", "/nests", "cat")).json.nests.map((n: any) => n.home)).toEqual([true]);
+      expect(await m.db.select().from(m.roles).where(eq(m.roles.workspaceId, id.nest))).toEqual([]);
+      expect((await call("GET", "/aviary/reports?status=resolved", "keeper")).json.reports[0]).toMatchObject({ content: "original words", nestName: null });
+    });
+  });
+});

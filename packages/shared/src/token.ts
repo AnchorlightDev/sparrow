@@ -7,7 +7,6 @@ export interface TokenPayload {
   userId: string;
   displayName: string;
   exp: number; // epoch millis
-  role?: string; // "member" | "admin"
   scope?: string; // undefined = full session; "mfa" = pre-2FA challenge token
 }
 
@@ -35,4 +34,26 @@ export function verifyToken(token: string, secret: string): TokenPayload | null 
   } catch {
     return null;
   }
+}
+
+// Signed, expiring file links. Browsers cannot send an auth header for <img>, so
+// the link itself carries proof that a member was allowed to see the file.
+const DAY = 24 * 60 * 60 * 1000;
+
+function fileSig(id: string, exp: number, secret: string): string {
+  return createHmac("sha256", secret).update(`file:${id}:${exp}`).digest("base64url");
+}
+
+// Expiry is rounded to a day boundary so a link stays the same (and cacheable).
+export function fileUrl(id: string, secret: string, now = Date.now()): string {
+  const exp = (Math.floor(now / DAY) + 2) * DAY;
+  return `/files/${id}?exp=${exp}&sig=${fileSig(id, exp, secret)}`;
+}
+
+export function verifyFileUrl(id: string, exp: string, sig: string, secret: string, now = Date.now()): boolean {
+  const n = Number(exp);
+  if (!Number.isSafeInteger(n) || n < now) return false;
+  const a = Buffer.from(sig ?? "");
+  const b = Buffer.from(fileSig(id, n, secret));
+  return a.length === b.length && timingSafeEqual(a, b);
 }

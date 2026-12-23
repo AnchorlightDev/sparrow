@@ -1,8 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { eq } from "drizzle-orm";
 const RUN = process.env.RUN_DB_TESTS === "1";
 const PORT = 59481; const SECRET = "ownerpromote-secret";
-let server: any, pdb: any, db: any, users: any, bootstrap: any;
+let server: any, pdb: any, db: any, users: any, bootstrap: any, m: any;
 (RUN ? describe : describe.skip)("owner promotion on bootstrap", () => {
   beforeAll(async () => {
     const { PGlite } = await import("@electric-sql/pglite");
@@ -15,22 +14,25 @@ let server: any, pdb: any, db: any, users: any, bootstrap: any;
     process.env.SPARROW_SKIP_LISTEN = "1"; process.env.ADMIN_EMAILS = "";
     await import("@sparrow/db/push");
     const api = await import("./index.js"); bootstrap = api.bootstrap;
-    const m: any = await import("@sparrow/db"); db = m.db; users = m.users;
+    m = await import("@sparrow/db"); db = m.db; users = m.users;
   }, 120000);
   afterAll(async () => { try{await server?.stop()}catch{} try{await pdb?.close()}catch{} });
 
-  it("promotes the earliest account when no admin exists", async () => {
-    const [first] = await db.insert(users).values({ email: "a@t.co", displayName: "A", passwordHash: "x:y", role: "member", createdAt: new Date("2020-01-01") }).returning();
-    await db.insert(users).values({ email: "b@t.co", displayName: "B", passwordHash: "x:y", role: "member", createdAt: new Date("2021-01-01") });
+  it("puts the earliest member in charge when nobody is", async () => {
     await bootstrap();
-    const rows = await db.select({ email: users.email, role: users.role }).from(users);
-    const a = rows.find((r: any) => r.email === "a@t.co");
-    const b = rows.find((r: any) => r.email === "b@t.co");
-    expect(a.role).toBe("admin");
-    expect(b.role).toBe("member");
-    // Idempotent: a second bootstrap leaves the single admin unchanged.
+    const [home] = await db.select().from(m.workspaces);
+    const add = async (name: string, year: number) => {
+      const [u] = await db.insert(users).values({ email: `${name}@t.co`, displayName: name, passwordHash: "x:y", createdAt: new Date(`${year}-01-01`) }).returning();
+      await db.insert(m.memberships).values({ workspaceId: home.id, userId: u.id });
+      return u.id as string;
+    };
+    const a = await add("a", 2020), b = await add("b", 2021);
     await bootstrap();
-    const admins = await db.select({ id: users.id }).from(users).where(eq(users.role, "admin"));
-    expect(admins.length).toBe(1);
+    const roles = async () => Object.fromEntries((await db.select().from(users)).map((u: any) => [u.id, u.appRole]));
+    expect(await roles()).toEqual({ [a]: "keeper", [b]: "member" });
+    expect((await db.select().from(m.workspaces))[0].ownerId).toBe(a);
+    // A second bootstrap changes nothing.
+    await bootstrap();
+    expect(await roles()).toEqual({ [a]: "keeper", [b]: "member" });
   });
 });

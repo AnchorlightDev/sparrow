@@ -1,7 +1,14 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry } from "@sparrow/shared";
-import { hasPerm, isStaff as permIsStaff, PERMISSIONS } from "@sparrow/shared";
-import { register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, createChannel, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, setMemberRole, renameChannel, deleteChannel, adminStats, setChannelSlow, setChannelKind, setChannelCategory, setChannelVisibility, adminWords, addWord, removeWord, channelPins, searchMessages, listMembers, getRoles, createRole, updateRole, deleteRole, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type PinnedMessage, type SearchResult, type RosterMember, type Profile, type PublicProfile } from "./api";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry, PresenceStatus } from "@sparrow/shared";
+import { canPostIn, hasPerm, isAviaryStaff, isStaff as permIsStaff, PERMISSIONS } from "@sparrow/shared";
+import { register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createChannel, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile } from "./api";
+import { Composer, clearDrafts, draftFor, type Draft } from "./Composer";
+import { MessageList } from "./MessageList";
+import { AuditLog, ChannelSettings, MemberPanel, PinsPopover, QuickSwitcher, SearchDialog, StatusPicker, ThreadDialog } from "./Panels";
+import { Aviary } from "./Aviary";
+import { AddNest, InviteDialog, NestRail, NestSettings, NoNest } from "./Nests";
+import { squareAvatar } from "./upload";
+import { Avatar, IconGear, IconMoon, IconPeople, IconPin, IconSearch, IconShield, IconSun, IconThread, Spark, mentionsMe } from "./ui";
 import QRCode from "qrcode";
 import { TERMS, PRIVACY, type LegalDoc } from "./legal";
 
@@ -17,33 +24,6 @@ const GATEWAY_URL = resolveGateway();
 
 const APP_VERSION = (import.meta.env.VITE_VERSION as string) || "0.1.0";
 const APP_COMMIT = (import.meta.env.VITE_COMMIT as string) || "dev";
-
-const REACT_EMOJI = ["\u{1F44D}", "\u2764\uFE0F", "\u{1F602}", "\u{1F389}", "\u{1F64F}", "\u{1F62E}", "\u{1F622}", "\u{1F440}"];
-
-const AVATAR_COLORS = ["#B5CF72", "#788D49", "#7FB0A5", "#D9A760", "#D98680", "#8A94A6", "#C4B37A", "#9DB96B"];
-
-function colorFor(name: string): string {
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
-  return AVATAR_COLORS[hash % AVATAR_COLORS.length]!;
-}
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/);
-  return (parts[0]?.[0] ?? "?").toUpperCase() + (parts[1]?.[0]?.toUpperCase() ?? "");
-}
-
-function Avatar({ name, size = 40 }: { name: string; size?: number }) {
-  return (
-    <span className="avatar" style={{ width: size, height: size, background: colorFor(name), fontSize: size * 0.4 }}>
-      {initials(name)}
-    </span>
-  );
-}
-
-function timeOf(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-}
 
 function Bird({ top, duration, delay, scale }: { top: number; duration: number; delay: number; scale: number }) {
   return (
@@ -67,6 +47,29 @@ function SkyBackground() {
       <Bird top={36} duration={34} delay={6} scale={0.7} />
       <Bird top={14} duration={30} delay={13} scale={0.5} />
       <Bird top={54} duration={40} delay={3} scale={0.85} />
+    </div>
+  );
+}
+
+// Lives outside MfaFlow: defined inside, it was a new component on every
+// keystroke, so the code box kept losing focus.
+function Frame({ children }: { children: ReactNode }) {
+  return (
+    <div className="landing">
+      <section className="hero">
+        <SkyBackground />
+        <div className="hero-content">
+          <img className="hero-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
+          <h1 className="hero-title">Every voice matters.</h1>
+          <p className="hero-sub">Your people. Your conversations. Your freedom.</p>
+        </div>
+      </section>
+      <section className="auth">
+        <div className="auth-card">
+          <img className="auth-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
+          {children}
+        </div>
+      </section>
     </div>
   );
 }
@@ -131,27 +134,6 @@ function MfaFlow({ stage, mfaToken, email, onComplete, onBack }: {
     catch { setErr("Could not send an email code right now"); }
   }
 
-  function Frame({ children }: { children: ReactNode }) {
-    return (
-      <div className="landing">
-        <section className="hero">
-          <SkyBackground />
-          <div className="hero-content">
-            <img className="hero-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
-            <h1 className="hero-title">Every voice matters.</h1>
-            <p className="hero-sub">Your people. Your conversations. Your freedom.</p>
-          </div>
-        </section>
-        <section className="auth">
-          <div className="auth-card">
-            <img className="auth-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
-            {children}
-          </div>
-        </section>
-      </div>
-    );
-  }
-
   if (recovery && saved) {
     return (
       <Frame>
@@ -210,7 +192,7 @@ function MfaFlow({ stage, mfaToken, email, onComplete, onBack }: {
   );
 }
 
-function RulesGate({ rules, onAgree, onLogout }: { rules: string | null; onAgree: () => Promise<void>; onLogout: () => void }) {
+function RulesGate({ nest, rules, others, onGo, onAgree, onLogout }: { nest: string; rules: string | null; others: Nest[]; onGo: (n: Nest) => void; onAgree: () => Promise<void>; onLogout: () => void }) {
   const [busy, setBusy] = useState(false);
   return (
     <div className="landing">
@@ -219,15 +201,16 @@ function RulesGate({ rules, onAgree, onLogout }: { rules: string | null; onAgree
         <div className="hero-content">
           <img className="hero-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
           <h1 className="hero-title">A safe place to gather.</h1>
-          <p className="hero-sub">Please read and agree to the community rules before you join in.</p>
+          <p className="hero-sub">Please read and agree to the rules of {nest} before you join in.</p>
         </div>
       </section>
       <section className="auth">
         <div className="auth-card">
           <img className="auth-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
-          <h2 className="auth-title">Community rules</h2>
+          <h2 className="auth-title">Rules of {nest}</h2>
           <div className="rules-box">{rules}</div>
           <button className="button block" disabled={busy} onClick={async () => { setBusy(true); try { await onAgree(); } finally { setBusy(false); } }}>{busy ? "Please wait..." : "I agree and continue"}</button>
+          {others.map((n) => <button key={n.id} className="link center" onClick={() => onGo(n)}>Go to {n.name} instead</button>)}
           <button className="link center" onClick={onLogout}>Log out</button>
         </div>
       </section>
@@ -470,110 +453,14 @@ function ResetScreen({ token }: { token: string }) {
   );
 }
 
-function inlineRender(text: string, myUsername: string | null, offset = 0, depth = 0): ReactNode[] {
-  if (!text) return [];
-  if (depth > 8) return [text];
-  const specs: [string, RegExp][] = [
-    ["code", /`([^`\n]+)`/],
-    ["bold", /\*\*([^\n]+?)\*\*/],
-    ["strike", /~~([^\n]+?)~~/],
-    ["em", /\*([^*\n]+?)\*/],
-    ["emu", /_([^_\n]+?)_/],
-    ["link", /(https?:\/\/[^\s]+)/],
-    ["mention", /@([a-zA-Z0-9_]{3,20})/]
-  ];
-  let best: { type: string; m: RegExpExecArray } | null = null;
-  for (const [type, re] of specs) {
-    const m = re.exec(text);
-    if (m && (!best || m.index < best.m.index)) best = { type, m };
-  }
-  if (!best) return [text];
-  const { type, m } = best;
-  const abs = offset + m.index;
-  const before = text.slice(0, m.index);
-  const after = text.slice(m.index + m[0].length);
-  let el: ReactNode;
-  if (type === "code") el = <code className="inline-code">{m[1]}</code>;
-  else if (type === "bold") el = <strong>{inlineRender(m[1]!, myUsername, abs + 2, depth + 1)}</strong>;
-  else if (type === "strike") el = <s>{inlineRender(m[1]!, myUsername, abs + 2, depth + 1)}</s>;
-  else if (type === "em" || type === "emu") el = <em>{inlineRender(m[1]!, myUsername, abs + 1, depth + 1)}</em>;
-  else if (type === "link") el = <a className="msg-link" href={m[1]} target="_blank" rel="noopener noreferrer">{m[1]}</a>;
-  else {
-    const mine = !!myUsername && m[1]!.toLowerCase() === myUsername.toLowerCase();
-    el = <span className={mine ? "mention me" : "mention"}>@{m[1]}</span>;
-  }
-  const parts: ReactNode[] = [];
-  if (before) parts.push(before);
-  parts.push(<span key={"k" + abs}>{el}</span>);
-  for (const r of inlineRender(after, myUsername, offset + m.index + m[0].length, depth)) parts.push(r);
-  return parts;
-}
-
-function renderRich(content: string, myUsername: string | null): ReactNode {
-  const lines = content.split("\n");
-  const blocks: ReactNode[] = [];
-  let i = 0, key = 0;
-  while (i < lines.length) {
-    const line = lines[i]!;
-    if (line.trim().startsWith("```")) {
-      const buf: string[] = [];
-      i++;
-      while (i < lines.length && !lines[i]!.trim().startsWith("```")) { buf.push(lines[i]!); i++; }
-      i++;
-      blocks.push(<pre className="code-block" key={key++}><code>{buf.join("\n")}</code></pre>);
-      continue;
-    }
-    if (line.startsWith("> ")) {
-      const buf: string[] = [];
-      while (i < lines.length && lines[i]!.startsWith("> ")) { buf.push(lines[i]!.slice(2)); i++; }
-      blocks.push(<blockquote className="quote-block" key={key++}>{buf.map((b, j) => <div key={j}>{inlineRender(b, myUsername)}</div>)}</blockquote>);
-      continue;
-    }
-    const buf: string[] = [];
-    while (i < lines.length && !lines[i]!.trim().startsWith("```") && !lines[i]!.startsWith("> ")) { buf.push(lines[i]!); i++; }
-    blocks.push(<div className="rich-p" key={key++}>{buf.map((b, j) => <span key={j}>{j > 0 && <br />}{inlineRender(b, myUsername)}</span>)}</div>);
-  }
-  return blocks;
-}
-
-function renderContent(content: string, myUsername: string | null): ReactNode {
-  const parts = content.split(/(@[a-z0-9_]{3,20})/gi);
-  return parts.map((part, i) => {
-    if (/^@[a-z0-9_]{3,20}$/i.test(part)) {
-      const mine = !!myUsername && part.slice(1).toLowerCase() === myUsername.toLowerCase();
-      return <span key={i} className={mine ? "mention me" : "mention"}>{part}</span>;
-    }
-    return <span key={i}>{part}</span>;
-  });
-}
-
-function mentionsMe(content: string, myUsername: string | null): boolean {
-  if (!myUsername) return false;
-  return new RegExp(`@${myUsername}(?![a-z0-9_])`, "i").test(content);
-}
-
 function barPct(n: number, all: { count: number }[]): number {
   const max = Math.max(1, ...all.map((a) => a.count));
   return Math.round((n / max) * 100);
 }
 
-function Spark({ data }: { data: { day: string; count: number }[] }) {
-  if (data.length === 0) return <p className="muted small">No activity yet.</p>;
-  const max = Math.max(1, ...data.map((d) => d.count));
-  return (
-    <div className="spark">
-      {data.map((d) => (
-        <div key={d.day} className="spark-col" title={`${d.day}: ${d.count}`}>
-          <div className="spark-bar" style={{ height: `${Math.max(3, (d.count / max) * 100)}%` }} />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function AdminPanel({ token, perms, onClose }: { token: string; perms: string[]; onClose: () => void }) {
+function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: string[]; owner: boolean; onClose: () => void }) {
   const can = (k: string) => hasPerm(perms, k);
-  const [tab, setTab] = useState<"reports" | "members" | "roles" | "stats" | "filter" | "rules">(can("view_reports") ? "reports" : "members");
+  const [tab, setTab] = useState<"reports" | "members" | "roles" | "stats" | "filter" | "rules" | "audit">(can("view_reports") ? "reports" : "members");
   const [roles, setRoles] = useState<Role[]>([]);
   const [editingRole, setEditingRole] = useState<null | { id?: string; label: string; color: string; rank: number; permissions: string[]; isSystem: boolean }>(null);
   const [rulesDraft, setRulesDraft] = useState("");
@@ -596,7 +483,7 @@ function AdminPanel({ token, perms, onClose }: { token: string; perms: string[];
     else if (tab === "roles") loadRoles();
     else if (tab === "stats") loadStats();
     else if (tab === "rules") { getRules(token).then((r) => setRulesDraft(r.rules ?? "")).catch(() => { /* ignore */ }); }
-    else loadWords();
+    else if (tab === "filter") loadWords();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
@@ -609,7 +496,8 @@ function AdminPanel({ token, perms, onClose }: { token: string; perms: string[];
     await muteMember(token, m.id, mins); setMsg(`Muted ${m.username ?? m.displayName}`); loadMembers();
   }
   async function unmute(m: Member) { await unmuteMember(token, m.id); loadMembers(); }
-  async function ban(m: Member) { if (!window.confirm(`Ban ${m.username ?? m.displayName}? They will be signed out and blocked.`)) return; await banMember(token, m.id); setMsg("Member banned"); loadMembers(); }
+  async function ban(m: Member) { if (!window.confirm(`Ban ${m.username ?? m.displayName}? They lose access to this nest, and invites will not let them back in.`)) return; await banMember(token, m.id); setMsg("Member banned"); loadMembers(); }
+  async function remove(m: Member) { if (!window.confirm(`Remove ${m.username ?? m.displayName} from this nest? They can come back with a new invite.`)) return; try { await removeMember(token, m.id); setMsg("Member removed"); } catch (e) { setMsg(e instanceof Error ? e.message : "Could not remove"); } loadMembers(); }
   async function unban(m: Member) { await unbanMember(token, m.id); loadMembers(); }
   async function setRole(m: Member, r: string) { try { const res = await setMemberRole(token, m.id, r); const label = roles.find((x) => x.name === res.role)?.label ?? res.role; setMsg(`${m.username ?? m.displayName} is now ${label}`); loadMembers(); } catch (e) { setMsg(e instanceof Error ? e.message : "Could not change role"); } }
   async function saveRole() {
@@ -638,6 +526,7 @@ function AdminPanel({ token, perms, onClose }: { token: string; perms: string[];
           {can("view_analytics") && <button className={tab === "stats" ? "active" : ""} onClick={() => setTab("stats")}>Analytics</button>}
           {can("manage_words") && <button className={tab === "filter" ? "active" : ""} onClick={() => setTab("filter")}>Filter</button>}
           {can("manage_rules") && <button className={tab === "rules" ? "active" : ""} onClick={() => setTab("rules")}>Rules</button>}
+          {can("view_audit_log") && <button className={tab === "audit" ? "active" : ""} onClick={() => setTab("audit")}>Audit log</button>}
         </div>
         {msg && <p className="small">{msg}</p>}
         {tab === "reports" && (reports.length === 0 ? <p className="muted small">No open reports.</p> : (
@@ -662,16 +551,18 @@ function AdminPanel({ token, perms, onClose }: { token: string; perms: string[];
                   <span className="admin-row-title">
                     {m.username ? `@${m.username}` : m.displayName}
                     {m.role !== "member" && <span className="tag" style={m.roleColor ? { background: `${m.roleColor}2e`, color: m.roleColor } : undefined}>{m.roleLabel ?? m.role}</span>}
+                    {m.owner && <span className="tag">owner</span>}
                     {m.banned && <span className="tag danger">banned</span>}
                     {muted(m) && <span className="tag">muted</span>}
                   </span>
                   <p className="muted small">{m.displayName}</p>
                 </div>
-                {m.role !== "admin" && (
+                {!m.owner && (m.role !== "admin" || owner) && (
                   <div className="admin-actions">
                     {can("mute_members") && (muted(m)
                       ? <button className="button sm" onClick={() => unmute(m)}>Unmute</button>
                       : <button className="button sm" onClick={() => mute(m)}>Mute</button>)}
+                    {can("ban_members") && !m.banned && <button className="button sm" onClick={() => remove(m)}>Remove</button>}
                     {can("ban_members") && (m.banned
                       ? <button className="button sm" onClick={() => unban(m)}>Unban</button>
                       : <button className="button sm danger" onClick={() => ban(m)}>Ban</button>)}
@@ -751,7 +642,7 @@ function AdminPanel({ token, perms, onClose }: { token: string; perms: string[];
         )}
         {tab === "filter" && (
           <div className="filter-tab">
-            <p className="muted small">Messages containing these words are blocked for everyone. Whole-word, case-insensitive.</p>
+            <p className="muted small">Messages containing these words are blocked in this nest. Whole-word, case-insensitive.</p>
             <div className="inline">
               <input className="input" placeholder="add a word" value={newWord} onChange={(e) => setNewWord(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addW()} />
               <button className="button" onClick={addW}>Add</button>
@@ -764,10 +655,11 @@ function AdminPanel({ token, perms, onClose }: { token: string; perms: string[];
           </div>
         )}
 
+        {tab === "audit" && <AuditLog token={token} />}
         {tab === "rules" && (
           <div className="filter-tab">
             <p className="muted small">Members must agree to these rules before they can post. Saving changes asks everyone to agree again. Leave blank to turn the gate off.</p>
-            <textarea className="input bio-input" rows={10} value={rulesDraft} onChange={(e) => setRulesDraft(e.target.value)} placeholder="Write your community rules here." />
+            <textarea className="input bio-input" rows={10} value={rulesDraft} onChange={(e) => setRulesDraft(e.target.value)} placeholder="Write the rules of your nest here." />
             <button className="button" onClick={async () => { try { await setRules(token, rulesDraft); setMsg("Rules saved."); } catch (e) { setMsg(e instanceof Error ? e.message : "Could not save"); } }}>Save rules</button>
           </div>
         )}
@@ -782,23 +674,6 @@ function typingLabel(names: string[]): string {
   if (names.length === 2) return `${names[0]} and ${names[1]} are typing...`;
   return "Several people are typing...";
 }
-
-function Svg({ children, size = 16 }: { children: ReactNode; size?: number }) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>;
-}
-const IconSearch = () => <Svg><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></Svg>;
-const IconSun = () => <Svg><circle cx="12" cy="12" r="5" /><line x1="12" y1="1" x2="12" y2="3" /><line x1="12" y1="21" x2="12" y2="23" /><line x1="4.2" y1="4.2" x2="5.6" y2="5.6" /><line x1="18.4" y1="18.4" x2="19.8" y2="19.8" /><line x1="1" y1="12" x2="3" y2="12" /><line x1="21" y1="12" x2="23" y2="12" /><line x1="4.2" y1="19.8" x2="5.6" y2="18.4" /><line x1="18.4" y1="5.6" x2="19.8" y2="4.2" /></Svg>;
-const IconMoon = () => <Svg><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></Svg>;
-const IconShield = () => <Svg><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></Svg>;
-const IconPin = () => <Svg><path d="M9 4h6l-1 5 3 3v2h-4v5l-1 1-1-1v-5H6v-2l3-3-1-5z" /></Svg>;
-const IconClock = () => <Svg><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15 14" /></Svg>;
-const IconMegaphone = () => <Svg><path d="M3 11v2l11 4V7L3 11z" /><path d="M14 9a3 3 0 0 1 0 6" /></Svg>;
-const IconGear = () => <Svg><circle cx="12" cy="12" r="3" /><path d="M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M19.1 4.9l-2.1 2.1 M7 17l-2.1 2.1" /></Svg>;
-const IconSmile = () => <Svg><circle cx="12" cy="12" r="9" /><path d="M8 14s1.5 2 4 2 4-2 4-2" /><line x1="9" y1="9" x2="9.01" y2="9" /><line x1="15" y1="9" x2="15.01" y2="9" /></Svg>;
-const IconPencil = () => <Svg><path d="M11 4H4v16h16v-7" /><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></Svg>;
-const IconTrash = () => <Svg><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6 M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></Svg>;
-const IconFlag = () => <Svg><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></Svg>;
-const IconEyeOff = () => <Svg><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" /><line x1="1" y1="1" x2="23" y2="23" /></Svg>;
 
 export function App() {
   const [mode, setMode] = useState<"login" | "register" | "forgot">("login");
@@ -816,6 +691,14 @@ export function App() {
   const [mfaEmail, setMfaEmail] = useState("");
 
   const [connected, setConnected] = useState(false);
+  const [nests, setNests] = useState<Nest[]>([]);
+  const [nestsReady, setNestsReady] = useState(false);
+  const [canStartNest, setCanStartNest] = useState(false);
+  const [nestId, setNestId] = useState("");
+  const [nestMenu, setNestMenu] = useState(false);
+  const [addNest, setAddNest] = useState<{ code: string } | null>(null);
+  const [nestDialog, setNestDialog] = useState<"invite" | "settings" | null>(null);
+  const [aviaryReports, setAviaryReports] = useState(0);
   const [me, setMe] = useState("");
   const [user, setUser] = useState<AuthUser | null>(null);
   const [channels, setChannels] = useState<Channel[]>([]);
@@ -825,11 +708,9 @@ export function App() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [online, setOnline] = useState<PresenceEntry[]>([]);
   const [roster, setRoster] = useState<RosterMember[]>([]);
-  const [draft, setDraft] = useState("");
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [showAdd, setShowAdd] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
-  const [unread, setUnread] = useState<Record<string, number>>({});
   const [showAdmin, setShowAdmin] = useState(false);
   const [toast, setToast] = useState("");
   const [banned, setBanned] = useState(false);
@@ -838,16 +719,9 @@ export function App() {
   function toggleIgnore(uid: string) { setIgnored((prev) => { const next = prev.includes(uid) ? prev.filter((x) => x !== uid) : [...prev, uid]; try { localStorage.setItem("sparrow.ignored", JSON.stringify(next)); } catch { /* ignore */ } return next; }); }
   const [reportCount, setReportCount] = useState(0);
   const [editingId, setEditingId] = useState("");
-  const [editDraft, setEditDraft] = useState("");
-  const [pickerFor, setPickerFor] = useState("");
   const [typing, setTyping] = useState<Record<string, string>>({});
   const [showPins, setShowPins] = useState(false);
-  const [pins, setPins] = useState<PinnedMessage[]>([]);
   const [showSearch, setShowSearch] = useState(false);
-  const [searchQ, setSearchQ] = useState("");
-  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [searched, setSearched] = useState(false);
   const [path, setPath] = useState(window.location.pathname);
   const [booting, setBooting] = useState(() => {
     try { return !window.location.pathname.startsWith("/reset") && !!localStorage.getItem("sparrow.token"); } catch { return false; }
@@ -863,9 +737,8 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [sDisplay, setSDisplay] = useState("");
   const [sUsername, setSUsername] = useState("");
-  const [profile, setProfile] = useState<Profile>({ bio: null, pronouns: null, timezone: null });
+  const [profile, setProfile] = useState<Profile>({ bio: null, timezone: null });
   const [sBio, setSBio] = useState("");
-  const [sPronouns, setSPronouns] = useState("");
   const [sTz, setSTz] = useState("");
   const [viewProfile, setViewProfile] = useState<PublicProfile | null>(null);
   const [rulesRequired, setRulesRequired] = useState(false);
@@ -877,7 +750,8 @@ export function App() {
   const socketRef = useRef<WebSocket | null>(null);
   const tokenRef = useRef<string>("");
   const activeRef = useRef<string>("");
-  const endRef = useRef<HTMLDivElement | null>(null);
+  const nestRef = useRef<{ id: string; closed: boolean }>({ id: "", closed: false });
+  const lastChannel = useRef<Record<string, string>>({}); // where you were in each nest
   const typingTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const lastTypingSent = useRef(0);
   const everConnectedRef = useRef(false);
@@ -886,15 +760,211 @@ export function App() {
   const reconnectAttempts = useRef(0);
   const [connectSlow, setConnectSlow] = useState(false);
 
+  // ---------- reading position ----------
+  const [more, setMore] = useState({ older: false, newer: false });
+  const moreRef = useRef(more);
+  const [divider, setDivider] = useState<string | null>(null);
+  const [target, setTarget] = useState<{ id: string; n: number } | null>(null);
+  const atBottom = useRef(true);
+  const lastAck = useRef("");
+  const paging = useRef(false);
+  const pendingJump = useRef("");
+  const missed = useRef<ChatMessage[]>([]); // arrived while reading older history
+  const sending = useRef(new Map<string, { channelId: string; draft: Draft }>());
+  const [composerKey, setComposerKey] = useState(0);
+  const [status, setStatus] = useState<{ status: PresenceStatus; custom: string | null }>({ status: "online", custom: null });
+  const [showStatus, setShowStatus] = useState(false);
+  const [showMembers, setShowMembers] = useState(() => window.innerWidth > 1100);
+  const [showSwitch, setShowSwitch] = useState(false);
+  const [showThreads, setShowThreads] = useState(false);
+  const [manage, setManage] = useState<Channel | null>(null);
+  const [threadFrom, setThreadFrom] = useState<ChatMessage | null>(null);
+  const [notify, setNotify] = useState(() => ("Notification" in window ? Notification.permission : "denied"));
+  const rosterTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The socket handler outlives the render that made it, so it reads from here.
+  const live = useRef({ user, status, channels, ignored, messages, nests });
+  live.current = { user, status, channels, ignored, messages, nests };
+
+  const wsSend = (msg: ClientMessage): boolean => {
+    const s = socketRef.current;
+    if (!s || s.readyState !== WebSocket.OPEN) return false;
+    s.send(JSON.stringify(msg));
+    return true;
+  };
+  function changeMore(next: { older: boolean; newer: boolean }) { moreRef.current = next; setMore(next); }
+  function patchChannel(id: string, patch: (c: Channel) => Partial<Channel>) { setChannels((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch(c) } : c))); }
+
+  function clearView() {
+    setMessages([]); setDivider(null); setTarget(null); setTyping({}); setEditingId("");
+    changeMore({ older: false, newer: false });
+    missed.current = []; lastAck.current = ""; atBottom.current = true;
+  }
+
+  // Tell the server we have read this far, but only when we really can see it.
+  function markRead() {
+    const last = live.current.messages.at(-1);
+    if (!last || last.id === lastAck.current || last.channelId !== activeRef.current) return;
+    if (document.hidden || !document.hasFocus() || !atBottom.current || moreRef.current.newer) return;
+    if (!wsSend({ type: "channel.ack", channelId: last.channelId, messageId: last.id })) return;
+    lastAck.current = last.id;
+    patchChannel(last.channelId, () => ({ unread: 0, mentions: 0 }));
+  }
+  useEffect(() => {
+    markRead();
+    window.addEventListener("focus", markRead);
+    document.addEventListener("visibilitychange", markRead);
+    return () => { window.removeEventListener("focus", markRead); document.removeEventListener("visibilitychange", markRead); };
+  });
+
+  async function loadPage(where: "before" | "after") {
+    const list = live.current.messages;
+    const cursor = where === "before" ? list[0] : list.at(-1);
+    if (paging.current || !cursor) return;
+    paging.current = true;
+    const channelId = activeRef.current;
+    try {
+      const page = await getMessages(tokenRef.current, channelId, where, cursor.id);
+      // The view may have changed while this was loading.
+      const now = live.current.messages;
+      if (activeRef.current !== channelId || (where === "before" ? now[0] : now.at(-1))?.id !== cursor.id) return;
+      if (where === "before") { setMessages((prev) => [...page.messages, ...prev]); changeMore({ ...moreRef.current, older: page.hasMore }); }
+      else {
+        const add = page.hasNewer ? page.messages : [...page.messages, ...missed.current.filter((m) => !page.messages.some((x) => x.id === m.id) && !now.some((x) => x.id === m.id))];
+        if (!page.hasNewer) missed.current = [];
+        setMessages((prev) => [...prev, ...add]);
+        changeMore({ ...moreRef.current, newer: page.hasNewer });
+      }
+    } catch { setToast("Could not load more messages."); }
+    finally { paging.current = false; }
+  }
+
+  async function showAround(channelId: string, messageId: string) {
+    if (live.current.messages.some((m) => m.id === messageId)) { setTarget({ id: messageId, n: Date.now() }); return; }
+    try {
+      const page = await getMessages(tokenRef.current, channelId, "around", messageId);
+      if (activeRef.current !== channelId) return;
+      atBottom.current = false;
+      missed.current = [];
+      setDivider(null);
+      setMessages(page.messages);
+      changeMore({ older: page.hasMore, newer: page.hasNewer });
+      setTarget({ id: messageId, n: Date.now() });
+    } catch { setToast("That message is no longer there."); }
+  }
+  function openMessage(channelId: string, messageId: string) {
+    if (channelId === activeRef.current) return void showAround(channelId, messageId);
+    pendingJump.current = messageId;
+    joinChannel(channelId);
+  }
+  function toPresent() { clearView(); wsSend({ type: "channel.join", channelId: activeRef.current }); }
+
+  function alertUser(title: string, text: string, channelId: string, inNest = nestRef.current.id) {
+    if (!("Notification" in window) || Notification.permission !== "granted" || live.current.status.status === "dnd") return;
+    try {
+      const n = new Notification(title, { body: text, icon: "/sparrow-192.png", tag: channelId });
+      n.onclick = () => { window.focus(); goTo(inNest, channelId); n.close(); };
+    } catch { /* some phones only allow these from a service worker */ }
+  }
+
+  function refreshRoster() {
+    if (rosterTimer.current) clearTimeout(rosterTimer.current);
+    rosterTimer.current = setTimeout(() => void loadRoster(), 300);
+  }
+  async function loadRoster() {
+    const at = nestRef.current.id;
+    if (!at) return;
+    try { const list = await listMembers(tokenRef.current); if (nestRef.current.id === at) setRoster(list); } catch { /* the next change catches up */ }
+  }
+  async function refreshMe() {
+    const at = nestRef.current.id;
+    try {
+      const res = await getMe(tokenRef.current);
+      if (nestRef.current.id !== at) return; // switched nests while this was loading
+      setUser(res.user); setMe(res.user.displayName); setPerms(res.permissions ?? []);
+      setRulesRequired(!!res.rulesRequired); setRulesText(res.rules ?? null);
+    } catch { /* the next event or reload catches up */ }
+  }
+
+  // ---------- nests ----------
+  const nest = nests.find((n) => n.id === nestId) ?? null;
+  const mentionsHere = channels.reduce((n, c) => n + (c.mentions ?? 0), 0);
+  // The open nest's badge comes from its live channel list, the others from the server.
+  const rail = nests.map((n) => (n.id === nestId && channels.length ? { ...n, mentions: mentionsHere, unread: channels.some((c) => !!c.unread) } : n));
+
+  async function enterNest(next: Nest | null): Promise<void> {
+    const left = nestRef.current.id, was = live.current.channels;
+    if (left && was.length) setNests((prev) => prev.map((n) => (n.id === left ? { ...n, unread: was.some((c) => !!c.unread), mentions: was.reduce((t, c) => t + (c.mentions ?? 0), 0) } : n)));
+    nestRef.current = { id: next?.id ?? "", closed: !!next?.closed };
+    setNest(next?.id ?? "");
+    setNestId(next?.id ?? "");
+    try { localStorage.setItem("sparrow.nest", next?.id ?? ""); } catch { /* ignore */ }
+    activeRef.current = ""; setActive("");
+    clearView();
+    live.current.channels = [];
+    setChannels([]); setChannelsError(false); setRoster([]); setPerms([]); setRulesRequired(false); setRulesText(null);
+    setShowPins(false); setShowThreads(false); setShowAdmin(false); setManage(null); setNestMenu(false); setNestDialog(null);
+    if (next && !next.closed) await Promise.all([refreshMe(), syncChannels(tokenRef.current)]);
+  }
+
+  const nestTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  async function syncNests(prefer = "", attempt = 0): Promise<void> {
+    if (nestTimer.current) clearTimeout(nestTimer.current);
+    try {
+      const { nests: list, canCreate } = await listNests(tokenRef.current);
+      setNests(list); setCanStartNest(canCreate); setNestsReady(true);
+      const current = nestRef.current;
+      const want = prefer || current.id || localStorage.getItem("sparrow.nest");
+      const next = list.find((n) => n.id === want) ?? list.find((n) => !n.closed) ?? list[0] ?? null;
+      if (current.id && !prefer && next?.id !== current.id) setToast("You are no longer in that nest.");
+      if ((next?.id ?? "") !== current.id || !!next?.closed !== current.closed) await enterNest(next);
+    } catch {
+      if (attempt < 5) nestTimer.current = setTimeout(() => void syncNests(prefer, attempt + 1), Math.min(2000 * (attempt + 1), 8000));
+      else setChannelsError(true);
+    }
+  }
+  function goTo(inNest: string, channelId: string) {
+    if (window.location.pathname === "/aviary") navigate("/");
+    if (inNest === nestRef.current.id) return joinChannel(channelId);
+    const next = live.current.nests.find((n) => n.id === inNest);
+    if (!next) return;
+    lastChannel.current[inNest] = channelId;
+    void enterNest(next);
+  }
+
+  const pinged = rail.reduce((n, x) => n + x.mentions, 0);
+  useEffect(() => { document.title = pinged ? `(${pinged}) Sparrow` : "Sparrow"; }, [pinged]);
+
+  // Idle after five minutes without input.
+  useEffect(() => {
+    if (!connected) return;
+    let idle = false, last = Date.now();
+    const awake = () => { last = Date.now(); if (idle) { idle = false; wsSend({ type: "presence.idle", idle }); } };
+    const timer = setInterval(() => { if (!idle && Date.now() - last > 5 * 60_000) { idle = true; wsSend({ type: "presence.idle", idle }); } }, 15_000);
+    const events = ["pointermove", "keydown", "touchstart", "focus"] as const;
+    for (const e of events) window.addEventListener(e, awake);
+    return () => { clearInterval(timer); for (const e of events) window.removeEventListener(e, awake); };
+  }, [connected]);
+
+  useEffect(() => {
+    if (!connected) return;
+    const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); setShowSwitch((v) => !v); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [connected]);
+
   useEffect(() => { document.documentElement.setAttribute("data-theme", theme); }, [theme]);
-  // Let the update manager (main.tsx) know not to auto-reload mid-message.
-  useEffect(() => { (window as unknown as { __sparrowBusy?: boolean }).__sparrowBusy = draft.trim().length > 0; }, [draft]);
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("verified") === "1") setNotice("Your email is verified. You can log in now.");
     else if (params.get("verify") === "failed") setNotice("That verification link is invalid or has expired. Log in and resend it.");
     if (params.has("verified") || params.has("verify")) window.history.replaceState({}, "", "/");
+    // An invite link has to survive signing up, which can finish in another tab.
+    const invited = /^\/join\/([\w-]+)/.exec(window.location.pathname)?.[1];
+    if (invited) {
+      localStorage.setItem("sparrow.invite", invited);
+      window.history.replaceState({}, "", "/"); setPath("/");
+      setNotice("You have been invited to a nest. Log in or create an account to join it.");
+    }
   }, []);
   useEffect(() => {
     if (window.location.pathname.startsWith("/reset")) return;
@@ -915,14 +985,19 @@ export function App() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
   useEffect(() => { if (connected) setBooting(false); }, [connected]);
-  // When the gateway connects (or reconnects) with no channels loaded, pull the
-  // list again. This recovers a stuck empty sidebar automatically once the API
-  // is healthy, without the user having to hit Retry.
   useEffect(() => {
-    if (connected && channels.length === 0 && tokenRef.current) void syncChannels(tokenRef.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connected]);
-
+    if (!connected || !nestsReady) return;
+    const code = localStorage.getItem("sparrow.invite");
+    if (code) { localStorage.removeItem("sparrow.invite"); setAddNest({ code }); }
+  }, [connected, nestsReady]);
+  const aviaryStaff = isAviaryStaff(user?.appRole);
+  useEffect(() => {
+    if (!connected || !aviaryStaff) return;
+    const load = () => void aviary(tokenRef.current).overview().then((o) => setAviaryReports(o.totals.reports), () => {});
+    load();
+    const timer = setInterval(load, 60_000);
+    return () => clearInterval(timer);
+  }, [connected, aviaryStaff]);
   useEffect(() => {
     if (!hasPerm(perms, "view_reports")) { setReportCount(0); return; }
     let active = true;
@@ -930,7 +1005,7 @@ export function App() {
     load();
     const id = setInterval(load, 45000);
     return () => { active = false; clearInterval(id); };
-  }, [user, showAdmin]);
+  }, [perms, showAdmin]);
 
   useEffect(() => {
     if (!ctx) return;
@@ -941,11 +1016,15 @@ export function App() {
 
   function connect(token: string) {
     if (reconnectRef.current) { clearTimeout(reconnectRef.current); reconnectRef.current = null; }
+    // Only ever one live socket, or every event would be counted twice.
+    const old = socketRef.current;
     const socket = new WebSocket(GATEWAY_URL);
     socketRef.current = socket;
+    old?.close();
     const slowTimer = setTimeout(() => { if (!everConnectedRef.current) { setConnectSlow(true); setBooting(false); } }, 10000);
     socket.onopen = () => socket.send(JSON.stringify({ type: "auth", token } satisfies ClientMessage));
     socket.onmessage = (event) => {
+      if (socketRef.current !== socket) return;
       const msg: ServerMessage = JSON.parse(event.data);
       if (msg.type === "auth.ok") {
         clearTimeout(slowTimer);
@@ -954,20 +1033,66 @@ export function App() {
         setBooting(false);
         everConnectedRef.current = true;
         reconnectAttempts.current = 0;
-        socket.send(JSON.stringify({ type: "channel.join", channelId: activeRef.current } satisfies ClientMessage));
+        setStatus({ status: msg.status, custom: msg.customStatus });
+        // A send that was cut off by a dropped connection goes back in the box.
+        for (const nonce of [...sending.current.keys()]) restoreDraft(nonce);
+        lastAck.current = ""; missed.current = [];
+        if (activeRef.current) socket.send(JSON.stringify({ type: "channel.join", channelId: activeRef.current } satisfies ClientMessage));
+        void syncNests().then(() => syncChannels(token));
         if (keepaliveRef.current) clearInterval(keepaliveRef.current);
         keepaliveRef.current = setInterval(() => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "presence.ping" } satisfies ClientMessage)); }, 25000);
-      } else if (msg.type === "auth.error") { if (/suspend|banned/i.test(msg.reason)) setBanned(true); setError(msg.reason); localStorage.removeItem("sparrow.token"); everConnectedRef.current = false; setUser(null); socket.close(); }
-      else if (msg.type === "history") { if (msg.channelId === activeRef.current) setMessages(msg.messages); }
-      else if (msg.type === "message.new") { if (msg.message.channelId === activeRef.current) { setMessages((prev) => [...prev, msg.message]); setTyping((t) => { if (!t[msg.message.authorId]) return t; const n = { ...t }; delete n[msg.message.authorId]; return n; }); } }
+      } else if (msg.type === "auth.error") { if (/suspend|banned/i.test(msg.reason)) setBanned(true); setError(msg.reason); localStorage.removeItem("sparrow.token"); everConnectedRef.current = false; clearDrafts(); setUser(null); socket.close(); }
+      else if (msg.type === "history") {
+        if (msg.channelId !== activeRef.current) return;
+        const jump = pendingJump.current;
+        pendingJump.current = "";
+        if (jump) { void showAround(msg.channelId, jump); return; }
+        atBottom.current = true;
+        setMessages(msg.messages);
+        changeMore({ older: msg.hasMore, newer: false });
+        const seen = msg.lastReadAt;
+        setDivider((seen && msg.messages.find((m) => m.createdAt > seen && m.authorId !== live.current.user?.id && !m.system)?.id) || null);
+      }
+      else if (msg.type === "message.new") {
+        const m = msg.message;
+        if (msg.nonce) sending.current.delete(msg.nonce);
+        if (m.channelId !== activeRef.current) return;
+        setTyping((t) => { if (!t[m.authorId]) return t; const n = { ...t }; delete n[m.authorId]; return n; });
+        const mine = m.authorId === live.current.user?.id;
+        const unseen = document.hidden || !document.hasFocus();
+        if (moreRef.current.newer) { missed.current.push(m); if (msg.nonce) toPresent(); return; }
+        if (mine) { if (msg.nonce) atBottom.current = true; setDivider(null); }
+        else if (unseen || !atBottom.current) {
+          setDivider((d) => (d && live.current.messages.some((x) => x.id === d) && lastAck.current !== live.current.messages.at(-1)?.id ? d : m.id));
+          if (unseen && !live.current.ignored.includes(m.authorId) && mentionsMe(m, live.current.user)) alertUser(m.authorName, m.content || "Sent a file", m.channelId);
+        }
+        setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
+      }
       else if (msg.type === "presence.update") setOnline(msg.online);
-      else if (msg.type === "message.deleted") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.filter((m) => m.id !== msg.messageId)); }
+      else if (msg.type === "message.deleted") {
+        if (msg.channelId !== activeRef.current) return;
+        missed.current = missed.current.filter((m) => m.id !== msg.messageId);
+        setMessages((prev) => prev.filter((m) => m.id !== msg.messageId).map((m) => (m.replyTo?.id === msg.messageId ? { ...m, replyTo: { ...m.replyTo, content: "", deleted: true } } : m)));
+      }
+      else if (msg.type === "message.thread") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, thread: msg.thread } : m))); }
+      else if (msg.type === "channel.acked") { if (live.current.channels.some((c) => c.id === msg.channelId)) patchChannel(msg.channelId, () => ({ unread: 0, mentions: 0 })); else void syncNests(); }
+      else if (msg.type === "nests.changed") void syncNests();
+      else if (msg.type === "channels.changed") void syncChannels(tokenRef.current);
+      else if (msg.type === "roster.changed") refreshRoster();
+      else if (msg.type === "me.changed") void refreshMe();
       else if (msg.type === "message.edited") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, content: msg.content, editedAt: msg.editedAt } : m))); }
       else if (msg.type === "message.reactions") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, reactions: msg.reactions } : m))); }
       else if (msg.type === "message.pinned") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, pinned: msg.pinned } : m))); }
-      else if (msg.type === "channel.activity") { if (msg.channelId !== activeRef.current) setUnread((u) => ({ ...u, [msg.channelId]: (u[msg.channelId] ?? 0) + 1 })); }
+      else if (msg.type === "channel.activity" && msg.nestId !== nestRef.current.id) {
+        setNests((prev) => prev.map((n) => (n.id === msg.nestId ? { ...n, unread: true, mentions: n.mentions + (msg.mention ? 1 : 0) } : n)));
+        if (msg.mention) alertUser(`${msg.authorName} in ${live.current.nests.find((n) => n.id === msg.nestId)?.name ?? "another nest"}`, msg.preview, msg.channelId, msg.nestId);
+      }
+      else if (msg.type === "channel.activity") {
+        patchChannel(msg.channelId, (c) => ({ unread: (c.unread ?? 0) + 1, mentions: (c.mentions ?? 0) + (msg.mention ? 1 : 0) }));
+        if (msg.mention) alertUser(`${msg.authorName} in #${live.current.channels.find((c) => c.id === msg.channelId)?.name ?? "a channel"}`, msg.preview, msg.channelId);
+      }
       else if (msg.type === "typing") { if (msg.channelId === activeRef.current) { const uid = msg.userId, dn = msg.displayName; setTyping((t) => ({ ...t, [uid]: dn })); clearTimeout(typingTimers.current[uid]); typingTimers.current[uid] = setTimeout(() => setTyping((t) => { const n = { ...t }; delete n[uid]; return n; }), 4000); } }
-      else if (msg.type === "error") { if (/muted/i.test(msg.reason)) { setMutedNotice(msg.reason); setTimeout(() => setMutedNotice(""), 8000); } else setToast(msg.reason); }
+      else if (msg.type === "error") { if (msg.nonce) restoreDraft(msg.nonce); if (/muted/i.test(msg.reason)) { setMutedNotice(msg.reason); setTimeout(() => setMutedNotice(""), 8000); } else setToast(msg.reason); }
     };
     socket.onclose = () => {
       clearTimeout(slowTimer);
@@ -988,12 +1113,16 @@ export function App() {
   // client heals itself once the API recovers without needing a reload.
   const channelSyncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   async function syncChannels(token: string, attempt = 0): Promise<void> {
+    const at = nestRef.current;
+    if (!at.id || at.closed) return;
     try {
       const list = await getChannels(token);
+      if (nestRef.current.id !== at.id) return; // switched nests while this was loading
       if (list.length) {
-        if (!activeRef.current) {
-          const general = list.find((c) => c.name === "general") ?? list[0];
-          if (general) { activeRef.current = general.id; setActive(general.id); }
+        if (!list.some((c) => c.id === activeRef.current)) {
+          const back = list.find((c) => c.id === lastChannel.current[at.id]) ?? list.find((c) => c.name === "general" && c.kind !== "thread") ?? list[0]!;
+          if (activeRef.current) setToast("That channel is no longer available.");
+          joinChannel(back.id);
         }
         setChannels(list);
         setChannelsError(false);
@@ -1004,8 +1133,9 @@ export function App() {
           channelSyncTimer.current = setTimeout(() => void syncChannels(token, attempt + 1), Math.min(2000 * (attempt + 1), 8000));
         }
       }
-      void listMembers(token).then(setRoster).catch(() => {});
+      void loadRoster();
     } catch {
+      if (nestRef.current.id !== at.id) return;
       setChannelsError(true);
       if (attempt < 5) {
         if (channelSyncTimer.current) clearTimeout(channelSyncTimer.current);
@@ -1015,12 +1145,14 @@ export function App() {
   }
 
   async function restoreSession(token: string) {
+    setNest(localStorage.getItem("sparrow.nest") ?? "");
     // Resolve the session, retrying transient failures. Only a real 401 clears
     // the token, so a flaky network on reload never forces a fresh sign-in + MFA.
     let meRes: Awaited<ReturnType<typeof getMe>> | null = null;
     for (let attempt = 0; attempt < 3 && !meRes; attempt++) {
       try { meRes = await getMe(token); }
       catch (e) {
+        if ((e as { status?: number }).status === 403) { localStorage.removeItem("sparrow.token"); setBanned(true); setBooting(false); return; }
         if ((e as { status?: number }).status === 401) { localStorage.removeItem("sparrow.token"); setUser(null); setBooting(false); return; }
         await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
       }
@@ -1030,12 +1162,9 @@ export function App() {
     tokenRef.current = token;
     setUser(who);
     setMe(who.displayName);
-    setPerms(meRes.permissions ?? []);
     if (meRes.profile) setProfile(meRes.profile);
-    setRulesRequired(!!meRes.rulesRequired);
-    setRulesText(meRes.rules ?? null);
     if (!who.emailVerified) { setBooting(false); return; }
-    await syncChannels(token);
+    await syncNests();
     connect(token);
   }
 
@@ -1047,8 +1176,8 @@ export function App() {
     setAuthStage("form");
     setBooting(false);
     if (!who.emailVerified) return;
-    try { const me = await getMe(token); setRulesRequired(!!me.rulesRequired); setRulesText(me.rules ?? null); if (me.profile) setProfile(me.profile); setPerms(me.permissions ?? []); } catch { /* non-fatal */ }
-    await syncChannels(token);
+    try { const me = await getMe(token); setUser(me.user); if (me.profile) setProfile(me.profile); } catch { /* non-fatal */ }
+    await syncNests();
     connect(token);
   }
 
@@ -1094,14 +1223,13 @@ export function App() {
     localStorage.setItem("sparrow.token", result.token);
     setUser(result.user);
     setMe(result.user.displayName);
-    if (reconnect) { socketRef.current?.close(); connect(result.token); }
+    if (reconnect) connect(result.token);
   }
 
   function openSettings() {
     setSDisplay(user?.displayName ?? "");
     setSUsername(user?.username ?? "");
     setSBio(profile.bio ?? "");
-    setSPronouns(profile.pronouns ?? "");
     setSTz(profile.timezone ?? "");
     setSettingsMsg("");
     setSettingsErr("");
@@ -1127,7 +1255,7 @@ export function App() {
   async function saveProfile() {
     setSettingsMsg(""); setSettingsErr("");
     try {
-      const { profile: next } = await updateProfile(tokenRef.current, { bio: sBio.trim() || null, pronouns: sPronouns.trim() || null, timezone: sTz.trim() || null });
+      const { profile: next } = await updateProfile(tokenRef.current, { bio: sBio.trim() || null, timezone: sTz.trim() || null });
       setProfile(next);
       setSettingsMsg("Profile saved.");
     } catch (err) { setSettingsErr(err instanceof Error ? err.message : "Could not update"); }
@@ -1143,9 +1271,10 @@ export function App() {
     e.preventDefault();
     const mine = m.authorId === user?.id;
     const items: { label: string; danger?: boolean; onClick: () => void }[] = [];
-    items.push({ label: "Add reaction", onClick: () => setPickerFor(m.id) });
+    items.push({ label: "Reply", onClick: () => replyTo(m) });
+    if (canThread || m.thread) items.push({ label: m.thread ? "Open thread" : "Start a thread", onClick: () => openThread(m) });
     if (can("manage_messages")) items.push({ label: m.pinned ? "Unpin" : "Pin", onClick: () => togglePin(m) });
-    if (mine) items.push({ label: "Edit", onClick: () => startEdit(m) });
+    if (mine) items.push({ label: "Edit", onClick: () => setEditingId(m.id) });
     items.push({ label: "Copy text", onClick: () => { try { void navigator.clipboard?.writeText(m.content); } catch { /* ignore */ } } });
     items.push({ label: "View profile", onClick: () => openUserProfile(m.authorId) });
     if (!mine) items.push({ label: `Ignore ${m.authorName}`, onClick: () => toggleIgnore(m.authorId) });
@@ -1172,7 +1301,7 @@ export function App() {
     catch (e) { setToast(e instanceof Error ? e.message : "Could not mute."); }
   }
   async function ctxBan(id: string, name: string) {
-    if (!window.confirm(`Ban ${name}? They will be signed out and blocked.`)) return;
+    if (!window.confirm(`Ban ${name}? They lose access to this nest, and invites will not let them back in.`)) return;
     try { await banMember(tokenRef.current, id); setToast(`Banned ${name}.`); }
     catch (e) { setToast(e instanceof Error ? e.message : "Could not ban."); }
   }
@@ -1182,10 +1311,30 @@ export function App() {
     if (id === activeRef.current) return;
     activeRef.current = id;
     setActive(id);
-    setMessages([]);
-    setUnread((u) => ({ ...u, [id]: 0 }));
-    setTyping({});
-    socketRef.current?.send(JSON.stringify({ type: "channel.join", channelId: id } satisfies ClientMessage));
+    lastChannel.current[nestRef.current.id] = id;
+    clearView();
+    setShowPins(false); setShowThreads(false);
+    wsSend({ type: "channel.join", channelId: id });
+  }
+
+  function replyTo(m: ChatMessage) { const d = draftFor(m.channelId); d.reply = m; d.replyPing = true; setComposerKey((k) => k + 1); }
+
+  function openThread(m: ChatMessage) { if (m.thread) joinChannel(m.thread.id); else setThreadFrom(m); }
+  async function startThread(m: ChatMessage, name: string) {
+    const thread = await createThread(tokenRef.current, m.channelId, m.id, name);
+    setChannels((prev) => (prev.some((c) => c.id === thread.id) ? prev : [...prev, thread]));
+    joinChannel(thread.id);
+  }
+
+  async function changeAvatar(file: File | null) {
+    setSettingsMsg(""); setSettingsErr("");
+    try {
+      const small = file && await squareAvatar(file).catch(() => { throw new Error("That file is not an image Sparrow can read."); });
+      const id = small ? (await uploadFile(tokenRef.current, small, small.name)).id : null;
+      const { avatarUrl } = await setAvatar(tokenRef.current, id);
+      setRoster((prev) => prev.map((r) => (r.id === user?.id ? { ...r, avatarUrl } : r)));
+      setSettingsMsg(id ? "Profile picture updated." : "Profile picture removed.");
+    } catch (e) { setSettingsErr(e instanceof Error ? e.message : "Could not update your picture"); }
   }
 
   function closeAdd() {
@@ -1222,13 +1371,8 @@ export function App() {
     catch { setToast("Could not send the report."); }
   }
 
-  function startEdit(m: ChatMessage) { setEditingId(m.id); setEditDraft(m.content); }
-
-  function saveEdit(m: ChatMessage) {
-    const content = editDraft.trim();
-    if (content && content !== m.content) {
-      socketRef.current?.send(JSON.stringify({ type: "message.edit", channelId: m.channelId, messageId: m.id, content } satisfies ClientMessage));
-    }
+  function finishEdit(m: ChatMessage, content: string | null) {
+    if (content && !wsSend({ type: "message.edit", channelId: m.channelId, messageId: m.id, content })) { setToast("You are offline. Your edit was not saved."); return; }
     setEditingId("");
   }
 
@@ -1237,111 +1381,54 @@ export function App() {
     socketRef.current?.send(JSON.stringify({ type: "message.delete", channelId: m.channelId, messageId: m.id } satisfies ClientMessage));
   }
 
-  function react(m: ChatMessage, emoji: string) {
-    socketRef.current?.send(JSON.stringify({ type: "message.react", channelId: m.channelId, messageId: m.id, emoji } satisfies ClientMessage));
-    setPickerFor("");
-  }
+  function react(m: ChatMessage, emoji: string) { wsSend({ type: "message.react", channelId: m.channelId, messageId: m.id, emoji }); }
 
   function togglePin(m: ChatMessage) {
     socketRef.current?.send(JSON.stringify({ type: "message.pin", channelId: m.channelId, messageId: m.id, pinned: !m.pinned } satisfies ClientMessage));
   }
 
-  async function openPins() {
-    try { setPins(await channelPins(tokenRef.current, active)); setShowPins(true); }
-    catch { setToast("Could not load pinned messages."); }
+  function sendMessage(d: Draft): boolean {
+    const channelId = activeRef.current;
+    const nonce = Math.random().toString(36).slice(2);
+    const ok = wsSend({
+      type: "message.send", channelId, content: d.text, nonce,
+      ...(d.reply ? { replyToId: d.reply.id, replyPing: d.replyPing } : {}),
+      ...(d.uploads.length ? { attachmentIds: d.uploads.flatMap((u) => (u.done ? [u.done.id] : [])) } : {})
+    });
+    if (ok) sending.current.set(nonce, { channelId, draft: d }); else setToast("You are offline. Your message is still in the box.");
+    return ok;
+  }
+  // The server refused a message: hand the words back rather than losing them.
+  function restoreDraft(nonce: string) {
+    const failed = sending.current.get(nonce);
+    sending.current.delete(nonce);
+    if (!failed) return;
+    const d = draftFor(failed.channelId);
+    if (d.text.trim() || d.uploads.length) d.text = `${failed.draft.text}\n${d.text}`; else Object.assign(d, failed.draft);
+    setComposerKey((k) => k + 1);
   }
 
-  async function doSearch() {
-    const q = searchQ.trim();
-    if (q.length < 2) return;
-    setSearching(true);
-    try { setSearchResults(await searchMessages(tokenRef.current, q)); setSearched(true); }
-    catch { setToast("Search failed."); }
-    finally { setSearching(false); }
+  function saveStatus(next: PresenceStatus, custom: string | null) {
+    if (wsSend({ type: "presence.set", status: next, customStatus: custom })) setStatus({ status: next, custom });
   }
-
-  async function manageChannel() {
-    const input = window.prompt(`Manage #${activeName}:\n- a new name to rename it\n- DELETE to remove it\n- STAFF or PUBLIC to change who can see it\n- CAT: name to group it (CAT: alone clears the category)`, activeName);
-    if (input === null) return;
-    const trimmed = input.trim();
-    const upper = trimmed.toUpperCase();
-    if (upper === "DELETE") {
-      if (!window.confirm(`Delete #${activeName} and all its messages? This cannot be undone.`)) return;
-      try {
-        await deleteChannel(tokenRef.current, active);
-        const remaining = channels.filter((c) => c.id !== active);
-        setChannels(remaining);
-        if (remaining[0]) joinChannel(remaining[0].id);
-        setToast("Channel deleted.");
-      } catch (e) { setToast(e instanceof Error ? e.message : "Could not delete channel."); }
-      return;
-    }
-    if (upper === "STAFF" || upper === "PUBLIC") {
-      const visibility = upper === "STAFF" ? "staff" : "public";
-      try {
-        const { channel } = await setChannelVisibility(tokenRef.current, active, visibility);
-        setChannels((prev) => prev.map((c) => (c.id === channel.id ? channel : c)));
-        setToast(visibility === "staff" ? "Channel is now staff only." : "Channel is now public.");
-      } catch (e) { setToast(e instanceof Error ? e.message : "Could not update channel."); }
-      return;
-    }
-    if (upper.startsWith("CAT:")) {
-      const cat = trimmed.slice(4).trim() || null;
-      try {
-        const { channel } = await setChannelCategory(tokenRef.current, active, cat);
-        setChannels((prev) => prev.map((c) => (c.id === channel.id ? channel : c)));
-        setToast(cat ? `Moved to ${cat}.` : "Removed from its category.");
-      } catch (e) { setToast(e instanceof Error ? e.message : "Could not update channel."); }
-      return;
-    }
-    const name = trimmed;
-    if (!name || name === activeName) return;
-    try {
-      const { channel } = await renameChannel(tokenRef.current, active, name);
-      setChannels((prev) => prev.map((c) => (c.id === channel.id ? channel : c)));
-      setToast("Channel renamed.");
-    } catch (e) { setToast(e instanceof Error ? e.message : "Could not rename channel."); }
-  }
-
-  async function setSlowModeFor() {
-    const ch = channels.find((c) => c.id === active);
-    const current = ch?.slowMode ?? 0;
-    const v = window.prompt(`Slow mode for #${activeName}: seconds a member must wait between messages (0 turns it off):`, String(current));
-    if (v === null) return;
-    const secs = Math.max(0, Math.floor(Number(v) || 0));
-    try {
-      const { channel } = await setChannelSlow(tokenRef.current, active, secs);
-      setChannels((prev) => prev.map((c) => (c.id === channel.id ? channel : c)));
-      setToast(secs ? `Slow mode set to ${secs}s` : "Slow mode off");
-    } catch (e) { setToast(e instanceof Error ? e.message : "Could not update slow mode"); }
-  }
-
-  async function toggleAnnouncement() {
-    const ch = channels.find((c) => c.id === active);
-    const next = ch?.kind === "announcement" ? "text" : "announcement";
-    try {
-      const { channel } = await setChannelKind(tokenRef.current, active, next);
-      setChannels((prev) => prev.map((c) => (c.id === channel.id ? channel : c)));
-      setToast(next === "announcement" ? "Channel set to announcements" : "Channel set to text");
-    } catch (e) { setToast(e instanceof Error ? e.message : "Could not update channel"); }
-  }
-
-  function sendMessage() {
-    const socket = socketRef.current;
-    if (!user?.emailVerified) { setToast("Verify your email to start chatting."); return; }
-    if (!socket || !draft.trim() || !activeRef.current) return;
-    socket.send(JSON.stringify({ type: "message.send", channelId: activeRef.current, content: draft.trim() } satisfies ClientMessage));
-    setDraft("");
+  function typingNow() {
+    const now = Date.now();
+    if (now - lastTypingSent.current > 2500) { lastTypingSent.current = now; wsSend({ type: "typing", channelId: activeRef.current }); }
   }
 
   const activeName = channels.find((c) => c.id === active)?.name ?? "general";
-  const onlineIds = new Set(online.map((o) => o.userId));
-  const offlineMembers = roster.filter((m) => !onlineIds.has(m.id));
   const activeChannel = channels.find((c) => c.id === active);
+  const parent = activeChannel?.parentId ? channels.find((c) => c.id === activeChannel.parentId) : undefined;
+  const channelTitle = parent ? activeName : `#${activeName}`;
+  const threads = channels.filter((c) => c.kind === "thread" && c.parentId === active);
   const isAnnouncement = activeChannel?.kind === "announcement";
-  const canPost = !!user?.emailVerified && !(isAnnouncement && user?.role !== "admin");
+  const canPost = !!user?.emailVerified && !!activeChannel && canPostIn(perms, { kind: activeChannel.kind, visibility: activeChannel.visibility ?? "public" });
+  const canThread = canPost && activeChannel?.kind !== "thread";
+  const byId = new Map(roster.map((r) => [r.id, r]));
   const can = (key: string) => hasPerm(perms, key);
   const isStaff = permIsStaff(perms);
+  const withMembers = showMembers && !!nest && !nest.closed && path !== "/aviary";
+  const inAviary = path === "/aviary" && aviaryStaff;
 
   const resetToken = window.location.pathname.startsWith("/reset")
     ? new URLSearchParams(window.location.search).get("token")
@@ -1366,8 +1453,8 @@ export function App() {
       onResend={async () => { try { await resendVerification(user.email); setToast("Verification email sent."); } catch { setToast("Could not send right now."); } }}
       onLogout={() => { localStorage.removeItem("sparrow.token"); setUser(null); everConnectedRef.current = false; navigate("/login"); }} />;
   }
-  if (user && user.emailVerified && rulesRequired) {
-    return <RulesGate rules={rulesText}
+  if (user && user.emailVerified && rulesRequired && !inAviary) {
+    return <RulesGate nest={nest?.name ?? "this nest"} rules={rulesText} others={nests.filter((n) => n.id !== nestId && !n.closed)} onGo={(n) => void enterNest(n)}
       onAgree={async () => { try { await acceptRules(tokenRef.current); setRulesRequired(false); } catch { setToast("Could not record that. Try again."); } }}
       onLogout={() => { localStorage.removeItem("sparrow.token"); setUser(null); everConnectedRef.current = false; navigate("/login"); }} />;
   }
@@ -1458,36 +1545,50 @@ export function App() {
   }
 
   return (
-    <div className="app">
+    <div className={withMembers ? "app with-members" : "app"}>
       {!connected && <div className="reconnect-bar">Reconnecting to Sparrow...</div>}
-      <nav className="rail">
-        <img className="rail-logo" src={`/sparrow-symbol.svg?v=${APP_COMMIT}`} alt="Sparrow" />
-        <button className="rail-ws active" title="Sparrow">S</button>
-        <button className="rail-add" title="Add a space">+</button>
-      </nav>
+      <NestRail nests={rail} active={nestId} open={navOpen} aviary={aviaryStaff ? aviaryReports : null} aviaryOpen={inAviary}
+        onPick={(id) => { if (inAviary) navigate("/"); const n = nests.find((x) => x.id === id); if (n && id !== nestId) void enterNest(n); else if (inAviary) setNavOpen(false); }}
+        onAdd={() => { setNavOpen(false); setAddNest({ code: "" }); }} onAviary={() => { setNavOpen(false); navigate("/aviary"); }} />
       <aside className={navOpen ? "sidebar open" : "sidebar"}>
         <div className="sidebar-head">
-          <span className="ws-name">Sparrow</span><span className="beta-badge">Beta</span>
+          {nest ? (
+            <div className="pin-anchor nest-anchor">
+              <button className="ws-name" aria-haspopup="menu" aria-expanded={nestMenu} title={nest.name} onClick={() => setNestMenu((v) => !v)}><span>{nest.name}</span><span className="caret" aria-hidden="true">&#8964;</span></button>
+              {nestMenu && (
+                <>
+                  <div className="pop-backdrop" onClick={() => setNestMenu(false)} />
+                  <div className="nest-menu" role="menu">
+                    {can("manage_invites") && <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setNestDialog("invite"); }}>Invite people</button>}
+                    {isStaff && <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setShowAdmin(true); }}>Staff tools</button>}
+                    <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setNestDialog("settings"); }}>{nest.owner || can("manage_nest") ? "Nest settings" : "Leave nest"}</button>
+                  </div>
+                </>
+              )}
+            </div>
+          ) : <span className="ws-name">Sparrow</span>}
           <div className="head-actions">
-            <button className="ghost icon" title="Search" onClick={() => { setSearchResults([]); setSearchQ(""); setSearched(false); setShowSearch(true); }}><IconSearch /></button>
+            {nest && !nest.closed && <button className="ghost icon" title="Search" onClick={() => setShowSearch(true)}><IconSearch /></button>}
             {isStaff && <button className="ghost icon has-badge" title="Staff tools" onClick={() => setShowAdmin(true)}><IconShield />{reportCount > 0 && <span className="report-badge">{reportCount}</span>}</button>}
-            <button className="ghost icon" title={theme === "dark" ? "Light mode" : "Dark mode"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <IconSun /> : <IconMoon />}</button>
           </div>
         </div>
-        <div className="section-label">
+        {nest && !nest.closed && <div className="section-label">
           <span>Text channels</span>
-          <button className="add-ch" title="Create channel" onClick={() => { setShowAdd((v) => !v); setAddError(""); }}>+</button>
-        </div>
+          {can("manage_channels") && <button className="add-ch" title="Create channel" aria-label="Create channel" onClick={() => { setShowAdd((v) => !v); setAddError(""); }}>+</button>}
+        </div>}
         {(() => {
-          const renderCh = (c: Channel) => (
-            <div key={c.id} className={c.id === active ? "channel active" : "channel"} onClick={() => joinChannel(c.id)}>
-              <span className="ch-name">{c.kind === "announcement" ? "\u{1F4E3}" : "#"} {c.name}</span>
-              {c.visibility === "staff" && <span className="ch-lock" title="Staff only">🔒</span>}
-              {unread[c.id] ? <span className="badge">{unread[c.id]}</span> : null}
-            </div>
+          const row = (c: Channel) => (
+            <button key={c.id} className={`channel${c.id === active && !inAviary ? " active" : ""}${c.unread ? " unread" : ""}${c.kind === "thread" ? " thread" : ""}`} onClick={() => { if (inAviary) navigate("/"); setNavOpen(false); joinChannel(c.id); }}>
+              <span className="ch-name">{c.kind === "thread" ? <IconThread /> : c.kind === "announcement" ? "\u{1F4E3}" : "#"} {c.name}</span>
+              {c.visibility === "staff" && c.kind !== "thread" && <span className="ch-lock" title="Staff only">🔒</span>}
+              {c.mentions ? <span className="badge" title={`${c.mentions} mentions`}>{c.mentions > 99 ? "99+" : c.mentions}</span> : null}
+            </button>
           );
-          const ungrouped = channels.filter((c) => !((c.category ?? "").trim()));
-          const allCats = Array.from(new Set(channels.map((c) => (c.category ?? "").trim()).filter(Boolean)));
+          // Quiet threads stay out of the way; the thread button lists them all.
+          const renderCh = (c: Channel) => [row(c), ...channels.filter((t) => t.parentId === c.id && (t.id === active || t.unread || t.mentions)).map(row)];
+          const tops = channels.filter((c) => c.kind !== "thread");
+          const ungrouped = tops.filter((c) => !((c.category ?? "").trim()));
+          const allCats = Array.from(new Set(tops.map((c) => (c.category ?? "").trim()).filter(Boolean)));
           const systemCats = allCats.filter((c) => c === "System");
           const otherCats = allCats.filter((c) => c !== "System").sort((a, b) => a.localeCompare(b));
           const renderCat = (cat: string) => (
@@ -1496,7 +1597,7 @@ export function App() {
                 <span className={collapsedCats[cat] ? "cat-caret collapsed" : "cat-caret"}>›</span>
                 <span>{cat}</span>
               </button>
-              {!collapsedCats[cat] && channels.filter((c) => (c.category ?? "").trim() === cat).map(renderCh)}
+              {tops.filter((c) => (c.category ?? "").trim() === cat && (!collapsedCats[cat] || c.unread || c.id === active)).map(renderCh)}
             </div>
           );
           return (
@@ -1510,73 +1611,59 @@ export function App() {
         {channelsError && channels.length === 0 && (
           <div className="ch-reload">
             <span className="muted small">Couldn't load channels.</span>
-            <button className="link small" onClick={() => { if (tokenRef.current) void syncChannels(tokenRef.current); }}>Retry</button>
+            <button className="link small" onClick={() => { if (tokenRef.current) void syncNests().then(() => syncChannels(tokenRef.current)); }}>Retry</button>
           </div>
-        )}
-        <div className="section-label"><span>Online ({online.length})</span></div>
-        <ul className="members">
-          {online.map((p) => (
-            <li key={p.userId} onContextMenu={(e) => openUserCtx(e, p.userId, p.displayName)}><Avatar name={p.displayName} size={28} /><span className="dot" />{p.displayName}</li>
-          ))}
-        </ul>
-        {offlineMembers.length > 0 && (
-          <>
-            <div className="section-label"><span>Offline ({offlineMembers.length})</span></div>
-            <ul className="members offline">
-              {offlineMembers.map((m) => (
-                <li key={m.id} onContextMenu={(e) => openUserCtx(e, m.id, m.displayName)}><Avatar name={m.displayName} size={28} />{m.displayName}</li>
-              ))}
-            </ul>
-          </>
         )}
         <div className="me">
-          <Avatar name={me} size={32} />
+          <button className="avatar-btn" title="Set your status" aria-label="Set your status" onClick={() => setShowStatus(true)}><Avatar name={me} url={byId.get(user?.id ?? "")?.avatarUrl} size={32} status={status.status} /></button>
           <div className="me-info">
             <span className="me-name">{me}</span>
-            <span className="me-sub">{user?.username ? `@${user.username}` : "Local account"}</span>
+            <span className="me-sub">{status.custom ?? (user?.username ? `@${user.username}` : "Local account")}</span>
           </div>
+          <button className="ghost icon" title={theme === "dark" ? "Light mode" : "Dark mode"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <IconSun /> : <IconMoon />}</button>
           <button className="ghost me-edit" title="Profile" onClick={openSettings}>Edit</button>
+          {showStatus && <StatusPicker status={status.status} custom={status.custom} onSave={saveStatus} onClose={() => setShowStatus(false)} />}
         </div>
         <div className="app-foot">
           <button className="link" onClick={() => navigate("/terms")}>Terms</button> · <button className="link" onClick={() => navigate("/privacy")}>Privacy</button>
-          <div>Beta · v{APP_VERSION} · {APP_COMMIT} · © {new Date().getFullYear()} Anchorlight</div>
+          <div><span className="beta-badge">Beta</span> v{APP_VERSION} · {APP_COMMIT} · © {new Date().getFullYear()} Anchorlight</div>
         </div>
       </aside>
       {navOpen && <div className="nav-backdrop" onClick={() => setNavOpen(false)} />}
-      <main className="main">
+      {inAviary && user ? <Aviary token={tokenRef.current} me={{ id: user.id, appRole: user.appRole ?? "member" }} onReports={setAviaryReports} onMenu={() => setNavOpen(true)} onClose={() => navigate("/")} />
+        : nestsReady && (!nest || nest.closed) ? <NoNest nest={nest} onAdd={() => setAddNest({ code: "" })} onMenu={() => setNavOpen(true)} /> : <main className="main">
         <header className="channel-head">
           <div className="channel-head-left">
             <button className="nav-toggle" aria-label="Menu" onClick={() => setNavOpen(true)}>&#9776;</button>
-            <span className="channel-title"># {activeName}</span>
+            {parent && <button className="link crumb" onClick={() => joinChannel(parent.id)}># {parent.name}</button>}
+            <span className="channel-title">{parent ? activeName : `# ${activeName}`}</span>
+            {activeChannel?.topic && <span className="channel-topic" title={activeChannel.topic}>{activeChannel.topic}</span>}
           </div>
           <div className="channel-head-right">
             {isAnnouncement && <span className="slow-tag">announcement</span>}
-            {can("manage_channels") && <button className="ghost icon" title={isAnnouncement ? "Make text channel" : "Make announcement channel"} onClick={toggleAnnouncement}><IconMegaphone /></button>}
+            {!!activeChannel?.slowMode && <span className="slow-tag">slow {activeChannel.slowMode}s</span>}
+            {parent && activeChannel?.parentMessageId && <button className="ghost" onClick={() => openMessage(parent.id, activeChannel.parentMessageId!)}>View original</button>}
+            {!parent && (
+              <div className="pin-anchor">
+                <button className="ghost icon" title="Threads" aria-label="Threads" onClick={() => setShowThreads((v) => !v)}><IconThread /></button>
+                {showThreads && (
+                  <>
+                    <div className="pop-backdrop" onClick={() => setShowThreads(false)} />
+                    <div className="pin-pop">
+                      <div className="pin-pop-head">Threads in {channelTitle}</div>
+                      {threads.length ? <ul className="switch-list">{threads.map((t) => <li key={t.id}><button onClick={() => joinChannel(t.id)}><span>{t.name}</span>{!!t.unread && <span className="muted small">{t.unread} new</span>}</button></li>)}</ul>
+                        : <p className="muted small">No threads yet. Start one from any message to keep a side conversation together.</p>}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
             <div className="pin-anchor">
-              <button className="ghost icon" title="Pinned messages" onClick={openPins}><IconPin /></button>
-              {showPins && (
-                <>
-                  <div className="pop-backdrop" onClick={() => setShowPins(false)} />
-                  <div className="pin-pop" onClick={(e) => e.stopPropagation()}>
-                    <div className="pin-pop-head">Pinned in #{activeName}</div>
-                    {pins.length === 0 ? <p className="muted small">No pinned messages yet.</p> : (
-                      <ul className="pin-list">
-                        {pins.map((pm) => (
-                          <li key={pm.id}>
-                            <div className="pin-head"><span className="author">{pm.authorName}</span><span className="time">{timeOf(pm.createdAt)}</span></div>
-                            <div className="content">{renderRich(pm.content, user?.username ?? null)}</div>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                </>
-              )}
+              <button className="ghost icon" title="Pinned messages" aria-label="Pinned messages" onClick={() => setShowPins((v) => !v)}><IconPin /></button>
+              {showPins && <PinsPopover token={tokenRef.current} channelId={active} name={channelTitle} onOpen={(id) => openMessage(active, id)} onClose={() => setShowPins(false)} />}
             </div>
-            {(channels.find((c) => c.id === active)?.slowMode ?? 0) > 0 && <span className="slow-tag">slow {channels.find((c) => c.id === active)?.slowMode}s</span>}
-            {can("manage_channels") && <button className="ghost icon" title="Slow mode" onClick={setSlowModeFor}><IconClock /></button>}
-            {can("manage_channels") && <button className="ghost icon" title="Manage channel" onClick={manageChannel}><IconGear /></button>}
-            <span className="channel-meta">Self-hosted community</span>
+            {can("manage_channels") && activeChannel && <button className="ghost icon" title="Channel settings" aria-label="Channel settings" onClick={() => setManage(activeChannel)}><IconGear /></button>}
+            <button className={showMembers ? "ghost icon on" : "ghost icon"} title="The flock: who is in this nest" aria-label="Members" aria-pressed={showMembers} onClick={() => setShowMembers((v) => !v)}><IconPeople /></button>
           </div>
         </header>
         {user && user.emailVerified === false && (
@@ -1586,69 +1673,13 @@ export function App() {
             {verifyMsg && <span className="muted">{verifyMsg}</span>}
           </div>
         )}
-        <div className="messages">
-          {messages.map((m, i) => {
-            if (m.system) {
-              return <div className="sys-msg" key={m.id}><span className="sys-arrow">&#8594;</span><span className="sys-text">{m.content}</span><span className="sys-time">{timeOf(m.createdAt)}</span></div>;
-            }
-            if (ignored.includes(m.authorId)) {
-              return <div className="msg ignored-msg" key={m.id}><span className="muted small">Message hidden.</span> <button className="link small" onClick={() => toggleIgnore(m.authorId)}>Show {m.authorName}</button></div>;
-            }
-            const prev = messages[i - 1];
-            const grouped = i > 0 && prev?.authorId === m.authorId && !prev?.system;
-            return (
-              <div className={`${grouped ? "msg grouped" : "msg"}${mentionsMe(m.content, user?.username ?? null) ? " mention-hit" : ""}`} key={m.id} onContextMenu={(e) => openMessageCtx(e, m)}>
-                {grouped ? <div className="msg-gutter" /> : <Avatar name={m.authorName} />}
-                <div className="msg-body">
-                  {!grouped && (
-                    <div className="msg-head">
-                      <button className="author author-link" onClick={() => openUserProfile(m.authorId)} onContextMenu={(e) => openUserCtx(e, m.authorId, m.authorName)}>{m.authorName}</button>
-                      <span className="time">{timeOf(m.createdAt)}</span>
-                      {m.pinned && <span className="pin-tag">pinned</span>}
-                    </div>
-                  )}
-                  {editingId === m.id ? (
-                    <div className="edit-box">
-                      <input className="input" autoFocus value={editDraft}
-                        onChange={(e) => setEditDraft(e.target.value)}
-                        onKeyDown={(e) => { if (e.key === "Enter") saveEdit(m); if (e.key === "Escape") setEditingId(""); }} />
-                      <div className="edit-actions">
-                        <button className="msg-act" onClick={() => saveEdit(m)}>Save</button>
-                        <button className="msg-act" onClick={() => setEditingId("")}>Cancel</button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="content">{renderRich(m.content, user?.username ?? null)}{m.editedAt && <span className="edited"> (edited)</span>}</div>
-                  )}
-                  {m.reactions && m.reactions.length > 0 && (
-                    <div className="reactions">
-                      {m.reactions.map((r) => (
-                        <button key={r.emoji} className={`reaction${user && r.userIds.includes(user.id) ? " mine" : ""}`} onClick={() => react(m, r.emoji)}>
-                          <span>{r.emoji}</span><span className="reaction-n">{r.count}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <div className="msg-actions">
-                  <button className="msg-act" title="React" onClick={() => setPickerFor(pickerFor === m.id ? "" : m.id)}><IconSmile /></button>
-                  {can("manage_messages") && <button className="msg-act" title={m.pinned ? "Unpin" : "Pin"} onClick={() => togglePin(m)}><IconPin /></button>}
-                  {m.authorId === user?.id
-                    ? <button className="msg-act" title="Edit" onClick={() => startEdit(m)}><IconPencil /></button>
-                    : <button className="msg-act" title="Report" onClick={() => reportMessage(m)}><IconFlag /></button>}
-                  {m.authorId !== user?.id && <button className="msg-act" title="Ignore this person" onClick={() => toggleIgnore(m.authorId)}><IconEyeOff /></button>}
-                  {(m.authorId === user?.id || can("manage_messages")) && <button className="msg-act danger" title="Delete" onClick={() => deleteMsg(m)}><IconTrash /></button>}
-                </div>
-                {pickerFor === m.id && (
-                  <div className="emoji-picker">
-                    {REACT_EMOJI.map((e) => <button key={e} onClick={() => react(m, e)}>{e}</button>)}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-          <div ref={endRef} />
-        </div>
+        <MessageList messages={messages} me={user ? { id: user.id, username: user.username } : null} canManage={can("manage_messages")} ignored={ignored}
+          look={(id) => ({ color: byId.get(id)?.roleColor ?? null, avatarUrl: byId.get(id)?.avatarUrl ?? null })}
+          hasMore={more.older} hasNewer={more.newer} dividerId={divider} target={target} atBottom={atBottom} editingId={editingId} canThread={canThread}
+          intro={parent ? `This is the start of the thread "${activeName}".` : `This is the start of #${activeName}.`}
+          onOlder={() => void loadPage("before")} onNewer={() => void loadPage("after")} onBottom={markRead} onPresent={toPresent} onJump={(id) => void showAround(active, id)}
+          onEditStart={(m) => setEditingId(m.id)} onEditDone={finishEdit} onReact={react} onReply={replyTo} onThread={openThread}
+          onReport={(m) => void reportMessage(m)} onDelete={deleteMsg} onUnignore={toggleIgnore} onMenu={openMessageCtx} onUserMenu={openUserCtx} onProfile={(id) => void openUserProfile(id)} />
         {Object.keys(typing).length > 0 && <div className="typing-line">{typingLabel(Object.values(typing))}</div>}
         {mutedNotice && (
           <div className="muted-banner">
@@ -1656,21 +1687,12 @@ export function App() {
             <span>{mutedNotice}</span>
           </div>
         )}
-        <div className="composer">
-          <input className="input" disabled={!canPost}
-            placeholder={canPost ? `Message #${activeName}` : (!user?.emailVerified ? "Verify your email to start chatting" : "Only staff can post in this channel")} value={draft}
-            onChange={(e) => {
-              setDraft(e.target.value);
-              const now = Date.now();
-              if (now - lastTypingSent.current > 2500 && socketRef.current && activeRef.current) {
-                lastTypingSent.current = now;
-                socketRef.current.send(JSON.stringify({ type: "typing", channelId: activeRef.current } satisfies ClientMessage));
-              }
-            }}
-            onKeyDown={(e) => e.key === "Enter" && sendMessage()} />
-          <button className="button" onClick={sendMessage} disabled={!canPost}>Send</button>
-        </div>
-      </main>
+        {active && <Composer key={`${active}:${composerKey}`} channelId={active} token={tokenRef.current} roster={roster} mayPingAll={can("mention_everyone")} disabled={!canPost}
+          placeholder={canPost ? `Message ${channelTitle}` : !user?.emailVerified ? "Verify your email to start chatting" : "Only staff can post in this channel"}
+          onSend={sendMessage} onTyping={typingNow} onProblem={setToast}
+          onEditLast={() => { const last = [...messages].reverse().find((m) => m.authorId === user?.id && !m.system); if (last) setEditingId(last.id); }} />}
+      </main>}
+      {withMembers && <MemberPanel roster={roster} online={online} onProfile={(id) => void openUserProfile(id)} onMenu={openUserCtx} onClose={() => setShowMembers(false)} />}
 
       {toast && <div className="toast">{toast}</div>}
       {ctx && (
@@ -1682,32 +1704,21 @@ export function App() {
           </div>
         </div>
       )}
-      {showAdmin && user && <AdminPanel token={tokenRef.current} perms={perms} onClose={() => setShowAdmin(false)} />}
-      {showSearch && (
-        <div className="modal-backdrop" onClick={() => setShowSearch(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3 className="modal-title">Search messages</h3>
-            <div className="inline">
-              <input className="input" autoFocus placeholder="Search across channels..." value={searchQ}
-                onChange={(e) => setSearchQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && doSearch()} />
-              <button className="button" onClick={doSearch} disabled={searching}>{searching ? "..." : "Search"}</button>
-            </div>
-            {searchResults.length === 0 ? (
-              <p className="muted small">{searched ? "No matches." : "Type at least two characters and press Enter."}</p>
-            ) : (
-              <ul className="search-list">
-                {searchResults.map((r) => (
-                  <li key={r.id} onClick={() => { joinChannel(r.channelId); setShowSearch(false); }}>
-                    <div className="search-meta"># {r.channelName} · {r.authorName} · {timeOf(r.createdAt)}</div>
-                    <div className="search-snippet">{r.content}</div>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <button className="link center" onClick={() => setShowSearch(false)}>Close</button>
-          </div>
-        </div>
-      )}
+      {showAdmin && user && <AdminPanel token={tokenRef.current} perms={perms} owner={!!nest?.owner} onClose={() => setShowAdmin(false)} />}
+      {addNest && <AddNest token={tokenRef.current} code={addNest.code} canCreate={canStartNest} onClose={() => setAddNest(null)}
+        onDone={(id) => { setAddNest(null); if (inAviary) navigate("/"); void syncNests(id); }} />}
+      {nestDialog === "invite" && nest && <InviteDialog token={tokenRef.current} nest={nest} onClose={() => setNestDialog(null)} />}
+      {nestDialog === "settings" && nest && <NestSettings token={tokenRef.current} nest={nest} roster={roster} myId={user?.id ?? ""} canEdit={can("manage_nest")} onDone={(text) => { setToast(text); void syncNests(); }}
+        onGone={(text) => { nestRef.current = { id: "", closed: false }; void syncNests().then(() => setToast(text)); }} onClose={() => setNestDialog(null)} />}
+      {showSearch && <SearchDialog token={tokenRef.current} onOpen={openMessage} onClose={() => setShowSearch(false)} />}
+      {showSwitch && <QuickSwitcher channels={channels} onPick={joinChannel} onClose={() => setShowSwitch(false)} />}
+      {manage && <ChannelSettings token={tokenRef.current} channel={manage} channels={channels} canStaff={can("view_staff_channels")} onDone={setToast}
+        onDeleted={() => { setToast(manage.kind === "thread" ? "Thread deleted." : "Channel deleted."); const next = channels.find((c) => c.id === manage.parentId) ?? channels.find((c) => c.name === "general" && c.kind !== "thread"); setChannels((prev) => prev.filter((c) => c.id !== manage.id && c.parentId !== manage.id)); if (next) joinChannel(next.id); }}
+        onClose={() => setManage(null)} />}
+      {threadFrom && <ThreadDialog suggestion={threadFrom.content.split("\n")[0]!.slice(0, 60)} onCreate={(name) => startThread(threadFrom, name)} onClose={() => setThreadFrom(null)} />}
+      <datalist id="sp-cat-list">
+        {Array.from(new Set(channels.map((c) => (c.category ?? "").trim()).filter((v) => v && v !== "System"))).map((cat) => <option key={cat} value={cat} />)}
+      </datalist>
 
       {showAdd && (
         <div className="modal-backdrop" onClick={closeAdd}>
@@ -1731,11 +1742,6 @@ export function App() {
               <input className="input" placeholder="Optional" list="sp-cat-list" value={newChCat}
                 onChange={(e) => setNewChCat(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") addChannel(); if (e.key === "Escape") closeAdd(); }} />
-              <datalist id="sp-cat-list">
-                {Array.from(new Set(channels.map((c) => (c.category ?? "").trim()).filter((v) => v && v !== "System"))).map((cat) => (
-                  <option key={cat} value={cat} />
-                ))}
-              </datalist>
             </label>
             {can("view_staff_channels") && (
               <label className="staff-toggle"><input type="checkbox" checked={newChStaff} onChange={(e) => setNewChStaff(e.target.checked)} /> Staff only</label>
@@ -1750,6 +1756,17 @@ export function App() {
         <div className="modal-backdrop" onClick={() => setShowSettings(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <h3 className="modal-title">Profile</h3>
+            <div className="avatar-edit">
+              <Avatar name={me} url={byId.get(user?.id ?? "")?.avatarUrl} size={64} />
+              <label className="ghost file-label">Change picture<input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void changeAvatar(f); }} /></label>
+              {byId.get(user?.id ?? "")?.avatarUrl && <button className="link small" onClick={() => void changeAvatar(null)}>Remove</button>}
+            </div>
+            {"Notification" in window && (
+              <div className="notify-row"><span className="small">Desktop notifications when someone mentions you</span>
+                {notify === "granted" ? <span className="muted small">On</span> : notify === "denied" ? <span className="muted small">Blocked in your browser settings</span>
+                  : <button className="ghost" onClick={async () => setNotify(await Notification.requestPermission())}>Turn on</button>}
+              </div>
+            )}
             <label className="field">
               <span>Display name</span>
               <div className="inline">
@@ -1764,10 +1781,6 @@ export function App() {
                 <button className="button" onClick={saveUsername}>Save</button>
               </div>
               <p className="muted small">Changeable once every 30 days. When you change it, your old username is locked for 30 days.</p>
-            </label>
-            <label className="field">
-              <span>Pronouns</span>
-              <input className="input" value={sPronouns} onChange={(e) => setSPronouns(e.target.value)} placeholder="e.g. she/her, they/them" />
             </label>
             <label className="field">
               <span>Timezone</span>
@@ -1788,15 +1801,14 @@ export function App() {
         <div className="modal-backdrop" onClick={() => setViewProfile(null)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <div className="profile-head">
-              <Avatar name={viewProfile.displayName} size={56} />
+              <Avatar name={viewProfile.displayName} url={viewProfile.avatarUrl} size={56} status={online.find((o) => o.userId === viewProfile.id)?.status ?? "offline"} />
               <div>
                 <h3 className="profile-name">{viewProfile.displayName}</h3>
                 {viewProfile.username && <p className="muted small profile-handle">@{viewProfile.username}</p>}
               </div>
             </div>
             <div className="profile-tags">
-              {viewProfile.role !== "member" && <span className="tag">{viewProfile.role}</span>}
-              {viewProfile.pronouns && <span className="tag">{viewProfile.pronouns}</span>}
+              {viewProfile.role !== "member" && <span className="tag">{byId.get(viewProfile.id)?.roleLabel ?? viewProfile.role}</span>}
               {viewProfile.timezone && <span className="tag">{viewProfile.timezone}</span>}
             </div>
             {viewProfile.bio && <p className="profile-bio">{viewProfile.bio}</p>}

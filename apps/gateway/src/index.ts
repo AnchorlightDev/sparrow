@@ -1,17 +1,26 @@
 import { WebSocketServer, WebSocket } from "ws";
-import { and, desc, eq, isNull, inArray } from "drizzle-orm";
-import { db, messages, users, messageReactions, channels, blockedWords, workspaces } from "@sparrow/db";
+import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import {
+  db, client, attachments, blockedWords, channels, memberships, messageReactions, messages, readStates, users, workspaces,
+  groupReactions, loadAccess, loadMessage, loadMessages, threadSummary, type Access
+} from "@sparrow/db";
 import { verifyToken } from "@sparrow/shared/token";
-import type { ClientMessage, ServerMessage, PresenceEntry, ChatMessage, ReactionCount } from "@sparrow/shared";
-import { containsBlockedWord, joinMessage } from "@sparrow/shared";
+import type { BusEvent, ClientMessage, PresenceEntry, PresenceStatus, ServerMessage } from "@sparrow/shared";
+import {
+  BUS_CHANNEL, MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, PRESENCE_STATUSES,
+  canPostIn, canViewChannel, containsBlockedWord, hasPerm, joinMessage, parseMentions
+} from "@sparrow/shared";
 
 // Realtime gateway: verify the signed token from the API, track presence and
 // the channel each client is viewing, persist messages to Postgres, and deliver
-// history and live messages per channel.
+// history and live messages per channel. Every action looks the channel up in
+// the database: ids sent by a client are never trusted to be ones it may use.
+// What a person may do depends on the nest the channel is in, so always go
+// through permsIn, canSee and mayPost rather than reading a role directly.
 
 const PORT = Number(process.env.GATEWAY_PORT ?? 3002);
 const SECRET = process.env.GATEWAY_TOKEN_SECRET ?? "dev-secret";
-const HISTORY_LIMIT = 50;
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 // Never let a stray DB error or rejected promise crash the gateway and drop
 // every client into a reconnect loop.
@@ -22,302 +31,431 @@ interface Session {
   socket: WebSocket;
   userId: string;
   displayName: string;
-  role: string;
+  nests: Map<string, Access>; // by nest id, including ones they are banned from
+  status: PresenceStatus;
+  customStatus: string | null;
+  idle: boolean;
   channelId: string | null;
 }
+type Channel = typeof channels.$inferSelect;
 
 const sessions = new Map<WebSocket, Session>();
 const lastSend = new Map<string, number>();
 
-let bannedWordCache: string[] = [];
-let rulesUpdatedAtCache = 0;
-let rulesExistCache = false;
-async function refreshBannedWords(): Promise<void> {
-  try { const rows = await db.select({ word: blockedWords.word }).from(blockedWords); bannedWordCache = rows.map((r) => r.word); }
-  catch (err) { console.error("[sparrow] word list refresh failed", err); }
-  try {
-    const [ws] = await db.select({ rules: workspaces.rules, rulesUpdatedAt: workspaces.rulesUpdatedAt }).from(workspaces).where(eq(workspaces.slug, "main")).limit(1);
-    rulesExistCache = !!(ws?.rules && ws.rules.trim());
-    rulesUpdatedAtCache = ws?.rulesUpdatedAt ? ws.rulesUpdatedAt.getTime() : 0;
-  } catch (err) { console.error("[sparrow] rules refresh failed", err); }
-}
-void refreshBannedWords();
-setInterval(() => void refreshBannedWords(), 20000);
+// ---------- cached settings ----------
+let blockedEverywhere: string[] = [];
+let blockedIn = new Map<string, string[]>();
+let rulesUpdatedAt = new Map<string, number>(); // nests with rules, and when they last changed
 
+async function refreshSettings(): Promise<void> {
+  try {
+    const [words, nests] = await Promise.all([
+      db.select({ word: blockedWords.word, nest: blockedWords.workspaceId }).from(blockedWords),
+      db.select({ id: workspaces.id, rules: workspaces.rules, at: workspaces.rulesUpdatedAt }).from(workspaces)
+    ]);
+    blockedEverywhere = words.filter((w) => !w.nest).map((w) => w.word);
+    blockedIn = new Map(nests.map((n) => [n.id, words.filter((w) => w.nest === n.id).map((w) => w.word)]));
+    rulesUpdatedAt = new Map(nests.filter((n) => n.rules?.trim()).map((n) => [n.id, n.at?.getTime() ?? 1]));
+    await refreshAccess();
+  } catch (err) { console.error("[sparrow] settings refresh failed", err); }
+}
+
+// Reload what connected people may do. Runs after every change the API reports,
+// and on a timer in case one was missed.
+async function refreshAccess(only?: string): Promise<void> {
+  const ids = only ? [only] : [...new Set([...sessions.values()].map((s) => s.userId))];
+  const rows = await loadAccess({ userIds: ids });
+  for (const s of sessions.values()) if (ids.includes(s.userId)) s.nests = new Map(rows.filter((r) => r.userId === s.userId).map((r) => [r.workspaceId, r]));
+}
+
+const isBlocked = (text: string, nest: string) => containsBlockedWord(text, [...blockedEverywhere, ...(blockedIn.get(nest) ?? [])]);
+
+// ---------- access ----------
+const inNest = (s: Session, nest: string) => !!s.nests.get(nest)?.active;
+const permsIn = (s: Session, ch: { workspaceId: string }) => s.nests.get(ch.workspaceId)?.perms ?? [];
+const canSee = (s: Session, ch: Channel) => inNest(s, ch.workspaceId) && canViewChannel(permsIn(s, ch), ch);
+const mayPost = (s: Session, ch: Channel) => canSee(s, ch) && canPostIn(permsIn(s, ch), ch);
+
+// ---------- sending ----------
 function send(socket: WebSocket, msg: ServerMessage) {
   if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(msg));
 }
-
-function broadcast(msg: ServerMessage) {
-  for (const { socket } of sessions.values()) send(socket, msg);
+function broadcast(msg: ServerMessage) { for (const { socket } of sessions.values()) send(socket, msg); }
+function toNest(nest: string, msg: ServerMessage) { for (const s of sessions.values()) if (inNest(s, nest)) send(s.socket, msg); }
+function toChannel(channelId: string, msg: ServerMessage, except?: WebSocket) {
+  for (const s of sessions.values()) if (s.channelId === channelId && s.socket !== except) send(s.socket, msg);
 }
 
-async function maybeWelcome(userId: string, displayName: string): Promise<void> {
-  try {
-    const [u] = await db.select({ welcomedAt: users.welcomedAt }).from(users).where(eq(users.id, userId)).limit(1);
-    if (u && !u.welcomedAt) await welcomeNewUser(userId, displayName);
-  } catch (err) {
-    console.error("[sparrow] welcome check failed", err);
-  }
-}
-
-async function welcomeNewUser(userId: string, displayName: string): Promise<void> {
-  try {
-    await db.update(users).set({ welcomedAt: new Date() }).where(eq(users.id, userId));
-    const [gen] = await db.select({ id: channels.id }).from(channels).where(eq(channels.name, "general")).limit(1);
-    if (!gen) return;
-    const [row] = await db.insert(messages).values({ channelId: gen.id, authorId: userId, content: joinMessage(displayName), system: true }).returning();
-    if (!row) return;
-    broadcastToChannel(gen.id, {
-      type: "message.new",
-      message: { id: row.id, channelId: gen.id, authorId: userId, authorName: displayName, content: row.content, createdAt: row.createdAt.toISOString(), system: true }
-    });
-    for (const other of sessions.values()) {
-      if (other.channelId !== gen.id) send(other.socket, { type: "channel.activity", channelId: gen.id });
+// ---------- presence ----------
+// A person with several devices is as present as their most active one.
+// Invisible people are simply left out, so nobody can tell them from offline.
+type Present = { entry: PresenceEntry; nests: string[] };
+function present(): Present[] {
+  const seen = new Map<string, Present>();
+  for (const s of sessions.values()) {
+    if (s.status === "invisible") continue;
+    const status = s.status === "online" && s.idle ? "idle" : s.status;
+    const prev = seen.get(s.userId);
+    if (!prev || (prev.entry.status === "idle" && status === "online")) {
+      seen.set(s.userId, { entry: { userId: s.userId, displayName: s.displayName, status, customStatus: s.customStatus }, nests: [...s.nests.values()].filter((n) => n.active).map((n) => n.workspaceId) });
     }
-  } catch (err) {
-    console.error("[sparrow] welcome message failed", err);
   }
-}
-
-function broadcastToChannel(channelId: string, msg: ServerMessage) {
-  for (const session of sessions.values()) {
-    if (session.channelId === channelId) send(session.socket, msg);
-  }
-}
-
-function presenceList(): PresenceEntry[] {
-  const seen = new Map<string, PresenceEntry>();
-  for (const s of sessions.values()) seen.set(s.userId, { userId: s.userId, displayName: s.displayName });
   return [...seen.values()];
 }
+// You only learn who is around in the nests you share with them.
+function sendPresence(s: Session, all = present()) {
+  send(s.socket, { type: "presence.update", online: all.filter((p) => p.entry.userId === s.userId || p.nests.some((n) => inNest(s, n))).map((p) => p.entry) });
+}
+function broadcastPresence() { const all = present(); for (const s of sessions.values()) sendPresence(s, all); }
 
-function broadcastPresence() {
-  broadcast({ type: "presence.update", online: presenceList() });
+// ---------- lookups ----------
+async function channelById(id: unknown): Promise<Channel | null> {
+  if (typeof id !== "string" || !UUID.test(id)) return null;
+  const [ch] = await db.select().from(channels).where(eq(channels.id, id)).limit(1);
+  return ch ?? null;
 }
 
-async function reactionsFor(messageId: string): Promise<ReactionCount[]> {
-  const rows = await db.select({ emoji: messageReactions.emoji, userId: messageReactions.userId }).from(messageReactions).where(eq(messageReactions.messageId, messageId));
-  const by = new Map<string, string[]>();
-  for (const r of rows) { if (!by.has(r.emoji)) by.set(r.emoji, []); by.get(r.emoji)!.push(r.userId); }
-  return [...by.entries()].map(([emoji, userIds]) => ({ emoji, count: userIds.length, userIds }));
+// A live message plus its channel, but only if this person may see it.
+async function visibleMessage(session: Session, id: unknown) {
+  if (typeof id !== "string" || !UUID.test(id)) return null;
+  const [m] = await db.select().from(messages).where(and(eq(messages.id, id), isNull(messages.deletedAt))).limit(1);
+  if (!m) return null;
+  const channel = await channelById(m.channelId);
+  return channel && canSee(session, channel) ? { message: m, channel } : null;
 }
 
-async function loadHistory(channelId: string): Promise<ChatMessage[]> {
-  const rows = await db
-    .select({
-      id: messages.id,
-      channelId: messages.channelId,
-      authorId: messages.authorId,
-      content: messages.content,
-      createdAt: messages.createdAt,
-      editedAt: messages.editedAt,
-      pinnedAt: messages.pinnedAt,
-      system: messages.system,
-      authorName: users.displayName
-    })
-    .from(messages)
-    .innerJoin(users, eq(messages.authorId, users.id))
-    .where(and(eq(messages.channelId, channelId), isNull(messages.deletedAt)))
-    .orderBy(desc(messages.createdAt))
-    .limit(HISTORY_LIMIT);
-  const ids = rows.map((r) => r.id);
-  const reacts = ids.length
-    ? await db.select({ messageId: messageReactions.messageId, emoji: messageReactions.emoji, userId: messageReactions.userId }).from(messageReactions).where(inArray(messageReactions.messageId, ids))
-    : [];
-  const byMsg = new Map<string, Map<string, string[]>>();
-  for (const r of reacts) {
-    if (!byMsg.has(r.messageId)) byMsg.set(r.messageId, new Map());
-    const em = byMsg.get(r.messageId)!;
-    if (!em.has(r.emoji)) em.set(r.emoji, []);
-    em.get(r.emoji)!.push(r.userId);
+// Why this person cannot post right now, or null if they can. Applies to
+// sending, editing and reacting alike, so a mute cannot be sidestepped.
+async function postingBlock(session: Session, nest: string): Promise<string | null> {
+  const [[u], [access]] = await Promise.all([
+    db.select({ banned: users.banned, mutedUntil: users.mutedUntil, verified: users.emailVerified }).from(users).where(eq(users.id, session.userId)),
+    loadAccess({ userIds: [session.userId], workspaceId: nest })
+  ]);
+  if (!u || u.banned) return "your account has been suspended";
+  if (!u.verified) return "please verify your email before sending messages";
+  if (!access?.active) return "that nest is not available";
+  if ((access.rulesAcceptedAt?.getTime() ?? 0) < (rulesUpdatedAt.get(nest) ?? 0)) return "please accept this nest's rules before posting";
+  if ([u.mutedUntil, access.mutedUntil].some((t) => t && t.getTime() > Date.now())) return "you are currently muted and cannot send messages";
+  return null;
+}
+
+// ---------- welcome ----------
+// Announce someone in each nest they have joined but not been welcomed to yet.
+async function maybeWelcome(session: Session): Promise<void> {
+  for (const nest of [...session.nests.values()].filter((n) => n.active && !n.welcomedAt)) {
+    try {
+      const [claimed] = await db.update(memberships).set({ welcomedAt: new Date() }).where(and(eq(memberships.userId, session.userId), eq(memberships.workspaceId, nest.workspaceId), isNull(memberships.welcomedAt))).returning();
+      if (!claimed) continue;
+      nest.welcomedAt = claimed.welcomedAt;
+      const [general] = await db.select().from(channels).where(and(eq(channels.workspaceId, nest.workspaceId), eq(channels.name, "general"), ne(channels.kind, "thread"))).limit(1);
+      if (!general) continue;
+      const [row] = await db.insert(messages).values({ channelId: general.id, authorId: session.userId, content: joinMessage(session.displayName), system: true }).returning({ id: messages.id });
+      await deliver(general, row!.id, session, new Set());
+      toNest(nest.workspaceId, { type: "roster.changed" });
+    } catch (err) { console.error("[sparrow] welcome message failed", err); }
   }
-  const toReactions = (m?: Map<string, string[]>): ReactionCount[] => m ? [...m.entries()].map(([emoji, userIds]) => ({ emoji, count: userIds.length, userIds })) : [];
-  return rows.reverse().map((r) => ({
-    id: r.id,
-    channelId: r.channelId,
-    authorId: r.authorId,
-    authorName: r.authorName,
-    content: r.content,
-    createdAt: r.createdAt.toISOString(),
-    editedAt: r.editedAt ? r.editedAt.toISOString() : null,
-    pinned: !!r.pinnedAt,
-    system: !!r.system,
-    reactions: toReactions(byMsg.get(r.id))
-  }));
 }
 
-const wss = new WebSocketServer({ port: PORT, host: "0.0.0.0" });
+// ---------- delivery ----------
+// Send a saved message to everyone looking at the channel, and an unread nudge
+// to everyone else who is allowed to know the channel exists.
+async function deliver(channel: Channel, messageId: string, author: Session, mentioned: Set<string>, nonce?: string): Promise<void> {
+  const message = await loadMessage(messageId, SECRET);
+  if (!message) return;
+  const preview = (message.content || message.attachments?.[0]?.filename || "").slice(0, 120);
+  for (const s of sessions.values()) {
+    if (!canSee(s, channel)) continue;
+    const reply = s.socket === author.socket && nonce ? { nonce } : null; // the sender always hears back, wherever they are looking
+    if (s.channelId === channel.id || reply) send(s.socket, { type: "message.new", message, ...reply });
+    else if (s.userId !== author.userId) send(s.socket, { type: "channel.activity", nestId: channel.workspaceId, channelId: channel.id, mention: mentioned.has(s.userId), authorName: message.authorName, preview });
+  }
+  if (channel.parentId && channel.parentMessageId) {
+    const thread = await threadSummary(channel.parentMessageId);
+    if (thread) toChannel(channel.parentId, { type: "message.thread", channelId: channel.parentId, messageId: channel.parentMessageId, thread });
+  }
+}
+
+// Who a message should ping, limited to people who can open the channel.
+async function resolvePings(session: Session, channel: Channel, content: string, replyAuthor: string | null): Promise<{ ids: Set<string>; pingsAll: boolean }> {
+  const found = parseMentions(content);
+  const mayPingAll = hasPerm(permsIn(session, channel), "mention_everyone");
+  const everyone = found.everyone && mayPingAll;
+  const here = found.here && mayPingAll;
+  const ids = new Set<string>();
+  if (everyone || here || found.usernames.length || replyAuthor) {
+    const online = new Set(here ? present().map((p) => p.entry.userId) : []);
+    const [people, access] = await Promise.all([
+      db.select({ id: users.id, username: users.username }).from(users).innerJoin(memberships, eq(memberships.userId, users.id)).where(and(eq(memberships.workspaceId, channel.workspaceId), eq(users.banned, false))),
+      loadAccess({ workspaceId: channel.workspaceId })
+    ]);
+    const by = new Map(access.map((a) => [a.userId, a]));
+    for (const u of people) {
+      const a = by.get(u.id);
+      const hit = everyone || online.has(u.id) || u.id === replyAuthor || (!!u.username && found.usernames.includes(u.username));
+      if (hit && u.id !== session.userId && a?.active && canViewChannel(a.perms, channel)) ids.add(u.id);
+    }
+  }
+  return { ids, pingsAll: everyone || here };
+}
+
+async function handleSend(session: Session, msg: Extract<ClientMessage, { type: "message.send" }>): Promise<void> {
+  const nonce = typeof msg.nonce === "string" ? msg.nonce.slice(0, 64) : undefined;
+  const refuse = (reason: string) => send(session.socket, { type: "error", reason, ...(nonce ? { nonce } : {}) });
+
+  const content = typeof msg.content === "string" ? msg.content.trim() : "";
+  const fileIds = [...new Set(Array.isArray(msg.attachmentIds) ? msg.attachmentIds.filter((x) => typeof x === "string" && UUID.test(x)) : [])];
+  if (!content && !fileIds.length) return refuse("write something first");
+  if (content.length > MAX_MESSAGE_LENGTH) return refuse(`messages can be up to ${MAX_MESSAGE_LENGTH} characters`);
+  if (fileIds.length > MAX_ATTACHMENTS) return refuse(`you can attach up to ${MAX_ATTACHMENTS} files`);
+
+  const channel = await channelById(msg.channelId);
+  if (!channel || !canSee(session, channel)) return refuse("that channel is not available");
+  if (!mayPost(session, channel)) return refuse("this is an announcement channel, only staff can post");
+  const block = await postingBlock(session, channel.workspaceId);
+  if (block) return refuse(block);
+  if (isBlocked(content, channel.workspaceId)) return refuse("your message contains a word that is not allowed here");
+
+  let replyAuthor: string | null = null;
+  let replyToId: string | null = null;
+  if (typeof msg.replyToId === "string" && UUID.test(msg.replyToId)) {
+    const [parent] = await db.select({ id: messages.id, authorId: messages.authorId }).from(messages)
+      .where(and(eq(messages.id, msg.replyToId), eq(messages.channelId, channel.id), isNull(messages.deletedAt)));
+    if (!parent) return refuse("the message you are replying to was deleted");
+    replyToId = parent.id;
+    if (msg.replyPing !== false) replyAuthor = parent.authorId;
+  }
+
+  if (channel.slowModeSeconds > 0 && !hasPerm(permsIn(session, channel), "manage_messages")) {
+    const key = `${session.userId}:${channel.id}`;
+    const waitMs = channel.slowModeSeconds * 1000 - (Date.now() - (lastSend.get(key) ?? 0));
+    if (waitMs > 0) return refuse(`slow mode is on, wait ${Math.ceil(waitMs / 1000)}s`);
+    lastSend.set(key, Date.now());
+  }
+
+  const pings = await resolvePings(session, channel, content, replyAuthor);
+  let id: string;
+  try {
+    id = await db.transaction(async (tx) => {
+      const [row] = await tx.insert(messages).values({ channelId: channel.id, authorId: session.userId, content, replyToId, pingsAll: pings.pingsAll }).returning({ id: messages.id });
+      if (fileIds.length) {
+        const claimed = await tx.update(attachments).set({ messageId: row!.id, position: sql`array_position(string_to_array(${fileIds.join(",")}, ',')::uuid[], ${attachments.id})` })
+          .where(and(inArray(attachments.id, fileIds), eq(attachments.uploaderId, session.userId), eq(attachments.kind, "file"), isNull(attachments.messageId)))
+          .returning({ id: attachments.id });
+        if (claimed.length !== fileIds.length) throw new Error("attachment unavailable");
+      }
+      // Posting means you have read up to here.
+      await tx.insert(readStates).values({ userId: session.userId, channelId: channel.id, lastReadAt: sql`(select created_at from messages where id = ${row!.id})` })
+        .onConflictDoUpdate({ target: [readStates.userId, readStates.channelId], set: { lastReadAt: sql`excluded.last_read_at`, mentionCount: 0 } });
+      if (pings.ids.size) {
+        await tx.insert(readStates).values([...pings.ids].map((userId) => ({ userId, channelId: channel.id, mentionCount: 1 })))
+          .onConflictDoUpdate({ target: [readStates.userId, readStates.channelId], set: { mentionCount: sql`${readStates.mentionCount} + 1` } });
+      }
+      return row!.id;
+    });
+  } catch (err) {
+    console.error("[sparrow] failed to save message", err);
+    return refuse(err instanceof Error && err.message === "attachment unavailable" ? "an attachment is no longer available, please add it again" : "could not send message");
+  }
+  await deliver(channel, id, session, pings.ids, nonce);
+}
+
+async function handle(session: Session, msg: ClientMessage): Promise<void> {
+  const { socket } = session;
+  const refuse = (reason: string) => send(socket, { type: "error", reason });
+  switch (msg.type) {
+    case "channel.join": {
+      const channel = await channelById(msg.channelId);
+      if (!channel || !canSee(session, channel)) return refuse("that channel is not available");
+      session.channelId = channel.id;
+      const [page, [state]] = await Promise.all([
+        loadMessages(channel.id, SECRET),
+        db.select({ at: readStates.lastReadAt }).from(readStates).where(and(eq(readStates.userId, session.userId), eq(readStates.channelId, channel.id)))
+      ]);
+      return send(socket, { type: "history", channelId: channel.id, messages: page.messages, hasMore: page.hasMore, lastReadAt: state?.at?.toISOString() ?? null });
+    }
+    case "channel.ack": {
+      const found = await visibleMessage(session, msg.messageId);
+      if (!found || found.channel.id !== msg.channelId) return;
+      await db.insert(readStates).values({ userId: session.userId, channelId: found.channel.id, lastReadAt: sql`(select created_at from messages where id = ${found.message.id})` })
+        .onConflictDoUpdate({ target: [readStates.userId, readStates.channelId], set: { lastReadAt: sql`greatest(${readStates.lastReadAt}, excluded.last_read_at)`, mentionCount: 0 } });
+      for (const s of sessions.values()) if (s.userId === session.userId && s.socket !== socket) send(s.socket, { type: "channel.acked", channelId: found.channel.id });
+      return;
+    }
+    case "typing": {
+      if (!session.channelId || session.channelId !== msg.channelId) return;
+      return toChannel(session.channelId, { type: "typing", channelId: session.channelId, userId: session.userId, displayName: session.displayName }, socket);
+    }
+    case "presence.ping":
+      return sendPresence(session);
+    case "presence.idle":
+      if (session.idle === !!msg.idle) return;
+      session.idle = !!msg.idle;
+      return broadcastPresence();
+    case "presence.set": {
+      if (!PRESENCE_STATUSES.includes(msg.status)) return;
+      const customStatus = typeof msg.customStatus === "string" ? msg.customStatus.trim().slice(0, 80) || null : null;
+      if (customStatus && containsBlockedWord(customStatus, blockedEverywhere)) return refuse("your status contains a word that is not allowed here");
+      await db.update(users).set({ status: msg.status, customStatus }).where(eq(users.id, session.userId));
+      for (const s of sessions.values()) if (s.userId === session.userId) { s.status = msg.status; s.customStatus = customStatus; send(s.socket, { type: "me.changed" }); }
+      return broadcastPresence();
+    }
+    case "message.delete": {
+      const found = await visibleMessage(session, msg.messageId);
+      if (!found) return;
+      if (found.message.authorId !== session.userId && !hasPerm(permsIn(session, found.channel), "manage_messages")) return refuse("you can only delete your own messages");
+      await db.update(messages).set({ deletedAt: new Date() }).where(eq(messages.id, found.message.id));
+      return toChannel(found.channel.id, { type: "message.deleted", channelId: found.channel.id, messageId: found.message.id });
+    }
+    case "message.edit": {
+      const content = typeof msg.content === "string" ? msg.content.trim() : "";
+      const found = await visibleMessage(session, msg.messageId);
+      if (!content || !found) return;
+      if (found.message.authorId !== session.userId || found.message.system) return refuse("you can only edit your own messages");
+      if (content.length > MAX_MESSAGE_LENGTH) return refuse(`messages can be up to ${MAX_MESSAGE_LENGTH} characters`);
+      const block = await postingBlock(session, found.channel.workspaceId);
+      if (block) return refuse(block);
+      if (isBlocked(content, found.channel.workspaceId)) return refuse("your message contains a word that is not allowed here");
+      const editedAt = new Date();
+      await db.update(messages).set({ content, editedAt }).where(eq(messages.id, found.message.id));
+      return toChannel(found.channel.id, { type: "message.edited", channelId: found.channel.id, messageId: found.message.id, content, editedAt: editedAt.toISOString() });
+    }
+    case "message.pin": {
+      const found = await visibleMessage(session, msg.messageId);
+      if (!found) return;
+      if (!hasPerm(permsIn(session, found.channel), "manage_messages")) return refuse("only staff can pin messages");
+      await db.update(messages).set({ pinnedAt: msg.pinned ? new Date() : null }).where(eq(messages.id, found.message.id));
+      return toChannel(found.channel.id, { type: "message.pinned", channelId: found.channel.id, messageId: found.message.id, pinned: !!msg.pinned });
+    }
+    case "message.react": {
+      const emoji = typeof msg.emoji === "string" ? msg.emoji.trim() : "";
+      if (!emoji || emoji.length > 16) return;
+      const found = await visibleMessage(session, msg.messageId);
+      if (!found) return;
+      const block = await postingBlock(session, found.channel.workspaceId);
+      if (block) return refuse(block);
+      const mine = and(eq(messageReactions.messageId, found.message.id), eq(messageReactions.userId, session.userId), eq(messageReactions.emoji, emoji));
+      const removed = await db.delete(messageReactions).where(mine).returning({ id: messageReactions.id });
+      if (!removed.length) await db.insert(messageReactions).values({ messageId: found.message.id, userId: session.userId, emoji }).onConflictDoNothing();
+      const rows = await db.select().from(messageReactions).where(eq(messageReactions.messageId, found.message.id)).orderBy(messageReactions.createdAt);
+      return toChannel(found.channel.id, { type: "message.reactions", channelId: found.channel.id, messageId: found.message.id, reactions: groupReactions(rows) });
+    }
+    case "message.send":
+      return handleSend(session, msg);
+  }
+}
+
+// ---------- events from the API ----------
+export async function onBusEvent(event: BusEvent): Promise<void> {
+  switch (event.type) {
+    case "roster": return broadcast({ type: "roster.changed" });
+    case "settings": return refreshSettings();
+    case "message.removed": return toChannel(event.channelId, { type: "message.deleted", channelId: event.channelId, messageId: event.messageId });
+    case "thread": {
+      const thread = await threadSummary(event.messageId);
+      if (thread) toChannel(event.channelId, { type: "message.thread", channelId: event.channelId, messageId: event.messageId, thread });
+      return;
+    }
+    case "channels":
+      await leaveHidden();
+      return toNest(event.nestId, { type: "channels.changed" });
+    case "roles":
+      await refreshAccess();
+      await leaveHidden();
+      for (const type of ["me.changed", "roster.changed", "channels.changed"] as const) toNest(event.nestId, { type });
+      return;
+    case "nest": {
+      // Renamed, closed, reopened, handed over or deleted. Tell the people who
+      // could see it before as well as the people who can now.
+      const before = [...sessions.values()].filter((s) => s.nests.has(event.nestId));
+      await refreshSettings();
+      await leaveHidden();
+      for (const s of sessions.values()) if (s.nests.has(event.nestId) || before.includes(s)) for (const type of ["nests.changed", "me.changed"] as const) send(s.socket, { type });
+      toNest(event.nestId, { type: "roster.changed" });
+      return broadcastPresence();
+    }
+    case "user": {
+      const [u] = await db.select().from(users).where(eq(users.id, event.userId));
+      const theirs = [...sessions.values()].filter((s) => s.userId === event.userId);
+      const nests = new Set(theirs.flatMap((s) => [...s.nests.keys()]));
+      await refreshAccess(event.userId);
+      await leaveHidden();
+      for (const s of theirs) {
+        if (!u || u.banned) { send(s.socket, { type: "auth.error", reason: "this account has been suspended" }); s.socket.close(); continue; }
+        s.displayName = u.displayName;
+        for (const type of ["me.changed", "nests.changed", "channels.changed"] as const) send(s.socket, { type });
+      }
+      if (u) for (const a of await loadAccess({ userIds: [u.id] })) nests.add(a.workspaceId);
+      for (const s of sessions.values()) if ([...nests].some((n) => inNest(s, n))) send(s.socket, { type: "roster.changed" });
+      broadcastPresence();
+      const live = theirs.find((s) => sessions.has(s.socket) && u && !u.banned);
+      if (live) await maybeWelcome(live);
+    }
+  }
+}
+
+// Stop live delivery to anyone looking at a channel they may no longer see.
+async function leaveHidden(): Promise<void> {
+  const ids = [...new Set([...sessions.values()].flatMap((s) => s.channelId ?? []))];
+  const open = new Map(ids.length ? (await db.select().from(channels).where(inArray(channels.id, ids))).map((c) => [c.id, c]) : []);
+  for (const s of sessions.values()) {
+    const ch = s.channelId ? open.get(s.channelId) : undefined;
+    if (!ch || !canSee(s, ch)) s.channelId = null;
+  }
+}
+
+async function authenticate(socket: WebSocket, token: unknown): Promise<void> {
+  const fail = (reason: string) => { send(socket, { type: "auth.error", reason }); socket.close(); };
+  const payload = typeof token === "string" ? verifyToken(token, SECRET) : null;
+  // A "mfa" token only proves the password was right. It must never open a session.
+  if (!payload || payload.scope) return fail("invalid or expired token");
+  const [u] = await db.select().from(users).where(eq(users.id, payload.userId));
+  if (!u) return fail("account not found");
+  if (u.banned) return fail("this account has been suspended");
+  const nests = new Map((await loadAccess({ userIds: [u.id] })).map((n) => [n.workspaceId, n]));
+  const status = PRESENCE_STATUSES.includes(u.status as PresenceStatus) ? (u.status as PresenceStatus) : "online";
+  const session: Session = { socket, userId: u.id, displayName: u.displayName, nests, status, customStatus: u.customStatus, idle: false, channelId: null };
+  if (socket.readyState !== WebSocket.OPEN) return;
+  sessions.set(socket, session);
+  // Something may have changed while that was loading and this session was not listed yet.
+  await refreshAccess(u.id);
+  send(socket, { type: "auth.ok", userId: u.id, displayName: u.displayName, status, customStatus: u.customStatus });
+  broadcastPresence();
+  void maybeWelcome(session);
+}
+
+export const wss = new WebSocketServer({ port: PORT, host: "0.0.0.0", maxPayload: 64 * 1024 });
 
 wss.on("connection", (socket) => {
-  socket.on("message", async (raw) => {
-    let msg: ClientMessage;
-    try {
-      msg = JSON.parse(raw.toString());
-    } catch {
-      send(socket, { type: "error", reason: "invalid json" });
-      return;
-    }
-    try {
-
-    if (msg.type === "auth") {
-      const payload = verifyToken(msg.token, SECRET);
-      if (!payload) {
-        send(socket, { type: "auth.error", reason: "invalid or expired token" });
-        return;
-      }
-      const [u] = await db.select({ displayName: users.displayName, role: users.role, banned: users.banned }).from(users).where(eq(users.id, payload.userId));
-      if (!u) { send(socket, { type: "auth.error", reason: "account not found" }); return; }
-      if (u.banned) { send(socket, { type: "auth.error", reason: "this account has been suspended" }); return; }
-      sessions.set(socket, { socket, userId: payload.userId, displayName: u.displayName, role: u.role, channelId: null });
-      send(socket, { type: "auth.ok", userId: payload.userId, displayName: u.displayName });
-      broadcastPresence();
-      void maybeWelcome(payload.userId, u.displayName);
-      return;
-    }
-
-    const session = sessions.get(socket);
-    if (!session) {
-      send(socket, { type: "error", reason: "not authenticated" });
-      return;
-    }
-
-    if (msg.type === "channel.join") {
+  // One message at a time per person, so two quick sends cannot swap order.
+  let queue = Promise.resolve();
+  socket.on("error", (err) => console.error("[sparrow] socket error", err.message));
+  socket.on("message", (raw) => {
+    queue = queue.then(async () => {
+      let msg: ClientMessage;
+      try { msg = JSON.parse(raw.toString()); } catch { return send(socket, { type: "error", reason: "invalid json" }); }
+      if (!msg || typeof msg !== "object") return;
       try {
-        const [ch] = await db.select({ visibility: channels.visibility }).from(channels).where(eq(channels.id, msg.channelId));
-        if (ch && ch.visibility === "staff" && session.role !== "admin" && session.role !== "moderator") {
-          send(socket, { type: "error", reason: "this channel is staff only" });
-          return;
-        }
-        session.channelId = msg.channelId;
-        send(socket, { type: "history", channelId: msg.channelId, messages: await loadHistory(msg.channelId) });
+        if (msg.type === "auth") return await authenticate(socket, msg.token);
+        const session = sessions.get(socket);
+        if (!session) return send(socket, { type: "error", reason: "not authenticated" });
+        await handle(session, msg);
       } catch (err) {
-        console.error("[sparrow] history load failed", err);
+        console.error("[sparrow] message handler error", err);
+        const nonce = msg.type === "message.send" ? msg.nonce : undefined;
+        send(socket, { type: "error", reason: "something went wrong", ...(nonce ? { nonce } : {}) });
       }
-      return;
-    }
-
-    if (msg.type === "typing") {
-      for (const other of sessions.values()) {
-        if (other.socket !== socket && other.channelId === msg.channelId) {
-          send(other.socket, { type: "typing", channelId: msg.channelId, userId: session.userId, displayName: session.displayName });
-        }
-      }
-      return;
-    }
-
-    if (msg.type === "presence.ping") {
-      send(socket, { type: "presence.update", online: presenceList() });
-      return;
-    }
-
-    if (msg.type === "message.delete") {
-      try {
-        const [m] = await db.select({ authorId: messages.authorId }).from(messages).where(eq(messages.id, msg.messageId));
-        if (!m) return;
-        if (session.role !== "admin" && session.role !== "moderator" && m.authorId !== session.userId) { send(socket, { type: "error", reason: "you can only delete your own messages" }); return; }
-        await db.update(messages).set({ deletedAt: new Date() }).where(eq(messages.id, msg.messageId));
-        broadcastToChannel(msg.channelId, { type: "message.deleted", channelId: msg.channelId, messageId: msg.messageId });
-      } catch (err) {
-        console.error("[sparrow] failed to delete message", err);
-      }
-      return;
-    }
-
-    if (msg.type === "message.edit") {
-      const content = (msg.content ?? "").trim();
-      if (!content) return;
-      try {
-        const [m] = await db.select({ authorId: messages.authorId, deletedAt: messages.deletedAt }).from(messages).where(eq(messages.id, msg.messageId));
-        if (!m || m.deletedAt) return;
-        if (m.authorId !== session.userId) { send(socket, { type: "error", reason: "you can only edit your own messages" }); return; }
-        const editedAt = new Date();
-        await db.update(messages).set({ content, editedAt }).where(eq(messages.id, msg.messageId));
-        broadcastToChannel(msg.channelId, { type: "message.edited", channelId: msg.channelId, messageId: msg.messageId, content, editedAt: editedAt.toISOString() });
-      } catch (err) {
-        console.error("[sparrow] failed to edit message", err);
-      }
-      return;
-    }
-
-    if (msg.type === "message.pin") {
-      if (session.role !== "admin" && session.role !== "moderator") { send(socket, { type: "error", reason: "only staff can pin messages" }); return; }
-      try {
-        await db.update(messages).set({ pinnedAt: msg.pinned ? new Date() : null }).where(eq(messages.id, msg.messageId));
-        broadcastToChannel(msg.channelId, { type: "message.pinned", channelId: msg.channelId, messageId: msg.messageId, pinned: msg.pinned });
-      } catch (err) { console.error("[sparrow] pin failed", err); }
-      return;
-    }
-
-    if (msg.type === "message.react") {
-      const emoji = (msg.emoji ?? "").trim();
-      if (!emoji || emoji.length > 16) return;
-      try {
-        const [m] = await db.select({ id: messages.id, deletedAt: messages.deletedAt }).from(messages).where(eq(messages.id, msg.messageId));
-        if (!m || m.deletedAt) return;
-        const [existing] = await db.select({ id: messageReactions.id }).from(messageReactions)
-          .where(and(eq(messageReactions.messageId, msg.messageId), eq(messageReactions.userId, session.userId), eq(messageReactions.emoji, emoji)));
-        if (existing) await db.delete(messageReactions).where(eq(messageReactions.id, existing.id));
-        else await db.insert(messageReactions).values({ messageId: msg.messageId, userId: session.userId, emoji });
-        broadcastToChannel(msg.channelId, { type: "message.reactions", channelId: msg.channelId, messageId: msg.messageId, reactions: await reactionsFor(msg.messageId) });
-      } catch (err) {
-        console.error("[sparrow] react failed", err);
-      }
-      return;
-    }
-
-    if (msg.type === "message.send") {
-      const [u] = await db.select({ banned: users.banned, mutedUntil: users.mutedUntil, emailVerified: users.emailVerified, rulesAcceptedAt: users.rulesAcceptedAt }).from(users).where(eq(users.id, session.userId));
-      if (u?.banned) { send(socket, { type: "error", reason: "your account has been suspended" }); socket.close(); return; }
-      if (!u?.emailVerified) { send(socket, { type: "error", reason: "please verify your email before sending messages" }); return; }
-      if (rulesExistCache && (!u?.rulesAcceptedAt || u.rulesAcceptedAt.getTime() < rulesUpdatedAtCache)) { send(socket, { type: "error", reason: "please accept the community rules before posting" }); return; }
-      if (u?.mutedUntil && u.mutedUntil.getTime() > Date.now()) { send(socket, { type: "error", reason: "you are currently muted and cannot send messages" }); return; }
-      if (containsBlockedWord(msg.content, bannedWordCache)) { send(socket, { type: "error", reason: "your message contains a word that is not allowed here" }); return; }
-      if (session.role !== "admin" && session.role !== "moderator") {
-        const [ch] = await db.select({ slow: channels.slowModeSeconds, kind: channels.kind }).from(channels).where(eq(channels.id, msg.channelId));
-        if (ch?.kind === "announcement") { send(socket, { type: "error", reason: "this is an announcement channel, only staff can post" }); return; }
-        const slow = ch?.slow ?? 0;
-        if (slow > 0) {
-          const key = session.userId + ":" + msg.channelId;
-          const waitMs = slow * 1000 - (Date.now() - (lastSend.get(key) ?? 0));
-          if (waitMs > 0) { send(socket, { type: "error", reason: `slow mode is on, wait ${Math.ceil(waitMs / 1000)}s` }); return; }
-          lastSend.set(key, Date.now());
-        }
-      }
-      try {
-        const [row] = await db
-          .insert(messages)
-          .values({ channelId: msg.channelId, authorId: session.userId, content: msg.content })
-          .returning();
-        if (!row) return;
-        broadcastToChannel(row.channelId, {
-          type: "message.new",
-          message: {
-            id: row.id,
-            channelId: row.channelId,
-            authorId: row.authorId,
-            authorName: session.displayName,
-            content: row.content,
-            createdAt: row.createdAt.toISOString()
-          }
-        });
-        for (const other of sessions.values()) {
-          if (other.channelId !== row.channelId) send(other.socket, { type: "channel.activity", channelId: row.channelId });
-        }
-      } catch (err) {
-        console.error("[sparrow] failed to save message", err);
-        send(socket, { type: "error", reason: "could not send message" });
-      }
-    }
-    } catch (handlerErr) {
-      console.error("[sparrow] message handler error", handlerErr);
-      try { send(socket, { type: "error", reason: "something went wrong" }); } catch { /* ignore */ }
-    }
+    });
   });
-
-  socket.on("close", () => {
-    if (sessions.delete(socket)) broadcastPresence();
-  });
+  socket.on("close", () => { if (sessions.delete(socket)) broadcastPresence(); });
 });
+
+void refreshSettings();
+setInterval(() => void refreshSettings().then(leaveHidden).catch((err) => console.error("[sparrow] refresh failed", err)), 20_000).unref();
+if (process.env.SPARROW_NO_LISTEN !== "1") {
+  client.listen(BUS_CHANNEL, (payload) => {
+    try { void onBusEvent(JSON.parse(payload) as BusEvent).catch((err) => console.error("[sparrow] event failed", err)); }
+    catch (err) { console.error("[sparrow] bad event", err); }
+  }).catch((err) => console.error("[sparrow] live event listener failed; changes will show on reconnect", err));
+}
 
 console.log(`[sparrow] gateway listening on ws://0.0.0.0:${PORT}`);

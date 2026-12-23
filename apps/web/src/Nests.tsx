@@ -1,0 +1,204 @@
+import { useEffect, useState } from "react";
+import {
+  cancelInvite, createInvite, createNest, deleteNest, getInvite, joinByInvite, leaveNest, listInvites, transferNest, updateNest,
+  type Invite, type InvitePreview, type Nest, type RosterMember
+} from "./api";
+import { Modal, errorText } from "./Panels";
+import { IconBirdhouse, NestMark, whenOf } from "./ui";
+
+// Accept a whole link or just the code at the end of it.
+export function inviteCode(text: string): string {
+  return /([A-Za-z0-9_-]{6,})\/?\s*$/.exec(text.trim())?.[1] ?? "";
+}
+const linkFor = (code: string) => `${window.location.origin}/join/${code}`;
+const badge = (n: number) => (n > 99 ? "99+" : String(n));
+
+// ---------- the strip of nests down the left ----------
+export function NestRail({ nests, active, open, aviary, aviaryOpen, onPick, onAdd, onAviary }: {
+  nests: Nest[]; active: string; open: boolean; aviary: number | null; aviaryOpen: boolean; onPick: (id: string) => void; onAdd: () => void; onAviary: () => void;
+}) {
+  return (
+    <nav className={open ? "rail open" : "rail"} aria-label="Your nests">
+      <div className="rail-list">
+        {nests.map((n) => {
+          const on = n.id === active && !aviaryOpen;
+          return (
+            <button key={n.id} className={`rail-ws${on ? " active" : ""}${n.closed ? " closed" : ""}`} title={n.closed ? `${n.name} (closed)` : n.name}
+              aria-label={`${n.name}${n.mentions ? `, ${n.mentions} mentions` : n.unread ? ", unread messages" : ""}`} aria-current={on || undefined} onClick={() => onPick(n.id)}>
+              <NestMark name={n.name} />
+              {n.mentions ? <span className="rail-badge">{badge(n.mentions)}</span> : n.unread && !on ? <span className="rail-dot" /> : null}
+            </button>
+          );
+        })}
+        <button className="rail-add" title="Join or start a nest" aria-label="Join or start a nest" onClick={onAdd}>+</button>
+      </div>
+      {aviary !== null && (
+        <button className={aviaryOpen ? "rail-aviary active" : "rail-aviary"} title="The Aviary: look after every nest" aria-label={`The Aviary${aviary ? `, ${aviary} open reports` : ""}`} onClick={onAviary}>
+          <IconBirdhouse />{aviary > 0 && <span className="rail-badge">{badge(aviary)}</span>}
+        </button>
+      )}
+    </nav>
+  );
+}
+
+// ---------- join or start ----------
+export function AddNest({ token, code: startCode, canCreate, onDone, onClose }: { token: string; code: string; canCreate: boolean; onDone: (nestId: string) => void; onClose: () => void }) {
+  const [text, setText] = useState(startCode);
+  const [found, setFound] = useState<InvitePreview | null>(null);
+  const [name, setName] = useState("");
+  const [starting, setStarting] = useState(false);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const code = inviteCode(text);
+
+  async function run(work: () => Promise<void>) {
+    setErr(""); setBusy(true);
+    try { await work(); } catch (e) { setErr(errorText(e, "That did not work")); } finally { setBusy(false); }
+  }
+  const look = () => run(async () => { setFound(await getInvite(token, code)); });
+  // Arriving from an invite link: go straight to what it is for.
+  useEffect(() => { if (startCode) void look(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (found) {
+    return (
+      <Modal title={found.joined ? "You are already in this nest" : "Join this nest?"} onClose={onClose}>
+        <div className="invite-card"><NestMark name={found.name} size={56} /><div><strong>{found.name}</strong><p className="muted small">{found.members} {found.members === 1 ? "member" : "members"}</p></div></div>
+        {found.description && <p className="invite-desc">{found.description}</p>}
+        {err && <p className="error small">{err}</p>}
+        <button className="button block" autoFocus disabled={busy} onClick={() => void run(async () => onDone(found.joined ? found.id : (await joinByInvite(token, code)).id))}>{found.joined ? "Open it" : "Join the flock"}</button>
+        <button className="link center" onClick={onClose}>Not now</button>
+      </Modal>
+    );
+  }
+  if (starting) {
+    return (
+      <Modal title="Start a nest" onClose={onClose}>
+        <p className="muted small">A nest is a place of its own, with its own channels, members and rules. You will be its owner.</p>
+        <label className="field"><span>Name</span>
+          <input className="input" autoFocus maxLength={60} value={name} placeholder="Sunday builders" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && name.trim()) void run(async () => onDone((await createNest(token, name)).id)); }} /></label>
+        {err && <p className="error small">{err}</p>}
+        <button className="button block" disabled={busy || !name.trim()} onClick={() => void run(async () => onDone((await createNest(token, name)).id))}>Start nest</button>
+        <button className="link center" onClick={() => { setStarting(false); setErr(""); }}>Back</button>
+      </Modal>
+    );
+  }
+  return (
+    <Modal title="Join a nest" onClose={onClose}>
+      <label className="field"><span>Invite link or code</span>
+        <input className="input" autoFocus value={text} placeholder={linkFor("Ab3dE6gH9jK2")} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && code) void look(); }} /></label>
+      {err && <p className="error small">{err}</p>}
+      <button className="button block" disabled={busy || !code} onClick={() => void look()}>Look inside</button>
+      {canCreate && <button className="link center" onClick={() => { setStarting(true); setErr(""); }}>Start a nest of your own</button>}
+      <button className="link center" onClick={onClose}>Cancel</button>
+    </Modal>
+  );
+}
+
+// ---------- invites ----------
+export function InviteDialog({ token, nest, onClose }: { token: string; nest: Nest; onClose: () => void }) {
+  const [rows, setRows] = useState<Invite[] | null>(null);
+  const [days, setDays] = useState(7);
+  const [maxUses, setMaxUses] = useState(0);
+  const [link, setLink] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [err, setErr] = useState("");
+  const load = () => listInvites(token).then(setRows, (e) => setErr(errorText(e, "Could not load invites")));
+  useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function copy(text: string) {
+    try { await navigator.clipboard.writeText(text); setCopied(true); } catch { setErr("Copying is blocked here. Select the link and copy it by hand."); }
+  }
+  async function make() {
+    setErr(""); setCopied(false);
+    try { const next = linkFor(await createInvite(token, days, maxUses)); setLink(next); void load(); } catch (e) { setErr(errorText(e, "Could not make an invite")); }
+  }
+  return (
+    <Modal title={`Invite people to ${nest.name}`} onClose={onClose}>
+      <div className="invite-options">
+        <label className="field"><span>Expires after</span>
+          <select className="input" value={days} onChange={(e) => setDays(Number(e.target.value))}><option value={1}>1 day</option><option value={7}>7 days</option><option value={30}>30 days</option><option value={0}>Never</option></select></label>
+        <label className="field"><span>Can be used</span>
+          <select className="input" value={maxUses} onChange={(e) => setMaxUses(Number(e.target.value))}><option value={0}>No limit</option><option value={1}>Once</option><option value={10}>10 times</option><option value={50}>50 times</option></select></label>
+      </div>
+      <button className="button block" onClick={() => void make()}>Make an invite link</button>
+      {link && <div className="inline invite-link"><input className="input" readOnly value={link} aria-label="Invite link" onFocus={(e) => e.target.select()} /><button className="button" onClick={() => void copy(link)}>{copied ? "Copied" : "Copy"}</button></div>}
+      {err && <p className="error small">{err}</p>}
+      {!!rows?.length && (
+        <>
+          <h4 className="stats-h">Links people can use</h4>
+          <ul className="invite-list">{rows.map((r) => {
+            const over = (!!r.expiresAt && new Date(r.expiresAt) <= new Date()) || (!!r.maxUses && r.uses >= r.maxUses);
+            return (
+              <li key={r.code}>
+                <div><code className="inline-code">{r.code}</code><p className="muted small">{over ? "No longer works. " : ""}Used {r.uses}{r.maxUses ? ` of ${r.maxUses}` : ""} {r.uses === 1 && !r.maxUses ? "time" : "times"}. {r.expiresAt ? `Expires ${whenOf(r.expiresAt)}.` : "Never expires."} Made by {r.createdBy ?? "a former member"}.</p></div>
+                <button className="link small danger" onClick={() => void cancelInvite(token, r.code).then(load, (e) => setErr(errorText(e, "Could not cancel it")))}>{over ? "Remove" : "Cancel"}</button>
+              </li>
+            );
+          })}</ul>
+        </>
+      )}
+      <button className="link center" onClick={onClose}>Close</button>
+    </Modal>
+  );
+}
+
+// ---------- settings ----------
+export function NestSettings({ token, nest, roster, myId, canEdit, onDone, onGone, onClose }: {
+  token: string; nest: Nest; roster: RosterMember[]; myId: string; canEdit: boolean; onDone: (text: string) => void; onGone: (text: string) => void; onClose: () => void;
+}) {
+  const [name, setName] = useState(nest.name);
+  const [description, setDescription] = useState(nest.description ?? "");
+  const [heir, setHeir] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [err, setErr] = useState("");
+  async function run(work: () => Promise<unknown>, after: () => void) { setErr(""); try { await work(); after(); } catch (e) { setErr(errorText(e, "That did not work")); } }
+  return (
+    <Modal title="Nest settings" onClose={onClose}>
+      {canEdit && (
+        <>
+          <label className="field"><span>Name</span><input className="input" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} /></label>
+          <label className="field"><span>Description</span><textarea className="input bio-input" maxLength={300} rows={3} value={description} placeholder="Shown to people you invite" onChange={(e) => setDescription(e.target.value)} /></label>
+          <button className="button block" disabled={!name.trim()} onClick={() => void run(() => updateNest(token, nest.id, { name, description }), () => { onDone("Nest updated."); onClose(); })}>Save</button>
+        </>
+      )}
+      {err && <p className="error small">{err}</p>}
+      {nest.owner && (
+        <div className="danger-zone">
+          <h4 className="stats-h">Hand over this nest</h4>
+          <p className="muted small">The new owner can do everything you can. You stay on as an admin.</p>
+          <div className="inline">
+            <select className="input" aria-label="New owner" value={heir} onChange={(e) => setHeir(e.target.value)}><option value="">Choose a member</option>{roster.filter((r) => r.id !== myId).map((r) => <option key={r.id} value={r.id}>{r.displayName}{r.username ? ` (@${r.username})` : ""}</option>)}</select>
+            <button className="button" disabled={!heir} onClick={() => { if (window.confirm(`Hand ${nest.name} over? Only the new owner can hand it back.`)) void run(() => transferNest(token, nest.id, heir), () => { onDone("Nest handed over."); onClose(); }); }}>Hand over</button>
+          </div>
+          {!nest.home && (
+            <>
+              <h4 className="stats-h">Delete this nest</h4>
+              <p className="muted small">Every channel, message and file in it goes for good. Type <strong>{nest.name}</strong> to confirm.</p>
+              <div className="inline"><input className="input" aria-label="Type the nest's name to confirm" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+                <button className="button danger" disabled={confirm !== nest.name} onClick={() => void run(() => deleteNest(token, nest.id, confirm), () => onGone(`${nest.name} was deleted.`))}>Delete</button></div>
+            </>
+          )}
+        </div>
+      )}
+      {!nest.owner && <button className="link center danger" onClick={() => { if (window.confirm(`Leave ${nest.name}? You will need an invite to come back.`)) void run(() => leaveNest(token, nest.id), () => onGone(`You left ${nest.name}.`)); }}>Leave this nest</button>}
+      <button className="link center" onClick={onClose}>Close</button>
+    </Modal>
+  );
+}
+
+// ---------- when there is nothing to show ----------
+export function NoNest({ nest, onAdd, onMenu }: { nest: Nest | null; onAdd: () => void; onMenu: () => void }) {
+  return (
+    <main className="main no-nest">
+      <button className="nav-toggle" aria-label="Menu" onClick={onMenu}>&#9776;</button>
+      <div>
+        <img src={`/sparrow/pip/svg/${nest ? "pip-sleepy" : "pip-curious"}.svg`} alt="" width={128} height={128} />
+        {nest ? (
+          <><h2>{nest.name} is closed</h2><p className="muted">The people who look after this Sparrow have closed this nest for now.</p>{nest.closedReason && <p className="quote">{nest.closedReason}</p>}</>
+        ) : (
+          <><h2>No nest yet</h2><p className="muted">You need an invite to join one. Paste a link from someone you know to get started.</p><button className="button" onClick={onAdd}>Join a nest</button></>
+        )}
+      </div>
+    </main>
+  );
+}

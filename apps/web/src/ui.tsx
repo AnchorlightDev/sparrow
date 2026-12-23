@@ -1,0 +1,165 @@
+import { type CSSProperties, type ReactNode } from "react";
+import type { ChatMessage } from "@sparrow/shared";
+import { parseMentions } from "@sparrow/shared";
+import { fileHref } from "./api";
+
+const AVATAR_COLORS = ["#B5CF72", "#788D49", "#7FB0A5", "#D9A760", "#D98680", "#8A94A6", "#C4B37A", "#9DB96B"];
+
+function colorFor(name: string): string {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  return AVATAR_COLORS[hash % AVATAR_COLORS.length]!;
+}
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/);
+  return (parts[0]?.[0] ?? "?").toUpperCase() + (parts[1]?.[0]?.toUpperCase() ?? "");
+}
+
+export function Avatar({ name, url, size = 40, status }: { name: string; url?: string | null; size?: number; status?: string }) {
+  return (
+    <span className="avatar-wrap" style={{ width: size, height: size }}>
+      {url
+        ? <img className="avatar" src={fileHref(url)} alt="" width={size} height={size} />
+        : <span className="avatar" style={{ width: size, height: size, background: colorFor(name), fontSize: size * 0.4 }}>{initials(name)}</span>}
+      {status && <span className={`status-dot ${status}`} title={STATUS_LABEL[status]} />}
+    </span>
+  );
+}
+
+// A nest's initials on a soft square, so nests never look like people.
+export function NestMark({ name, size = 44 }: { name: string; size?: number }) {
+  return <span className="nest-mark" aria-hidden="true" style={{ width: size, height: size, fontSize: size * 0.36, borderColor: colorFor(name) }}>{initials(name)}</span>;
+}
+
+export function Spark({ data }: { data: { day: string; count: number }[] }) {
+  if (!data.some((d) => d.count)) return <p className="muted small">No activity yet.</p>;
+  const max = Math.max(1, ...data.map((d) => d.count));
+  return (
+    <div className="spark">
+      {data.map((d) => (
+        <div key={d.day} className="spark-col" title={`${d.day}: ${d.count}`}>
+          <div className="spark-bar" style={{ height: `${Math.max(3, (d.count / max) * 100)}%` }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Role colours are chosen by staff for either theme; the stylesheet darkens them
+// on a light background so names stay readable.
+export const roleStyle = (color: string | null | undefined) => (color ? ({ "--role": color } as CSSProperties) : undefined);
+
+export const STATUS_LABEL: Record<string, string> = { online: "Online", idle: "Idle", dnd: "Do not disturb", invisible: "Invisible", offline: "Offline" };
+
+export function timeOf(iso: string): string {
+  return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+
+export function dayOf(iso: string): string {
+  return new Date(iso).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+}
+export function whenOf(iso: string): string {
+  return new Date(iso).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+export function sizeOf(bytes: number): string {
+  return bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1048576).toFixed(1)} MB`;
+}
+
+// Whether a message is aimed at me: by name, by a real @everyone, or as a reply.
+export function mentionsMe(m: ChatMessage, me: { id: string; username: string | null } | null): boolean {
+  if (!me || m.authorId === me.id) return false;
+  return !!m.pingsAll || m.replyTo?.authorId === me.id || (!!me.username && parseMentions(m.content).usernames.includes(me.username.toLowerCase()));
+}
+
+export function inlineRender(text: string, myUsername: string | null, offset = 0, depth = 0): ReactNode[] {
+  if (!text) return [];
+  if (depth > 8) return [text];
+  const specs: [string, RegExp][] = [
+    ["code", /`([^`\n]+)`/],
+    ["bold", /\*\*([^\n]+?)\*\*/],
+    ["strike", /~~([^\n]+?)~~/],
+    ["em", /\*([^*\n]+?)\*/],
+    ["emu", /(?<![a-zA-Z0-9])_([^_\n]+?)_(?![a-zA-Z0-9])/],
+    ["link", /(https?:\/\/[^\s]+)/],
+    ["mention", /(?<![a-zA-Z0-9_@.])@([a-zA-Z0-9_]{3,20})(?![a-zA-Z0-9_])/]
+  ];
+  let best: { type: string; m: RegExpExecArray } | null = null;
+  for (const [type, re] of specs) {
+    const m = re.exec(text);
+    if (m && (!best || m.index < best.m.index)) best = { type, m };
+  }
+  if (!best) return [text];
+  const { type, m } = best;
+  const abs = offset + m.index;
+  const before = text.slice(0, m.index);
+  const after = text.slice(m.index + m[0].length);
+  let el: ReactNode;
+  if (type === "code") el = <code className="inline-code">{m[1]}</code>;
+  else if (type === "bold") el = <strong>{inlineRender(m[1]!, myUsername, abs + 2, depth + 1)}</strong>;
+  else if (type === "strike") el = <s>{inlineRender(m[1]!, myUsername, abs + 2, depth + 1)}</s>;
+  else if (type === "em" || type === "emu") el = <em>{inlineRender(m[1]!, myUsername, abs + 1, depth + 1)}</em>;
+  else if (type === "link") el = <a className="msg-link" href={m[1]} target="_blank" rel="noopener noreferrer">{m[1]}</a>;
+  else {
+    const mine = !!myUsername && m[1]!.toLowerCase() === myUsername.toLowerCase();
+    el = <span className={mine ? "mention mine" : "mention"}>@{m[1]}</span>;
+  }
+  const parts: ReactNode[] = [];
+  if (before) parts.push(before);
+  parts.push(<span key={"k" + abs}>{el}</span>);
+  for (const r of inlineRender(after, myUsername, offset + m.index + m[0].length, depth)) parts.push(r);
+  return parts;
+}
+
+export function renderRich(content: string, myUsername: string | null): ReactNode {
+  const lines = content.split("\n");
+  const blocks: ReactNode[] = [];
+  let i = 0, key = 0;
+  while (i < lines.length) {
+    const line = lines[i]!;
+    if (line.trim().startsWith("```")) {
+      const buf: string[] = [];
+      i++;
+      while (i < lines.length && !lines[i]!.trim().startsWith("```")) { buf.push(lines[i]!); i++; }
+      i++;
+      blocks.push(<pre className="code-block" key={key++}><code>{buf.join("\n")}</code></pre>);
+      continue;
+    }
+    if (line.startsWith("> ")) {
+      const buf: string[] = [];
+      while (i < lines.length && lines[i]!.startsWith("> ")) { buf.push(lines[i]!.slice(2)); i++; }
+      blocks.push(<blockquote className="quote-block" key={key++}>{buf.map((b, j) => <div key={j}>{inlineRender(b, myUsername)}</div>)}</blockquote>);
+      continue;
+    }
+    const buf: string[] = [];
+    while (i < lines.length && !lines[i]!.trim().startsWith("```") && !lines[i]!.startsWith("> ")) { buf.push(lines[i]!); i++; }
+    blocks.push(<div className="rich-p" key={key++}>{buf.map((b, j) => <span key={j}>{j > 0 && <br />}{inlineRender(b, myUsername)}</span>)}</div>);
+  }
+  return blocks;
+}
+
+export function Svg({ children, size = 16 }: { children: ReactNode; size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>;
+}
+export const IconSearch = () => <Svg><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></Svg>;
+export const IconSun = () => <Svg><circle cx="12" cy="12" r="5" /><line x1="12" y1="1" x2="12" y2="3" /><line x1="12" y1="21" x2="12" y2="23" /><line x1="4.2" y1="4.2" x2="5.6" y2="5.6" /><line x1="18.4" y1="18.4" x2="19.8" y2="19.8" /><line x1="1" y1="12" x2="3" y2="12" /><line x1="21" y1="12" x2="23" y2="12" /><line x1="4.2" y1="19.8" x2="5.6" y2="18.4" /><line x1="18.4" y1="5.6" x2="19.8" y2="4.2" /></Svg>;
+export const IconMoon = () => <Svg><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></Svg>;
+export const IconShield = () => <Svg><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></Svg>;
+export const IconPin = () => <Svg><path d="M9 4h6l-1 5 3 3v2h-4v5l-1 1-1-1v-5H6v-2l3-3-1-5z" /></Svg>;
+export const IconClock = () => <Svg><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15 14" /></Svg>;
+export const IconMegaphone = () => <Svg><path d="M3 11v2l11 4V7L3 11z" /><path d="M14 9a3 3 0 0 1 0 6" /></Svg>;
+export const IconGear = () => <Svg><circle cx="12" cy="12" r="3" /><path d="M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M19.1 4.9l-2.1 2.1 M7 17l-2.1 2.1" /></Svg>;
+export const IconSmile = () => <Svg><circle cx="12" cy="12" r="9" /><path d="M8 14s1.5 2 4 2 4-2 4-2" /><line x1="9" y1="9" x2="9.01" y2="9" /><line x1="15" y1="9" x2="15.01" y2="9" /></Svg>;
+export const IconPencil = () => <Svg><path d="M11 4H4v16h16v-7" /><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></Svg>;
+export const IconTrash = () => <Svg><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6 M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></Svg>;
+export const IconFlag = () => <Svg><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" /><line x1="4" y1="22" x2="4" y2="15" /></Svg>;
+export const IconEyeOff = () => <Svg><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" /><line x1="1" y1="1" x2="23" y2="23" /></Svg>;
+
+export const IconReply = () => <Svg><polyline points="9 17 4 12 9 7" /><path d="M20 18v-2a4 4 0 0 0-4-4H4" /></Svg>;
+export const IconThread = () => <Svg><path d="M21 11.5a8.4 8.4 0 0 1-12 7.6L3 21l1.9-6A8.4 8.4 0 1 1 21 11.5z" /></Svg>;
+export const IconPeople = () => <Svg><circle cx="9" cy="8" r="4" /><path d="M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1" /><path d="M16 4a4 4 0 0 1 0 8 M22 21v-1a6 6 0 0 0-4-5.6" /></Svg>;
+export const IconAttach = () => <Svg size={20}><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l9-9a3.7 3.7 0 0 1 5.2 5.2l-8.9 8.9a1.8 1.8 0 0 1-2.6-2.6l8-8" /></Svg>;
+export const IconMore = () => <Svg><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></Svg>;
+export const IconClose = () => <Svg><line x1="5" y1="5" x2="19" y2="19" /><line x1="19" y1="5" x2="5" y2="19" /></Svg>;
+export const IconFile = () => <Svg size={22}><path d="M14 2H6v20h12V6z" /><polyline points="14 2 14 6 18 6" /></Svg>;
+export const IconBirdhouse = () => <Svg size={22}><path d="M3 11l9-8 9 8" /><path d="M5 10v11h14V10" /><circle cx="12" cy="13" r="2.5" /><line x1="12" y1="18" x2="12" y2="18.5" /></Svg>;

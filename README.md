@@ -2,9 +2,19 @@
 
 Self-hosted, privacy-first chat and voice for communities. Your people, your conversations, your freedom.
 
-Sparrow is an independent, single-tenant, self-hosted communications platform: a privacy-focused alternative to Discord, Slack and TeamSpeak. The first deployment is Crafting For Christ; every instance runs on its owner's own box, with its own accounts and data, and nothing phones home.
+Sparrow is an independent, self-hosted communications platform: a privacy-focused alternative to Discord, Slack and TeamSpeak. The first deployment is Crafting For Christ; every instance runs on its owner's own box, with its own accounts and data, and nothing phones home.
 
 This is a monorepo. See the architecture and MVP spec for the full design.
+
+## Words we use
+
+- **Nest**: one community, with its own channels, members, roles and rules. One Sparrow can hold many. Everyone who signs up joins the home nest.
+- **Flock**: the members of a nest.
+- **The Aviary**: where the people running this Sparrow look after every nest.
+- **Keeper**: runs the whole Sparrow. Can do everything in the Aviary, including deleting nests, seeing email addresses and choosing keepers and wardens.
+- **Warden**: moderates the whole Sparrow. Can read any channel, handle reports, remove messages, close nests, and mute or suspend people.
+
+A nest's owner and staff have power in that nest only. A nest ban keeps someone out of that nest; a suspension, from the Aviary, locks the account out of everything.
 
 ## Status
 
@@ -39,21 +49,36 @@ A living list. Order within each group is rough, not a commitment. Deferred item
 - Ignore a member: hide their messages in your own view
 - Slow mode and a configurable word filter
 
+### Shipped since (0.3)
+
+- Replies with an optional ping, and threads that live under their channel
+- Image, video, audio and file attachments on your own disk (`UPLOAD_DIR`), served by signed links, with photo location data removed
+- Profile pictures, statuses (online, idle, do not disturb, invisible) and a custom status line
+- Unread markers, mention badges, @everyone and @here (by permission), and notifications while Sparrow is open
+- Full history: scroll back, jump to any message, search with `from:`, `in:`, `has:`, `before:` and `after:`
+- Member list grouped by role with role colours, a channel settings dialog, topics and ordering
+- Quick channel switcher (Ctrl+K), mention and emoji suggestions, multi-line messages, drafts kept per channel
+- Staff audit log
+
+### Shipped since (0.4)
+
+- Nests: many communities on one Sparrow, each with its own owner, channels, roles, rules, word filter and audit log
+- Invite links with an expiry and a limit on uses
+- The Aviary: overview, reports from every nest, nest and people management, a word filter for everywhere, and a log of everything keepers and wardens do
+- Remove a member from a nest without banning them
+
 ### Building next
 
-- Image and file attachments (self-hosted storage, no third-party CDN)
-- Web push notifications (mentions, replies) with per-channel notification preferences
+- Web push notifications while Sparrow is closed, with per-channel preferences
 - Per-channel permissions on top of the moderator role
-- User profiles: avatar and banner upload, short bio, optional pronouns and timezone
-- Timeouts, warnings, kick and restore as named moderation actions
+- Profile banners
+- Warnings as a named moderation action
 
 ### Community and events
 
 - Events and calendar with RSVPs and reminders
-- Announcements channels (read-only, staff post, optional @everyone and @here)
 - Polls inside channels
 - Reaction roles (members self-assign roles by reacting)
-- Cosmetic role badges and coloured names
 - Rules and onboarding channel with an agree-to-the-rules gate before posting
 
 ### Safety and moderation
@@ -65,7 +90,7 @@ A living list. Order within each group is rough, not a commitment. Deferred item
 - Timeouts (lighter than a ban) and staff alerts when a report comes in
 - Block or ignore a member (hide their messages in your own view)
 - Image and attachment safe-mode
-- Staff audit log, anti-spam and rate limiting
+- Anti-spam and rate limiting
 
 ### Owner and self-hosting
 
@@ -83,7 +108,7 @@ A living list. Order within each group is rough, not a commitment. Deferred item
 
 - Voice channels (LiveKit), then screen sharing, then video, in that order
 - Threaded replies
-- Invites and a guided join flow
+- A guided join flow
 - Bot API and webhooks for community automation
 - End-to-end encryption for sensitive channels
 
@@ -101,7 +126,8 @@ Sparrow is built to be a safe space for communities, including families and youn
 - No third-party trackers. No analytics SDKs, no advertising pixels, no fingerprinting, no device IDs, no error reporting that ships user data off-box, no fonts or scripts that phone home. The web client makes outbound calls only to Sparrow's own services. Transactional email is the single deliberate exception: recipient addresses pass through the mail provider the owner configures, and nothing else.
 - No ads, ever. Sparrow does not sell ads and does not sell or broker data.
 - Owner analytics are aggregate, not surveillance. Server owners can see counts and trends (active members, messages per channel, voice minutes, peak concurrency, new joins), never per-member behaviour profiles.
-- Owner-scoped. Because each install is single-tenant and self-hosted, the only person who ever sees stats is that server's owner. There is no central Sparrow service collecting anything across installs.
+- Owner-scoped. Nest staff see the counts for their own nest, and keepers and wardens see them for the whole install. There is no central Sparrow service collecting anything across installs.
+- Aviary access is logged. Keepers and wardens can open any channel in any nest, staff-only ones included. Each time is written to the Aviary log, which every keeper and warden can read. Tell your members this in your privacy policy.
 
 ## Security
 

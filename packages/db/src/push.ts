@@ -108,7 +108,6 @@ const statements = [
   `ALTER TABLE messages ADD COLUMN IF NOT EXISTS pinned_at timestamptz`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS welcomed_at timestamptz`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS bio text`,
-  `ALTER TABLE users ADD COLUMN IF NOT EXISTS pronouns text`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS timezone text`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS rules_accepted_at timestamptz`,
   `ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS rules text`,
@@ -128,9 +127,109 @@ const statements = [
   `CREATE UNIQUE INDEX IF NOT EXISTS roles_ws_name_unique ON roles (workspace_id, name)`,
   `CREATE TABLE IF NOT EXISTS blocked_words (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    word text NOT NULL UNIQUE,
+    word text NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now()
-  )`
+  )`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_id uuid`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'online'`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS custom_status text`,
+  `ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS read_tracking_since timestamptz NOT NULL DEFAULT now()`,
+  `ALTER TABLE channels ADD COLUMN IF NOT EXISTS topic text`,
+  `ALTER TABLE channels ADD COLUMN IF NOT EXISTS position integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE channels ADD COLUMN IF NOT EXISTS parent_id uuid REFERENCES channels(id) ON DELETE CASCADE`,
+  `ALTER TABLE channels ADD COLUMN IF NOT EXISTS parent_message_id uuid`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS channels_parent_message_unique ON channels (parent_message_id)`,
+  `ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to_id uuid`,
+  `ALTER TABLE messages ADD COLUMN IF NOT EXISTS pings_all boolean NOT NULL DEFAULT false`,
+  `CREATE INDEX IF NOT EXISTS messages_channel_created ON messages (channel_id, created_at DESC, id DESC)`,
+  `CREATE TABLE IF NOT EXISTS attachments (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    uploader_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    message_id uuid REFERENCES messages(id) ON DELETE SET NULL,
+    kind text NOT NULL DEFAULT 'file',
+    filename text NOT NULL,
+    mime text NOT NULL,
+    size integer NOT NULL,
+    width integer,
+    height integer,
+    position integer NOT NULL DEFAULT 0,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS attachments_message ON attachments (message_id)`,
+  `CREATE TABLE IF NOT EXISTS read_states (
+    user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    channel_id uuid NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    last_read_at timestamptz,
+    mention_count integer NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, channel_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS audit_log (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    actor_id uuid REFERENCES users(id) ON DELETE SET NULL,
+    action text NOT NULL,
+    target text,
+    detail text,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS audit_log_created ON audit_log (created_at DESC)`,
+
+  // ---- nests ----
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS app_role text NOT NULL DEFAULT 'member'`,
+  `ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS description text`,
+  `ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS owner_id uuid REFERENCES users(id) ON DELETE SET NULL`,
+  `ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS closed_at timestamptz`,
+  `ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS closed_reason text`,
+  `ALTER TABLE memberships ADD COLUMN IF NOT EXISTS banned boolean NOT NULL DEFAULT false`,
+  `ALTER TABLE memberships ADD COLUMN IF NOT EXISTS muted_until timestamptz`,
+  `ALTER TABLE memberships ADD COLUMN IF NOT EXISTS rules_accepted_at timestamptz`,
+  `ALTER TABLE memberships ADD COLUMN IF NOT EXISTS welcomed_at timestamptz`,
+  `ALTER TABLE memberships ADD COLUMN IF NOT EXISTS joined_at timestamptz NOT NULL DEFAULT now()`,
+  `CREATE INDEX IF NOT EXISTS memberships_user ON memberships (user_id)`,
+  `CREATE INDEX IF NOT EXISTS channels_workspace ON channels (workspace_id)`,
+  `CREATE TABLE IF NOT EXISTS invites (
+    code text PRIMARY KEY,
+    workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    created_by uuid REFERENCES users(id) ON DELETE SET NULL,
+    expires_at timestamptz,
+    max_uses integer,
+    uses integer NOT NULL DEFAULT 0,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS app_settings (key text PRIMARY KEY, value text NOT NULL)`,
+  `ALTER TABLE reports ADD COLUMN IF NOT EXISTS workspace_id uuid REFERENCES workspaces(id) ON DELETE SET NULL`,
+  `ALTER TABLE reports ADD COLUMN IF NOT EXISTS snapshot text`,
+  `ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS workspace_id uuid REFERENCES workspaces(id) ON DELETE SET NULL`,
+  `ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS aviary boolean NOT NULL DEFAULT false`,
+  `ALTER TABLE blocked_words ADD COLUMN IF NOT EXISTS workspace_id uuid REFERENCES workspaces(id) ON DELETE CASCADE`,
+  `ALTER TABLE blocked_words DROP CONSTRAINT IF EXISTS blocked_words_word_key`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS blocked_words_scope_unique ON blocked_words (coalesce(workspace_id, '00000000-0000-0000-0000-000000000000'::uuid), word)`,
+  // Runs once, all or nothing: everyone who was on Sparrow before nests existed
+  // moves into the home nest with the role, mute and history they already had.
+  // It must never run again, or people who later leave would be put back.
+  // Suspended accounts stay suspended app-wide. The earliest admin becomes the
+  // home nest's owner and the first keeper; other admins keep that nest only.
+  // Nothing reads users.role after this.
+  `DO $$
+  DECLARE home uuid;
+  BEGIN
+    IF EXISTS (SELECT 1 FROM app_settings WHERE key = 'nests_ready') THEN RETURN; END IF;
+    SELECT id INTO home FROM workspaces WHERE slug = 'main';
+    IF home IS NOT NULL THEN
+      INSERT INTO memberships (workspace_id, user_id, role, muted_until, rules_accepted_at, welcomed_at, joined_at)
+        SELECT home, id, role, muted_until, rules_accepted_at, welcomed_at, created_at FROM users
+        ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = excluded.role, muted_until = excluded.muted_until,
+          rules_accepted_at = excluded.rules_accepted_at, welcomed_at = excluded.welcomed_at, joined_at = excluded.joined_at;
+      UPDATE users SET muted_until = NULL;
+      UPDATE workspaces SET owner_id = (SELECT id FROM users WHERE role = 'admin' AND NOT banned ORDER BY created_at LIMIT 1) WHERE id = home;
+      UPDATE users SET app_role = 'keeper' WHERE id = (SELECT owner_id FROM workspaces WHERE id = home);
+      UPDATE reports SET workspace_id = home;
+      UPDATE audit_log SET workspace_id = home;
+      UPDATE blocked_words SET workspace_id = home;
+      UPDATE roles SET permissions = (permissions::jsonb || '["manage_invites"]'::jsonb)::text
+        WHERE workspace_id = home AND name = 'moderator' AND NOT permissions::jsonb ? 'manage_invites';
+    END IF;
+    INSERT INTO app_settings (key, value) VALUES ('nests_ready', '1');
+  END $$`
 ];
 
 // Apply each statement independently so one failure (a column that already

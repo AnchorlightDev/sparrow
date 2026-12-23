@@ -1,0 +1,279 @@
+import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { WebSocket } from "ws";
+import { eq } from "drizzle-orm";
+import { signToken } from "@sparrow/shared/token";
+
+// The real API and the real gateway sharing one database, driven the way the
+// web client drives them. Gated like the other DB tests.
+const RUN = process.env.RUN_DB_TESTS === "1";
+const DB_PORT = 59447;
+const WS_PORT = 59448;
+const SECRET = "realtime-secret";
+
+let pdb: any, server: any, api: any, gateway: any, m: any, uploads = "";
+const id: any = {};
+const tok = (userId: string, scope?: string) => signToken({ userId, displayName: "x", exp: Date.now() + 3_600_000, ...(scope ? { scope } : {}) }, SECRET);
+
+async function call(method: string, url: string, who?: string, body?: unknown, raw = false, nest?: string) {
+  const headers: Record<string, string> = {};
+  if (who) headers.authorization = `Bearer ${tok(id[who])}`;
+  if (nest) headers["x-sparrow-nest"] = nest;
+  if (body !== undefined) headers["content-type"] = raw ? "application/octet-stream" : "application/json";
+  const res = await api.app.inject({ method, url, headers, payload: body as any });
+  let json: any = null;
+  try { json = JSON.parse(res.body); } catch { /* not json */ }
+  return { status: res.statusCode as number, json, res };
+}
+
+class Client {
+  seen: any[] = [];
+  private constructor(readonly ws: WebSocket) { ws.on("message", (d) => this.seen.push(JSON.parse(d.toString()))); }
+  static async open(token: string): Promise<Client> {
+    const c = new Client(new WebSocket(`ws://127.0.0.1:${WS_PORT}`));
+    await new Promise((ok, bad) => { c.ws.once("open", ok); c.ws.once("error", bad); });
+    c.send({ type: "auth", token });
+    return c;
+  }
+  static async login(who: string): Promise<Client> { const c = await Client.open(tok(id[who])); await c.wait((x) => x.type === "auth.ok"); return c; }
+  send(msg: unknown) { this.ws.send(JSON.stringify(msg)); }
+  async wait(match: (msg: any) => boolean, ms = 4000): Promise<any> {
+    for (const end = Date.now() + ms; Date.now() < end;) {
+      const i = this.seen.findIndex(match);
+      if (i >= 0) return this.seen.splice(i, 1)[0];
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    throw new Error(`timed out; saw ${JSON.stringify(this.seen.map((s) => s.type))}`);
+  }
+  async join(channelId: string) { this.send({ type: "channel.join", channelId }); return this.wait((x) => x.type === "history" && x.channelId === channelId); }
+  async say(channelId: string, content: string, extra: object = {}) {
+    const nonce = Math.random().toString(36);
+    this.send({ type: "message.send", channelId, content, nonce, ...extra });
+    return this.wait((x) => x.nonce === nonce);
+  }
+}
+const open: Client[] = [];
+const login = async (who: string) => { const c = await Client.login(who); open.push(c); return c; };
+const unread = async (who: string, channelId: string) => (await call("GET", "/channels", who)).json.channels.find((c: any) => c.id === channelId);
+
+(RUN ? describe : describe.skip)("realtime integration", () => {
+  beforeAll(async () => {
+    const { PGlite } = await import("@electric-sql/pglite");
+    const { PGLiteSocketServer } = await import("@electric-sql/pglite-socket");
+    pdb = await PGlite.create();
+    server = new PGLiteSocketServer({ db: pdb, port: DB_PORT, host: "127.0.0.1", maxConnections: 20 });
+    await server.start();
+    uploads = await mkdtemp(path.join(tmpdir(), "sparrow-uploads-"));
+    Object.assign(process.env, {
+      DATABASE_URL: `postgres://sparrow@127.0.0.1:${DB_PORT}/postgres?max=1`, GATEWAY_TOKEN_SECRET: SECRET, SESSION_SECRET: "x", SPARROW_SKIP_LISTEN: "1",
+      SPARROW_NO_LISTEN: "1", ADMIN_EMAILS: "", GATEWAY_PORT: String(WS_PORT), UPLOAD_DIR: uploads
+    });
+    await import("@sparrow/db/push");
+    api = await import("../../api/src/index.js");
+    await api.bootstrap();
+    m = await import("@sparrow/db");
+    id.home = (await m.db.select().from(m.workspaces))[0].id;
+    for (const [name, role] of [["admin", "admin"], ["mod", "moderator"], ["ada", "member"], ["bob", "member"], ["cat", "member"]] as const) {
+      const [u] = await m.db.insert(m.users).values({ email: `${name}@t.co`, username: name === "cat" ? "cat_1" : name, displayName: name, passwordHash: "x:y", emailVerified: true }).returning();
+      id[name] = u.id;
+      await m.db.insert(m.memberships).values({ workspaceId: id.home, userId: u.id, role, welcomedAt: new Date() });
+    }
+    gateway = await import("./index.js");
+    id.general = (await call("GET", "/channels", "admin")).json.channels[0].id;
+    for (const [key, body] of [["staff", { name: "staff-room", visibility: "staff" }], ["news", { name: "news", kind: "announcement" }], ["random", { name: "random" }]] as const) {
+      id[key] = (await call("POST", "/channels", "admin", body)).json.channel.id;
+    }
+  }, 60_000);
+
+  afterAll(async () => {
+    for (const c of open) c.ws.close();
+    gateway?.wss.close();
+    await api?.app.close();
+    await m?.client.end({ timeout: 1 }).catch(() => {});
+    await server?.stop().catch(() => {});
+    await pdb?.close().catch(() => {});
+    if (uploads) await rm(uploads, { recursive: true, force: true });
+  });
+
+  describe("security", () => {
+    it("refuses a token that has not passed two-factor", async () => {
+      const c = await Client.open(tok(id.ada, "mfa")); open.push(c);
+      await c.wait((x) => x.type === "auth.error");
+      c.send({ type: "channel.join", channelId: id.general });
+      await expect(c.wait((x) => x.type === "history", 300)).rejects.toThrow();
+    });
+    it("keeps staff channels from members on every path", async () => {
+      const mod = await login("mod"); await mod.join(id.staff);
+      const secret = (await mod.say(id.staff, "secretword plans")).message;
+      mod.send({ type: "message.pin", channelId: id.staff, messageId: secret.id, pinned: true });
+      await mod.wait((x) => x.type === "message.pinned");
+      const ada = await login("ada");
+      ada.send({ type: "channel.join", channelId: id.staff });
+      await ada.wait((x) => x.type === "error");
+      expect((await ada.say(id.staff, "let me in")).type).toBe("error");
+      ada.send({ type: "message.react", channelId: id.general, messageId: secret.id, emoji: "x" });
+      expect((await call("GET", "/search?q=secretword", "ada")).json.results).toEqual([]);
+      expect((await call("GET", "/search?q=secretword", "mod")).json.results).toHaveLength(1);
+      for (const p of ["pins", "messages"]) expect((await call("GET", `/channels/${id.staff}/${p}`, "ada")).status).toBe(404);
+      expect((await call("POST", "/reports", "ada", { messageId: secret.id, reason: "probe" })).status).toBe(404);
+      const [row] = await m.db.select().from(m.messageReactions).where(eq(m.messageReactions.messageId, secret.id));
+      expect(row).toBeUndefined();
+      expect(ada.seen.some((x) => x.channelId === id.staff)).toBe(false);
+    });
+    it("lets only staff post announcements and only channel managers make channels", async () => {
+      const ada = await login("ada"), mod = await login("mod");
+      expect((await ada.say(id.news, "hi")).reason).toMatch(/announcement/);
+      await mod.join(id.news);
+      expect((await mod.say(id.news, "Welcome")).type).toBe("message.new");
+      expect((await call("POST", "/channels", "ada", { name: "mine" })).status).toBe(403);
+    });
+    it("cuts off a banned member at once, on both services", async () => {
+      const cat = await login("cat");
+      expect((await call("POST", `/admin/members/${id.cat}/ban`, "admin", {})).status).toBe(200);
+      await gateway.onBusEvent({ type: "user", userId: id.cat });
+      await cat.wait((x) => x.type === "nests.changed");
+      cat.send({ type: "channel.join", channelId: id.general });
+      expect((await cat.wait((x) => x.type === "error")).reason).toMatch(/not available/);
+      expect((await call("GET", "/channels", "cat")).status).toBe(403);
+      expect((await call("GET", "/nests", "cat")).json.nests).toEqual([]);
+      expect((await call("GET", "/me", "cat")).json.permissions).toEqual([]); // still signed in, just not here
+      await call("POST", `/admin/members/${id.cat}/unban`, "admin", {});
+    });
+    it("stops a muted member from editing around the mute", async () => {
+      const bob = await login("bob"); await bob.join(id.random);
+      const msg = (await bob.say(id.random, "fine")).message;
+      await call("POST", `/admin/members/${id.bob}/mute`, "admin", { minutes: 5 });
+      bob.send({ type: "message.edit", channelId: id.random, messageId: msg.id, content: "not fine" });
+      expect((await bob.wait((x) => x.type === "error")).reason).toMatch(/muted/);
+      await call("POST", `/admin/members/${id.bob}/unmute`, "admin", {});
+    });
+  });
+
+  it("counts unread and mentions, and clears them when read", async () => {
+    const ada = await login("ada"), bob = await login("bob");
+    await ada.join(id.random); await bob.join(id.general);
+    const before = await unread("bob", id.random);
+    await ada.say(id.random, "plain");
+    const last = (await ada.say(id.random, "hey @bob")).message;
+    expect((await bob.wait((x) => x.type === "channel.activity" && x.mention)).preview).toBe("hey @bob");
+    const now = await unread("bob", id.random);
+    expect([now.unread - before.unread, now.mentions - before.mentions]).toEqual([2, 1]);
+    expect(await unread("ada", id.random)).toMatchObject({ unread: 0, mentions: 0 });
+    bob.send({ type: "channel.ack", channelId: id.random, messageId: last.id });
+    await bob.join(id.random);
+    expect(await unread("bob", id.random)).toMatchObject({ unread: 0, mentions: 0 });
+  });
+
+  it("only lets permitted people ping everyone", async () => {
+    const ada = await login("ada"), admin = await login("admin");
+    await ada.join(id.general); await admin.join(id.general);
+    const start = (await unread("bob", id.general)).mentions;
+    expect((await ada.say(id.general, "@everyone hi")).message.pingsAll).toBe(false);
+    expect((await unread("bob", id.general)).mentions).toBe(start);
+    expect((await admin.say(id.general, "@everyone hi")).message.pingsAll).toBe(true);
+    expect((await unread("bob", id.general)).mentions).toBe(start + 1);
+  });
+
+  it("replies with a preview, and pings unless told not to", async () => {
+    const ada = await login("ada"), bob = await login("bob");
+    await ada.join(id.general); await bob.join(id.general);
+    const root = (await ada.say(id.general, "question?")).message;
+    const start = (await unread("ada", id.general)).mentions;
+    const quiet = (await bob.say(id.general, "quiet answer", { replyToId: root.id, replyPing: false })).message;
+    expect(quiet.replyTo).toMatchObject({ id: root.id, authorName: "ada", content: "question?", deleted: false });
+    expect((await unread("ada", id.general)).mentions).toBe(start);
+    await bob.say(id.general, "answer", { replyToId: root.id });
+    expect((await unread("ada", id.general)).mentions).toBe(start + 1);
+    ada.send({ type: "message.delete", channelId: id.general, messageId: root.id });
+    await ada.wait((x) => x.type === "message.deleted");
+    const page = await ada.join(id.general);
+    expect(page.messages.find((x: any) => x.id === quiet.id).replyTo).toMatchObject({ deleted: true, content: "" });
+  });
+
+  it("pages through history without gaps or repeats, and jumps to a message", async () => {
+    const ch = (await call("POST", "/channels", "admin", { name: "long" })).json.channel.id;
+    // Identical timestamps are the worst case for a time-based cursor.
+    const at = new Date();
+    const rows = await m.db.insert(m.messages).values(Array.from({ length: 120 }, (_, i) => ({ channelId: ch, authorId: id.ada, content: `n${i}`, createdAt: at }))).returning();
+    const seen: string[] = [];
+    let page = (await call("GET", `/channels/${ch}/messages`, "bob")).json;
+    for (;;) { seen.unshift(...page.messages.map((x: any) => x.id)); if (!page.hasMore) break; page = (await call("GET", `/channels/${ch}/messages?before=${seen[0]}`, "bob")).json; }
+    expect(seen).toHaveLength(120);
+    expect(new Set(seen)).toEqual(new Set(rows.map((r: any) => r.id)));
+    const around = (await call("GET", `/channels/${ch}/messages?around=${seen[60]}`, "bob")).json;
+    expect(around.messages.map((x: any) => x.id)).toEqual(seen.slice(36, 86));
+    expect(around).toMatchObject({ hasMore: true, hasNewer: true });
+    const after = (await call("GET", `/channels/${ch}/messages?after=${seen[85]}`, "bob")).json;
+    expect(after.messages.map((x: any) => x.id)).toEqual(seen.slice(86));
+    expect(after.hasNewer).toBe(false);
+    expect((await call("GET", `/channels/${id.random}/messages?before=${seen[0]}`, "bob")).status).toBe(404);
+  });
+
+  it("starts one thread per message and keeps it as private as its channel", async () => {
+    const ada = await login("ada"); await ada.join(id.random);
+    const root = (await ada.say(id.random, "lunch?")).message;
+    const [a, b] = await Promise.all(["ada", "bob"].map((w) => call("POST", `/channels/${id.random}/threads`, w, { messageId: root.id })));
+    expect(a!.json.channel.id).toBe(b!.json.channel.id);
+    const thread = a!.json.channel;
+    expect(thread).toMatchObject({ kind: "thread", name: "lunch?", parentId: id.random });
+    const bob = await login("bob"); await bob.join(thread.id); await bob.say(thread.id, "yes");
+    expect((await ada.wait((x) => x.type === "message.thread" && x.thread.count === 1)).messageId).toBe(root.id);
+    await call("PATCH", `/channels/${id.random}`, "admin", { visibility: "staff" });
+    expect((await call("GET", `/channels/${thread.id}/messages`, "ada")).status).toBe(404);
+    await gateway.onBusEvent({ type: "channels", nestId: id.home });
+    expect((await bob.say(thread.id, "still here?")).type).toBe("error");
+    await call("PATCH", `/channels/${id.random}`, "admin", { visibility: "public" });
+  });
+
+  it("shares files by signed link, and stops when the message is deleted", async () => {
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), Buffer.from("pixels")]);
+    const file = (await call("POST", "/uploads?filename=cat.png&width=10&height=5", "ada", png, true)).json.attachment;
+    expect(file).toMatchObject({ mime: "image/png", width: 10, height: 5, filename: "cat.png" });
+    const ada = await login("ada"), bob = await login("bob"); await ada.join(id.general);
+    expect((await bob.say(id.general, "", { attachmentIds: [file.id] })).type).toBe("error"); // not bob's file
+    const sent = (await ada.say(id.general, "", { attachmentIds: [file.id] })).message;
+    expect(sent.attachments[0].id).toBe(file.id);
+    const got = await call("GET", sent.attachments[0].url);
+    expect(got.status).toBe(200);
+    expect(got.res.rawPayload).toEqual(png);
+    expect(got.res.headers["x-content-type-options"]).toBe("nosniff");
+    expect((await call("GET", `/files/${file.id}`)).status).toBe(404);
+    const [one, two] = [(await call("POST", "/uploads?filename=1.png", "ada", png, true)).json.attachment.id, (await call("POST", "/uploads?filename=2.png", "ada", png, true)).json.attachment.id];
+    expect((await ada.say(id.general, "", { attachmentIds: [two, one] })).message.attachments.map((a: any) => a.filename)).toEqual(["2.png", "1.png"]);
+    expect((await call("GET", "/search?q=has:image", "bob")).json.results.map((r: any) => r.id)).toContain(sent.id);
+    const html = (await call("POST", "/uploads?filename=x.png", "ada", Buffer.from("<script>1</script>"), true)).json.attachment;
+    expect((await call("GET", html.url)).res.headers["content-disposition"]).toMatch(/^attachment/);
+    ada.send({ type: "message.delete", channelId: id.general, messageId: sent.id });
+    await ada.wait((x) => x.type === "message.deleted");
+    expect((await call("GET", sent.attachments[0].url)).status).toBe(404);
+  });
+
+  it("sets and replaces a profile picture", async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]);
+    const up = async (b: Buffer) => (await call("POST", "/uploads?filename=me.png", "ada", b, true)).json.attachment.id;
+    expect((await call("PUT", "/me/avatar", "ada", { attachmentId: await up(Buffer.from("nope")) })).status).toBe(400);
+    const first = (await call("PUT", "/me/avatar", "ada", { attachmentId: await up(png) })).json.avatarUrl;
+    expect((await call("GET", first)).status).toBe(200);
+    await call("PUT", "/me/avatar", "ada", { attachmentId: await up(png) });
+    expect((await call("GET", first)).status).toBe(404);
+    expect((await call("GET", "/members", "bob")).json.members.find((x: any) => x.id === id.ada).avatarUrl).toMatch(/^\/files\//);
+  });
+
+  it("hides invisible people and shares statuses", async () => {
+    const ada = await login("ada"), bob = await login("bob");
+    ada.send({ type: "presence.set", status: "dnd", customStatus: "at church" });
+    await bob.wait((x) => x.type === "presence.update" && x.online.some((p: any) => p.userId === id.ada && p.status === "dnd" && p.customStatus === "at church"));
+    ada.send({ type: "presence.set", status: "invisible", customStatus: null });
+    await bob.wait((x) => x.type === "presence.update" && !x.online.some((p: any) => p.userId === id.ada));
+    ada.send({ type: "presence.set", status: "online", customStatus: null });
+  });
+
+  it("records staff actions for those allowed to see them", async () => {
+    const log = (await call("GET", "/admin/audit", "admin")).json.entries;
+    expect(log.map((e: any) => e.action)).toEqual(expect.arrayContaining(["member.ban", "member.mute", "channel.create", "channel.update"]));
+    expect(log.find((e: any) => e.action === "member.ban")).toMatchObject({ actorName: "admin", target: "@cat_1" });
+    expect((await call("GET", "/admin/audit", "mod")).status).toBe(403);
+  });
+});

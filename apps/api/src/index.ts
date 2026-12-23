@@ -1,11 +1,18 @@
 import Fastify from "fastify";
-import type { FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyReply } from "fastify";
 import cors from "@fastify/cors";
-import { eq, and, gt, asc, desc, sql, isNotNull, isNull, ilike } from "drizzle-orm";
-import { db, users, roles, messages, workspaces, channels, usernameLocks, emailTokens, mfaRecoveryCodes, mfaEmailCodes, reports, blockedWords } from "@sparrow/db";
-import { signToken, verifyToken, type TokenPayload } from "@sparrow/shared/token";
+import { eq, and, gt, asc, desc, sql } from "drizzle-orm";
+import {
+  db, users, roles, messages, workspaces, channels, memberships, usernameLocks, emailTokens, mfaRecoveryCodes, mfaEmailCodes, reports, blockedWords,
+  accessTo, loadAccess, parsePerms, publish
+} from "@sparrow/db";
+import { signToken, verifyToken, fileUrl } from "@sparrow/shared/token";
 import type { User } from "@sparrow/shared";
-import { hasPerm, isStaff, cleanPermissions, roleKey, PERMISSION_KEYS } from "@sparrow/shared";
+import { hasPerm, canViewChannel, cleanPermissions, isAviaryStaff, roleKey, RESERVED_USERNAMES } from "@sparrow/shared";
+import { UUID, accessOf, appRoleOf, audit, homeNest, loadNest, nameOf, requireAnyStaff, requireAuth, requireMember, requirePermission, requireVerified, userId } from "./access.js";
+import { registerAviary } from "./aviary.js";
+import { registerCommunity } from "./community.js";
+import { ensureHomeNest, registerNests } from "./nests.js";
 import { env } from "./env.js";
 import { hashPassword, verifyPassword } from "./auth.js";
 import { randomBytes } from "node:crypto";
@@ -27,17 +34,18 @@ function normalize(u: string): string {
   return (u ?? "").trim().toLowerCase();
 }
 
-function issue(user: { id: string; displayName: string; role?: string }): string {
-  return signToken({ userId: user.id, displayName: user.displayName, role: user.role ?? "member", exp: Date.now() + WEEK }, env.TOKEN_SECRET);
+function issue(user: { id: string; displayName: string }): string {
+  return signToken({ userId: user.id, displayName: user.displayName, exp: Date.now() + WEEK }, env.TOKEN_SECRET);
 }
 
-function publicUser(u: { id: string; email: string; username: string | null; displayName: string; emailVerified?: boolean; role?: string }): User {
-  return { id: u.id, email: u.email, username: u.username, displayName: u.displayName, emailVerified: !!u.emailVerified, role: u.role ?? "member" };
+function publicUser(u: { id: string; email: string; username: string | null; displayName: string; emailVerified?: boolean; appRole?: string }): User {
+  return { id: u.id, email: u.email, username: u.username, displayName: u.displayName, emailVerified: !!u.emailVerified, appRole: u.appRole ?? "member" };
 }
 
 // Is this username free to claim? Format, not held by another user, and (unless an
 // admin override) not locked from a recent release.
 async function availability(uname: string, selfId?: string, adminOverride = false): Promise<{ available: boolean; reason?: string }> {
+  if (RESERVED_USERNAMES.includes(uname)) return { available: false, reason: "that username is reserved" };
   if (!USERNAME_RE.test(uname)) return { available: false, reason: "3-20 characters: lowercase letters, numbers and underscores" };
   const holders = await db.select({ id: users.id }).from(users).where(eq(users.username, uname));
   if (holders.some((h) => h.id !== selfId)) return { available: false, reason: "that username is taken" };
@@ -71,93 +79,22 @@ function signMfaToken(user: { id: string; displayName: string }): string {
   return signToken({ userId: user.id, displayName: user.displayName, exp: Date.now() + MFA_TTL, scope: "mfa" }, env.TOKEN_SECRET);
 }
 
-async function userFromMfa(token: string) {
+async function userFromMfa(token: string | undefined) {
   const payload = verifyToken(token ?? "", env.TOKEN_SECRET);
   if (!payload || payload.scope !== "mfa") return null;
   const [u] = await db.select().from(users).where(eq(users.id, payload.userId));
   return u ?? null;
 }
 
-async function requireAuth(req: FastifyRequest, reply: FastifyReply): Promise<void> {
-  const header = req.headers.authorization;
-  const token = header?.startsWith("Bearer ") ? header.slice(7) : null;
-  const payload = token ? verifyToken(token, env.TOKEN_SECRET) : null;
-  if (!payload || payload.scope === "mfa") {
-    await reply.code(401).send({ error: "unauthorized" });
-    return;
-  }
-  (req as FastifyRequest & { user: TokenPayload }).user = payload;
-}
+const memberRow = (workspaceId: string, id: string) => and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, id));
 
-
-type Actor = TokenPayload & { perms?: string[]; rank?: number; roleName?: string };
-
-function safeParse(json: string): string[] {
-  try { const v = JSON.parse(json); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; } catch { return []; }
-}
-
-// Resolve a role name to its permission set and rank from the roles table.
-async function permsForRole(roleName: string): Promise<{ perms: string[]; rank: number }> {
-  const [r] = await db.select({ permissions: roles.permissions, rank: roles.rank }).from(roles).where(eq(roles.name, roleName)).limit(1);
-  if (!r) return { perms: [], rank: roleName === "admin" ? 100 : roleName === "moderator" ? 50 : 0 };
-  let perms: string[] = [];
-  try { const parsed = JSON.parse(r.permissions); if (Array.isArray(parsed)) perms = parsed.filter((x) => typeof x === "string"); } catch { /* keep [] */ }
-  return { perms, rank: r.rank };
-}
-
-// Load the caller's live role, perms and rank from the DB and attach to req.
-async function loadActor(req: FastifyRequest): Promise<Actor | null> {
-  const base = (req as FastifyRequest & { user?: TokenPayload }).user;
-  if (!base) return null;
-  const [row] = await db.select({ role: users.role }).from(users).where(eq(users.id, base.userId));
-  const roleName = row?.role ?? "member";
-  const { perms, rank } = await permsForRole(roleName);
-  const actor: Actor = { ...base, roleName, role: roleName, perms, rank };
-  (req as FastifyRequest & { user: Actor }).user = actor;
-  return actor;
-}
-
-// Gate an endpoint on a single permission key (administrator always passes).
-function requirePermission(key: string) {
-  return async (req: FastifyRequest, reply: FastifyReply): Promise<void> => {
-    await requireAuth(req, reply);
-    if (reply.sent) return;
-    const actor = await loadActor(req);
-    if (!actor || !hasPerm(actor.perms ?? [], key)) { await reply.code(403).send({ error: "you do not have permission to do that" }); }
-  };
-}
-
-// Gate on "has any staff power" (shows moderation surfaces).
-async function requireAnyStaff(req: FastifyRequest, reply: FastifyReply): Promise<void> {
-  await requireAuth(req, reply);
-  if (reply.sent) return;
-  const actor = await loadActor(req);
-  if (!actor || !isStaff(actor.perms ?? [])) { await reply.code(403).send({ error: "staff only" }); }
-}
-
-async function requireAdmin(req: FastifyRequest, reply: FastifyReply): Promise<void> {
-  await requireAuth(req, reply);
-  if (reply.sent) return;
-  const actor = await loadActor(req);
-  if (!actor || !hasPerm(actor.perms ?? [], "administrator")) { await reply.code(403).send({ error: "administrators only" }); }
-}
-
-async function requireStaff(req: FastifyRequest, reply: FastifyReply): Promise<void> {
-  await requireAnyStaff(req, reply);
-}
-
-async function maybePromote(user: { id: string; email: string; role: string }): Promise<void> {
-  if (env.ADMIN_EMAILS.includes(user.email.toLowerCase()) && user.role !== "admin") {
-    await db.update(users).set({ role: "admin" }).where(eq(users.id, user.id));
-  }
-}
-
-async function requireVerified(req: FastifyRequest, reply: FastifyReply): Promise<void> {
-  await requireAuth(req, reply);
-  if (reply.sent) return;
-  const { user } = req as FastifyRequest & { user: TokenPayload };
-  const [row] = await db.select({ v: users.emailVerified }).from(users).where(eq(users.id, user.userId));
-  if (!row?.v) { await reply.code(403).send({ error: "please verify your email first" }); }
+// People listed in ADMIN_EMAILS run this Sparrow: keepers in the Aviary and
+// admins of the home nest. Only once the address is proven to be theirs.
+async function maybePromote(user: typeof users.$inferSelect): Promise<void> {
+  if (!user.emailVerified || !env.ADMIN_EMAILS.includes(user.email.toLowerCase()) || user.appRole === "keeper") return;
+  await db.update(users).set({ appRole: "keeper" }).where(eq(users.id, user.id));
+  const home = await homeNest();
+  if (home) await db.insert(memberships).values({ workspaceId: home.id, userId: user.id, role: "admin" }).onConflictDoUpdate({ target: [memberships.workspaceId, memberships.userId], set: { role: "admin" } });
 }
 
 app.get("/health", async () => ({ ok: true, service: "api" }));
@@ -177,13 +114,16 @@ app.post("/auth/register", async (req, reply) => {
   const existing = await db.select().from(users).where(eq(users.email, email));
   if (existing.length) return reply.code(409).send({ error: "that email is already registered" });
   const name = (displayName ?? "").trim() || uname;
-  // The very first account on a fresh Sparrow instance becomes the admin, so a
-  // self-hosted owner can run their community without setting ADMIN_EMAILS.
+  // The very first account on a fresh Sparrow owns the home nest and becomes the
+  // first keeper, so nobody has to set ADMIN_EMAILS.
   const firstUser = (await db.select({ id: users.id }).from(users).limit(1)).length === 0;
   const [user] = await db.insert(users).values({
     email, username: uname, displayName: name, passwordHash: hashPassword(password), usernameChangedAt: new Date(),
-    role: firstUser ? "admin" : "member"
+    appRole: firstUser ? "keeper" : "member"
   }).returning();
+  const home = await homeNest() ?? await ensureHomeNest();
+  await db.insert(memberships).values({ workspaceId: home.id, userId: user!.id, role: firstUser ? "admin" : "member" });
+  if (firstUser) await db.update(workspaces).set({ ownerId: user!.id }).where(eq(workspaces.id, home.id));
   void sendVerification(user!).catch((e) => app.log.error(e));
   return { enrollRequired: true, mfaToken: signMfaToken(user!), user: publicUser(user!) };
 });
@@ -256,7 +196,7 @@ app.post("/auth/mfa/enable", async (req, reply) => {
   await db.delete(mfaRecoveryCodes).where(eq(mfaRecoveryCodes.userId, user.id));
   const codes = Array.from({ length: 10 }, () => recoveryCode());
   await db.insert(mfaRecoveryCodes).values(codes.map((c) => ({ userId: user.id, codeHash: sha256(c) })));
-  return { token: issue(user), user: publicUser({ ...user, mfaEnabled: true }), recoveryCodes: codes };
+  return { token: issue(user), user: publicUser(user), recoveryCodes: codes };
 });
 
 app.post("/auth/mfa/email-code", async (req, reply) => {
@@ -295,71 +235,84 @@ app.post("/auth/mfa/verify", async (req, reply) => {
   return { token: issue(user), user: publicUser(user) };
 });
 
-app.get("/me", { preHandler: requireAuth }, async (req) => {
-  const { user } = req as FastifyRequest & { user: TokenPayload };
-  const [row] = await db.select().from(users).where(eq(users.id, user.userId));
-  if (!row) return { userId: user.userId, displayName: user.displayName };
+app.get("/me", { preHandler: requireAuth }, async (req, reply) => {
+  const [row] = await db.select().from(users).where(eq(users.id, userId(req)));
+  if (!row) return reply.code(401).send({ error: "unauthorized" });
   const nextChangeAt = row.usernameChangedAt ? row.usernameChangedAt.getTime() + COOLDOWN : 0;
-  const [ws] = await db.select({ rules: workspaces.rules, rulesUpdatedAt: workspaces.rulesUpdatedAt }).from(workspaces).where(eq(workspaces.slug, "main"));
-  const hasRules = !!(ws?.rules && ws.rules.trim());
-  const accepted = !!(row.rulesAcceptedAt && ws?.rulesUpdatedAt && row.rulesAcceptedAt.getTime() >= ws.rulesUpdatedAt.getTime());
-  const { perms, rank } = await permsForRole(row.role);
-  const [rdef] = await db.select({ label: roles.label, color: roles.color }).from(roles).where(eq(roles.name, row.role)).limit(1);
-  return { user: publicUser(row), usernameChangeableAt: nextChangeAt > Date.now() ? new Date(nextChangeAt).toISOString() : null, profile: { bio: row.bio ?? null, pronouns: row.pronouns ?? null, timezone: row.timezone ?? null }, rules: ws?.rules ?? null, rulesRequired: hasRules && !accepted, permissions: perms, rank, roleLabel: rdef?.label ?? row.role, roleColor: rdef?.color ?? null };
+  // The rest is about the nest being looked at, and empty if they cannot open it.
+  const found = await loadNest(req);
+  const access = found?.active ? found : null;
+  const [ws] = access ? await db.select().from(workspaces).where(eq(workspaces.id, access.workspaceId)) : [];
+  const accepted = !!(access?.rulesAcceptedAt && ws?.rulesUpdatedAt && access.rulesAcceptedAt.getTime() >= ws.rulesUpdatedAt.getTime());
+  const [rdef] = access ? await db.select({ label: roles.label, color: roles.color }).from(roles).where(and(eq(roles.workspaceId, access.workspaceId), eq(roles.name, access.role))) : [];
+  return {
+    user: publicUser(row), usernameChangeableAt: nextChangeAt > Date.now() ? new Date(nextChangeAt).toISOString() : null, profile: { bio: row.bio ?? null, timezone: row.timezone ?? null },
+    rules: ws?.rules ?? null, rulesRequired: !!ws?.rules?.trim() && !accepted,
+    permissions: access?.perms ?? [], rank: access?.rank ?? 0, roleLabel: rdef?.label ?? access?.role ?? "", roleColor: rdef?.color ?? null
+  };
 });
 
-app.get("/rules", { preHandler: requireAuth }, async () => {
-  const [ws] = await db.select({ rules: workspaces.rules, rulesUpdatedAt: workspaces.rulesUpdatedAt }).from(workspaces).where(eq(workspaces.slug, "main"));
-  return { rules: ws?.rules ?? null, updatedAt: ws?.rulesUpdatedAt ? ws.rulesUpdatedAt.toISOString() : null };
+const rulesOut = (ws: typeof workspaces.$inferSelect | undefined) => ({ rules: ws?.rules ?? null, updatedAt: ws?.rulesUpdatedAt?.toISOString() ?? null });
+app.get("/rules", { preHandler: requireMember }, async (req) => {
+  const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, accessOf(req).workspaceId));
+  return rulesOut(ws);
 });
 
 app.put("/rules", { preHandler: requirePermission("manage_rules") }, async (req) => {
   const rules = (((req.body ?? {}) as Record<string, string>).rules ?? "").trim() || null;
-  const [ws] = await db.update(workspaces).set({ rules, rulesUpdatedAt: new Date() }).where(eq(workspaces.slug, "main")).returning();
-  return { rules: ws?.rules ?? null, updatedAt: ws?.rulesUpdatedAt ? ws.rulesUpdatedAt.toISOString() : null };
+  const now = new Date();
+  const [ws] = await db.update(workspaces).set({ rules, rulesUpdatedAt: now }).where(eq(workspaces.id, accessOf(req).workspaceId)).returning();
+  // Whoever writes the rules does not have to be asked to agree to them.
+  await db.update(memberships).set({ rulesAcceptedAt: now }).where(memberRow(accessOf(req).workspaceId, userId(req)));
+  await audit(req, "rules.update");
+  await publish({ type: "settings" });
+  return rulesOut(ws);
 });
 
-app.post("/me/accept-rules", { preHandler: requireVerified }, async (req) => {
-  const { user } = req as FastifyRequest & { user: TokenPayload };
-  await db.update(users).set({ rulesAcceptedAt: new Date() }).where(eq(users.id, user.userId));
+app.post("/me/accept-rules", { preHandler: [requireVerified, requireMember] }, async (req) => {
+  await db.update(memberships).set({ rulesAcceptedAt: new Date() }).where(and(eq(memberships.workspaceId, accessOf(req).workspaceId), eq(memberships.userId, userId(req))));
   return { ok: true };
 });
 
 app.patch("/me/display-name", { preHandler: requireVerified }, async (req, reply) => {
-  const { user } = req as FastifyRequest & { user: TokenPayload };
+  const user = { userId: userId(req) };
   const name = ((req.body ?? {}) as Record<string, string>).displayName?.trim();
   if (!name) return reply.code(400).send({ error: "display name required" });
   const [updated] = await db.update(users).set({ displayName: name }).where(eq(users.id, user.userId)).returning();
+  await publish({ type: "user", userId: user.userId });
   return { token: issue(updated!), user: publicUser(updated!) };
 });
 
 app.patch("/me/profile", { preHandler: requireVerified }, async (req, reply) => {
-  const { user } = req as FastifyRequest & { user: TokenPayload };
+  const user = { userId: userId(req) };
   const body = (req.body ?? {}) as Record<string, unknown>;
   const clean = (v: unknown, max: number): string | null => (typeof v === "string" ? (v.trim().slice(0, max) || null) : null);
-  const set: { bio?: string | null; pronouns?: string | null; timezone?: string | null } = {};
+  const set: { bio?: string | null; timezone?: string | null } = {};
   if ("bio" in body) set.bio = clean(body.bio, 300);
-  if ("pronouns" in body) set.pronouns = clean(body.pronouns, 40);
   if ("timezone" in body) set.timezone = clean(body.timezone, 60);
   if (Object.keys(set).length === 0) return reply.code(400).send({ error: "nothing to update" });
   const [u] = await db.update(users).set(set).where(eq(users.id, user.userId)).returning();
-  return { profile: { bio: u!.bio ?? null, pronouns: u!.pronouns ?? null, timezone: u!.timezone ?? null } };
+  return { profile: { bio: u!.bio ?? null, timezone: u!.timezone ?? null } };
 });
 
 app.get("/users/:id", { preHandler: requireAuth }, async (req, reply) => {
-  const id = (req.params as Record<string, string>).id;
-  const [u] = await db.select({ id: users.id, username: users.username, displayName: users.displayName, role: users.role, bio: users.bio, pronouns: users.pronouns, timezone: users.timezone, createdAt: users.createdAt }).from(users).where(eq(users.id, id));
-  if (!u) return reply.code(404).send({ error: "no such member" });
-  return { profile: { id: u.id, username: u.username, displayName: u.displayName, role: u.role, bio: u.bio ?? null, pronouns: u.pronouns ?? null, timezone: u.timezone ?? null, joinedAt: u.createdAt.toISOString() } };
+  const id = (req.params as { id: string }).id;
+  const [u] = UUID.test(id) ? await db.select().from(users).where(eq(users.id, id)) : [];
+  // Profiles are only for people who share a nest, and for Aviary staff.
+  const [mine, theirs] = await Promise.all([loadAccess({ userIds: [userId(req)] }), loadAccess({ userIds: [id].filter((x) => UUID.test(x)) })]);
+  const shared = theirs.filter((t) => t.active && mine.some((m) => m.active && m.workspaceId === t.workspaceId));
+  if (!u || (id !== userId(req) && !shared.length && !isAviaryStaff(appRoleOf(req)))) return reply.code(404).send({ error: "no such member" });
+  const here = (await loadNest(req))?.workspaceId;
+  return { profile: { id: u.id, username: u.username, displayName: u.displayName, role: (shared.find((t) => t.workspaceId === here) ?? shared[0])?.role ?? "member", bio: u.bio ?? null, timezone: u.timezone ?? null, avatarUrl: u.avatarId ? fileUrl(u.avatarId, env.TOKEN_SECRET) : null, joinedAt: u.createdAt.toISOString() } };
 });
 
 app.patch("/me/username", { preHandler: requireVerified }, async (req, reply) => {
-  const { user } = req as FastifyRequest & { user: TokenPayload };
+  const user = { userId: userId(req) };
   const uname = normalize(((req.body ?? {}) as Record<string, string>).username ?? "");
   const [current] = await db.select().from(users).where(eq(users.id, user.userId));
   if (!current) return reply.code(404).send({ error: "user not found" });
   if (uname === current.username) return reply.code(400).send({ error: "that is already your username" });
-  const isAdmin = current.role === "admin";
+  const isAdmin = current.appRole === "keeper";
 
   if (!isAdmin && current.usernameChangedAt) {
     const elapsed = Date.now() - current.usernameChangedAt.getTime();
@@ -382,66 +335,32 @@ app.patch("/me/username", { preHandler: requireVerified }, async (req, reply) =>
   await db.delete(usernameLocks).where(eq(usernameLocks.username, uname));
 
   const [updated] = await db.update(users).set({ username: uname, usernameChangedAt: new Date() }).where(eq(users.id, current.id)).returning();
+  await publish({ type: "user", userId: user.userId });
   return { token: issue(updated!), user: publicUser(updated!) };
 });
 
-app.get("/channels", { preHandler: requireAuth }, async (req) => {
-  const user = (req as FastifyRequest & { user?: TokenPayload }).user;
-  const canSeeStaff = user ? hasPerm((await permsForRole(((await db.select({ role: users.role }).from(users).where(eq(users.id, user.userId)))[0]?.role) ?? "member")).perms, "view_staff_channels") : false;
-  // Resilient read: if the newer columns (category/visibility) are missing in a
-  // lagging production schema, fall back to the core columns so the channel
-  // list never silently goes empty. A blank sidebar is far worse than briefly
-  // losing categories until the schema catches up.
-  type ChRow = { id: string; name: string; kind: string; slowModeSeconds: number; category: string | null; visibility: string };
-  let rows: ChRow[];
-  try {
-    rows = await db.select({ id: channels.id, name: channels.name, kind: channels.kind, slowModeSeconds: channels.slowModeSeconds, category: channels.category, visibility: channels.visibility }).from(channels);
-  } catch (err) {
-    req.log.error({ err }, "channels: full select failed, falling back to minimal columns");
-    // Minimal, schema-proof read: only the oldest guaranteed columns. Anything
-    // newer may be absent on a lagging DB, so default it rather than select it.
-    const core = await db.select({ id: channels.id, name: channels.name, kind: channels.kind }).from(channels);
-    rows = core.map((r) => ({ ...r, slowModeSeconds: 0, category: null, visibility: "public" }));
-  }
-  const visible = rows.filter((r) => r.visibility !== "staff" || canSeeStaff);
-  return { channels: visible.map((r) => ({ id: r.id, name: r.name, kind: r.kind, slowMode: r.slowModeSeconds, category: r.category ?? null, visibility: r.visibility })) };
-});
-
-app.post("/channels", { preHandler: requireVerified }, async (req, reply) => {
-  const body = (req.body ?? {}) as Record<string, string>;
-  const name = body.name;
-  const clean = (name ?? "").trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
-  if (!clean) return reply.code(400).send({ error: "channel name required" });
-  const user = (req as FastifyRequest & { user?: TokenPayload }).user;
-  const creatorPerms = user ? (await permsForRole(((await db.select({ role: users.role }).from(users).where(eq(users.id, user.userId)))[0]?.role) ?? "member")).perms : [];
-  const vis = body.visibility === "staff" && hasPerm(creatorPerms, "view_staff_channels") ? "staff" : "public";
-  const kind = body.kind === "announcement" ? "announcement" : "text";
-  let cat = typeof body.category === "string" && body.category.trim() ? body.category.trim().slice(0, 40) : null;
-  // "System" is reserved for built-in channels; don't let new channels claim it.
-  if (cat && cat.toLowerCase() === "system") cat = null;
-  const [ws] = await db.select().from(workspaces).where(eq(workspaces.slug, "main"));
-  if (!ws) return reply.code(500).send({ error: "no workspace" });
-  const existing = await db.select().from(channels).where(and(eq(channels.workspaceId, ws.id), eq(channels.name, clean)));
-  if (existing.length) return reply.code(409).send({ error: "that channel already exists" });
-  const [chan] = await db.insert(channels).values({ workspaceId: ws.id, name: clean, category: cat, visibility: vis, kind }).returning();
-  return { channel: { id: chan!.id, name: chan!.name, kind: chan!.kind, slowMode: 0, category: chan!.category ?? null, visibility: chan!.visibility } };
-});
-
 app.post("/reports", { preHandler: requireVerified }, async (req, reply) => {
-  const { user } = req as FastifyRequest & { user: TokenPayload };
   const { messageId, reportedUserId, reason } = (req.body ?? {}) as Record<string, string>;
   if (!reason || !reason.trim()) return reply.code(400).send({ error: "please say what is wrong" });
-  let reported: string | null = reportedUserId ?? null;
-  if (messageId && !reported) {
-    const [m] = await db.select({ authorId: messages.authorId }).from(messages).where(eq(messages.id, messageId));
-    reported = m?.authorId ?? null;
+  if ((messageId && !UUID.test(messageId)) || (reportedUserId && !UUID.test(reportedUserId))) return reply.code(400).send({ error: "that report is not valid" });
+  let reported: string | null = reportedUserId ?? null, snapshot: string | null = null, workspaceId: string | null = null;
+  if (messageId) {
+    // Only messages the reporter can see, so a report cannot probe staff channels or other nests.
+    const [m] = await db.select({ authorId: messages.authorId, content: messages.content, visibility: channels.visibility, workspaceId: channels.workspaceId }).from(messages).innerJoin(channels, eq(messages.channelId, channels.id)).where(eq(messages.id, messageId));
+    const access = m && await accessTo(userId(req), m.workspaceId);
+    if (!m || !access?.active || !canViewChannel(access.perms, m)) return reply.code(404).send({ error: "that message is no longer there" });
+    reported = m.authorId; snapshot = m.content; workspaceId = m.workspaceId;
+  } else {
+    const access = await loadNest(req);
+    if (!access?.active || (reported && !(await accessTo(reported, access.workspaceId)))) return reply.code(404).send({ error: "that person is not in this nest" });
+    workspaceId = access.workspaceId;
   }
-  await db.insert(reports).values({ messageId: messageId ?? null, reportedUserId: reported, reporterId: user.userId, reason: reason.trim() });
+  await db.insert(reports).values({ workspaceId, messageId: messageId ?? null, reportedUserId: reported, reporterId: userId(req), reason: reason.trim().slice(0, 2000), snapshot });
   return { ok: true };
 });
 
-app.get("/admin/reports", { preHandler: requirePermission("view_reports") }, async () => {
-  const rows = await db.select().from(reports).where(eq(reports.status, "open")).orderBy(desc(reports.createdAt));
+app.get("/admin/reports", { preHandler: requirePermission("view_reports") }, async (req) => {
+  const rows = await db.select().from(reports).where(and(eq(reports.status, "open"), eq(reports.workspaceId, accessOf(req).workspaceId))).orderBy(desc(reports.createdAt));
   const out = [];
   for (const r of rows) {
     let reportedName: string | null = null, content: string | null = null, channelId: string | null = null;
@@ -460,38 +379,37 @@ app.get("/admin/reports", { preHandler: requirePermission("view_reports") }, asy
   return { reports: out };
 });
 
-app.get("/admin/reports/count", { preHandler: requirePermission("view_reports") }, async () => {
-  const rows = (await db.execute(sql`select count(*)::int as c from reports where status = 'open'`)) as unknown as Array<{ c: number }>;
+app.get("/admin/reports/count", { preHandler: requirePermission("view_reports") }, async (req) => {
+  const rows = (await db.execute(sql`select count(*)::int as c from reports where status = 'open' and workspace_id = ${accessOf(req).workspaceId}`)) as unknown as Array<{ c: number }>;
   return { count: Number(rows[0]?.c ?? 0) };
 });
 
 app.post("/admin/reports/:id/resolve", { preHandler: requirePermission("view_reports") }, async (req) => {
-  const { user } = req as FastifyRequest & { user: TokenPayload };
-  const id = (req.params as Record<string, string>).id;
-  await db.update(reports).set({ status: "resolved", handledBy: user.userId, handledAt: new Date() }).where(eq(reports.id, id));
+  const user = { userId: userId(req) };
+  const id = (req.params as { id: string }).id;
+  await db.update(reports).set({ status: "resolved", handledBy: user.userId, handledAt: new Date() }).where(and(eq(reports.id, id), eq(reports.workspaceId, accessOf(req).workspaceId)));
+  await audit(req, "report.resolve");
   return { ok: true };
 });
 
-app.get("/admin/members", { preHandler: requireAnyStaff }, async () => {
-  const rows = await db.select({ id: users.id, username: users.username, displayName: users.displayName, role: users.role, banned: users.banned, mutedUntil: users.mutedUntil, createdAt: users.createdAt }).from(users).orderBy(desc(users.createdAt));
-  const defs = await db.select({ name: roles.name, label: roles.label, color: roles.color, rank: roles.rank }).from(roles);
-  const byName = new Map(defs.map((d) => [d.name, d]));
-  return { members: rows.map((r) => {
-    const d = byName.get(r.role);
-    return { ...r, roleLabel: d?.label ?? r.role, roleColor: d?.color ?? null, rank: d?.rank ?? 0, mutedUntil: r.mutedUntil ? r.mutedUntil.toISOString() : null, createdAt: r.createdAt.toISOString() };
-  }) };
+app.get("/admin/members", { preHandler: requireAnyStaff }, async (req) => {
+  const { workspaceId } = accessOf(req);
+  const [ws] = await db.select({ ownerId: workspaces.ownerId }).from(workspaces).where(eq(workspaces.id, workspaceId));
+  const rows = await db.select({ id: users.id, username: users.username, displayName: users.displayName, role: memberships.role, banned: memberships.banned, mutedUntil: memberships.mutedUntil, createdAt: memberships.joinedAt, roleLabel: roles.label, roleColor: roles.color, rank: roles.rank })
+    .from(memberships).innerJoin(users, eq(memberships.userId, users.id)).leftJoin(roles, and(eq(roles.workspaceId, memberships.workspaceId), eq(roles.name, memberships.role)))
+    .where(eq(memberships.workspaceId, workspaceId)).orderBy(desc(memberships.joinedAt));
+  return { members: rows.map((r) => ({ ...r, owner: r.id === ws?.ownerId, roleLabel: r.roleLabel ?? r.role, rank: r.rank ?? 0, mutedUntil: r.mutedUntil?.toISOString() ?? null, createdAt: r.createdAt.toISOString() })) };
 });
 
 // ---- Roles & permissions ----
-app.get("/roles", { preHandler: requireAuth }, async () => {
-  const rows = await db.select().from(roles).orderBy(desc(roles.rank));
-  return { roles: rows.map((r) => ({ id: r.id, name: r.name, label: r.label, color: r.color ?? null, rank: r.rank, permissions: safeParse(r.permissions), isSystem: r.isSystem })) };
+app.get("/roles", { preHandler: requireMember }, async (req) => {
+  const rows = await db.select().from(roles).where(eq(roles.workspaceId, accessOf(req).workspaceId)).orderBy(desc(roles.rank));
+  return { roles: rows.map((r) => ({ id: r.id, name: r.name, label: r.label, color: r.color ?? null, rank: r.rank, permissions: parsePerms(r.permissions), isSystem: r.isSystem })) };
 });
 
 app.post("/admin/roles", { preHandler: requirePermission("manage_roles") }, async (req, reply) => {
-  const actor = (req as FastifyRequest & { user: Actor }).user;
-  const actorRank = actor.rank ?? 0;
-  const actorAdmin = hasPerm(actor.perms ?? [], "administrator");
+  const { workspaceId, rank: actorRank, perms: actorPerms } = accessOf(req);
+  const actorAdmin = hasPerm(actorPerms, "administrator");
   const body = (req.body ?? {}) as Record<string, unknown>;
   const label = String(body.label ?? "").trim();
   if (!label) return reply.code(400).send({ error: "role name is required" });
@@ -502,20 +420,19 @@ app.post("/admin/roles", { preHandler: requirePermission("manage_roles") }, asyn
   const rank = Math.max(0, Math.min(99, Math.round(Number(body.rank ?? 1) || 1)));
   if (!actorAdmin && rank >= actorRank) return reply.code(400).send({ error: "you cannot create a role at or above your own rank" });
   const color = typeof body.color === "string" && /^#[0-9a-fA-F]{6}$/.test(body.color) ? body.color : null;
-  const [ws] = await db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.slug, "main"));
-  if (!ws) return reply.code(500).send({ error: "no workspace" });
-  const existing = await db.select({ id: roles.id }).from(roles).where(and(eq(roles.workspaceId, ws.id), eq(roles.name, name)));
+  const existing = await db.select({ id: roles.id }).from(roles).where(and(eq(roles.workspaceId, workspaceId), eq(roles.name, name)));
   if (existing.length) return reply.code(409).send({ error: "a role with that name already exists" });
-  const [created] = await db.insert(roles).values({ workspaceId: ws.id, name, label, color, rank, permissions: JSON.stringify(perms), isSystem: false }).returning();
+  const [created] = await db.insert(roles).values({ workspaceId, name, label, color, rank, permissions: JSON.stringify(perms), isSystem: false }).returning();
+  await audit(req, "role.create", label);
+  await publish({ type: "roles", nestId: workspaceId });
   return { role: { id: created!.id, name: created!.name, label: created!.label, color: created!.color ?? null, rank: created!.rank, permissions: perms, isSystem: false } };
 });
 
 app.patch("/admin/roles/:id", { preHandler: requirePermission("manage_roles") }, async (req, reply) => {
-  const id = (req.params as Record<string, string>).id;
-  const actor = (req as FastifyRequest & { user: Actor }).user;
-  const actorRank = actor.rank ?? 0;
-  const actorAdmin = hasPerm(actor.perms ?? [], "administrator");
-  const [role] = await db.select().from(roles).where(eq(roles.id, id));
+  const id = (req.params as { id: string }).id;
+  const { workspaceId, rank: actorRank, perms: actorPerms } = accessOf(req);
+  const actorAdmin = hasPerm(actorPerms, "administrator");
+  const [role] = UUID.test(id) ? await db.select().from(roles).where(and(eq(roles.id, id), eq(roles.workspaceId, workspaceId))) : [];
   if (!role) return reply.code(404).send({ error: "no such role" });
   if (!actorAdmin && role.rank >= actorRank) return reply.code(400).send({ error: "you cannot edit a role at or above your own rank" });
   const body = (req.body ?? {}) as Record<string, unknown>;
@@ -525,7 +442,7 @@ app.patch("/admin/roles/:id", { preHandler: requirePermission("manage_roles") },
   if (body.color === null) patch.color = null;
   if (body.permissions !== undefined) {
     const perms = cleanPermissions(body.permissions);
-    const hadAdmin = safeParse(role.permissions).includes("administrator");
+    const hadAdmin = parsePerms(role.permissions).includes("administrator");
     if (perms.includes("administrator") && !hadAdmin && !actorAdmin) return reply.code(400).send({ error: "only an administrator can grant the administrator permission" });
     patch.permissions = JSON.stringify(perms);
   }
@@ -536,169 +453,142 @@ app.patch("/admin/roles/:id", { preHandler: requirePermission("manage_roles") },
   }
   if (!Object.keys(patch).length) return { ok: true };
   await db.update(roles).set(patch).where(eq(roles.id, id));
+  await audit(req, "role.update", role.label, Object.keys(patch).join(", "));
+  await publish({ type: "roles", nestId: workspaceId });
   const [updated] = await db.select().from(roles).where(eq(roles.id, id));
-  return { role: { id: updated!.id, name: updated!.name, label: updated!.label, color: updated!.color ?? null, rank: updated!.rank, permissions: safeParse(updated!.permissions), isSystem: updated!.isSystem } };
+  return { role: { id: updated!.id, name: updated!.name, label: updated!.label, color: updated!.color ?? null, rank: updated!.rank, permissions: parsePerms(updated!.permissions), isSystem: updated!.isSystem } };
 });
 
 app.delete("/admin/roles/:id", { preHandler: requirePermission("manage_roles") }, async (req, reply) => {
-  const id = (req.params as Record<string, string>).id;
-  const actor = (req as FastifyRequest & { user: Actor }).user;
-  const actorRank = actor.rank ?? 0;
-  const actorAdmin = hasPerm(actor.perms ?? [], "administrator");
-  const [role] = await db.select().from(roles).where(eq(roles.id, id));
+  const id = (req.params as { id: string }).id;
+  const { workspaceId, rank: actorRank, perms: actorPerms } = accessOf(req);
+  const actorAdmin = hasPerm(actorPerms, "administrator");
+  const [role] = UUID.test(id) ? await db.select().from(roles).where(and(eq(roles.id, id), eq(roles.workspaceId, workspaceId))) : [];
   if (!role) return reply.code(404).send({ error: "no such role" });
   if (role.isSystem) return reply.code(400).send({ error: "built-in roles cannot be deleted" });
   if (!actorAdmin && role.rank >= actorRank) return reply.code(400).send({ error: "you cannot delete a role at or above your own rank" });
   // Move anyone holding this role back to member.
-  await db.update(users).set({ role: "member" }).where(eq(users.role, role.name));
+  await db.update(memberships).set({ role: "member" }).where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.role, role.name)));
   await db.delete(roles).where(eq(roles.id, id));
+  await audit(req, "role.delete", role.label);
+  await publish({ type: "roles", nestId: workspaceId });
   return { ok: true };
 });
 
-async function guardTarget(id: string, reply: FastifyReply, actorRank: number): Promise<boolean> {
-  const [t] = await db.select({ role: users.role }).from(users).where(eq(users.id, id));
-  if (!t) { await reply.code(404).send({ error: "no such member" }); return false; }
-  const { perms: tperms, rank: trank } = await permsForRole(t.role);
-  if (hasPerm(tperms, "administrator")) { await reply.code(400).send({ error: "you cannot moderate an administrator" }); return false; }
-  if (trank >= actorRank) { await reply.code(400).send({ error: "you cannot moderate someone at or above your own rank" }); return false; }
-  return true;
+// Everything below acts on a membership in the caller's own nest.
+
+async function guardTarget(req: Parameters<typeof accessOf>[0], reply: FastifyReply): Promise<string | null> {
+  const id = (req.params as { id: string }).id;
+  const { workspaceId, rank, owner } = accessOf(req);
+  const refuse = async (code: number, error: string) => { await reply.code(code).send({ error }); return null; };
+  const t = UUID.test(id) ? await accessTo(id, workspaceId) : null;
+  if (!t) return refuse(404, "no such member");
+  if (t.owner) return refuse(400, "you cannot moderate the nest's owner");
+  if (!owner && hasPerm(t.perms, "administrator")) return refuse(400, "you cannot moderate an administrator");
+  if (t.rank >= rank) return refuse(400, "you cannot moderate someone at or above your own rank");
+  return id;
 }
 
 app.post("/admin/members/:id/mute", { preHandler: requirePermission("mute_members") }, async (req, reply) => {
-  const id = (req.params as Record<string, string>).id;
-  const actor = (req as FastifyRequest & { user: TokenPayload }).user;
-  if (!(await guardTarget(id, reply, (actor as { rank?: number }).rank ?? 0))) return;
-  const minutes = Math.max(1, Number(((req.body ?? {}) as Record<string, unknown>).minutes ?? 60));
+  const id = await guardTarget(req, reply);
+  if (!id) return reply;
+  const minutes = Math.min(525_600, Math.max(1, Number(((req.body ?? {}) as Record<string, unknown>).minutes ?? 60) || 60));
   const until = new Date(Date.now() + minutes * 60 * 1000);
-  await db.update(users).set({ mutedUntil: until }).where(eq(users.id, id));
+  await db.update(memberships).set({ mutedUntil: until }).where(memberRow(accessOf(req).workspaceId, id));
+  await audit(req, "member.mute", await nameOf(id), `${minutes} minutes`);
   return { ok: true, mutedUntil: until.toISOString() };
 });
 
-app.post("/admin/members/:id/unmute", { preHandler: requirePermission("mute_members") }, async (req) => {
-  const id = (req.params as Record<string, string>).id;
-  await db.update(users).set({ mutedUntil: null }).where(eq(users.id, id));
+app.post("/admin/members/:id/unmute", { preHandler: requirePermission("mute_members") }, async (req, reply) => {
+  const id = await guardTarget(req, reply);
+  if (!id) return reply;
+  await db.update(memberships).set({ mutedUntil: null }).where(memberRow(accessOf(req).workspaceId, id));
+  await audit(req, "member.unmute", await nameOf(id));
   return { ok: true };
 });
 
 app.post("/admin/members/:id/ban", { preHandler: requirePermission("ban_members") }, async (req, reply) => {
-  const id = (req.params as Record<string, string>).id;
-  const actor = (req as FastifyRequest & { user: TokenPayload }).user;
-  if (!(await guardTarget(id, reply, (actor as { rank?: number }).rank ?? 0))) return;
-  await db.update(users).set({ banned: true }).where(eq(users.id, id));
+  const id = await guardTarget(req, reply);
+  if (!id) return reply;
+  await db.update(memberships).set({ banned: true }).where(memberRow(accessOf(req).workspaceId, id));
+  await audit(req, "member.ban", await nameOf(id));
+  await publish({ type: "user", userId: id });
   return { ok: true };
 });
 
-app.post("/admin/members/:id/unban", { preHandler: requirePermission("ban_members") }, async (req) => {
-  const id = (req.params as Record<string, string>).id;
-  await db.update(users).set({ banned: false }).where(eq(users.id, id));
+app.post("/admin/members/:id/unban", { preHandler: requirePermission("ban_members") }, async (req, reply) => {
+  const id = await guardTarget(req, reply);
+  if (!id) return reply;
+  await db.update(memberships).set({ banned: false }).where(memberRow(accessOf(req).workspaceId, id));
+  await audit(req, "member.unban", await nameOf(id));
+  await publish({ type: "user", userId: id });
+  return { ok: true };
+});
+
+// Remove someone without banning them: they can come back with a new invite.
+app.post("/admin/members/:id/remove", { preHandler: requirePermission("ban_members") }, async (req, reply) => {
+  const id = await guardTarget(req, reply);
+  if (!id) return reply;
+  await db.delete(memberships).where(and(memberRow(accessOf(req).workspaceId, id), eq(memberships.banned, false)));
+  await audit(req, "member.remove", await nameOf(id));
+  await publish({ type: "user", userId: id });
   return { ok: true };
 });
 
 app.post("/admin/members/:id/role", { preHandler: requirePermission("manage_roles") }, async (req, reply) => {
-  const id = (req.params as Record<string, string>).id;
-  const actor = (req as FastifyRequest & { user: Actor }).user;
-  const actorRank = actor.rank ?? 0;
-  const actorAdmin = hasPerm(actor.perms ?? [], "administrator");
-  const roleName = (((req.body ?? {}) as Record<string, string>).role ?? "").trim().toLowerCase();
-  const [target] = await db.select({ role: users.role }).from(users).where(eq(users.id, id));
-  if (!target) return reply.code(404).send({ error: "no such member" });
-  const cur = await permsForRole(target.role);
+  const id = (req.params as { id: string }).id;
+  const { workspaceId, rank: actorRank, perms: actorPerms, owner } = accessOf(req);
+  const actorAdmin = hasPerm(actorPerms, "administrator");
+  const roleName = String(((req.body ?? {}) as Record<string, unknown>).role ?? "").trim().toLowerCase();
+  const cur = UUID.test(id) ? await accessTo(id, workspaceId) : null;
+  if (!cur) return reply.code(404).send({ error: "no such member" });
+  if (cur.owner && !owner) return reply.code(400).send({ error: "you cannot change the owner's role" });
   // Can't change someone who outranks or matches you (unless you are an admin above them).
   if (!actorAdmin && cur.rank >= actorRank) return reply.code(400).send({ error: "you cannot change the role of someone at or above your own rank" });
   if (hasPerm(cur.perms, "administrator") && !actorAdmin) return reply.code(400).send({ error: "you cannot change an administrator's role" });
-  const [newRole] = await db.select({ name: roles.name, rank: roles.rank, permissions: roles.permissions }).from(roles).where(eq(roles.name, roleName)).limit(1);
+  const [newRole] = await db.select({ name: roles.name, rank: roles.rank, permissions: roles.permissions }).from(roles).where(and(eq(roles.workspaceId, workspaceId), eq(roles.name, roleName)));
   if (!newRole) return reply.code(400).send({ error: "no such role" });
-  let newPerms: string[] = [];
-  try { newPerms = JSON.parse(newRole.permissions); } catch { /* [] */ }
   // Can't hand out a role at or above your own rank, or an administrator role, unless you are an admin.
   if (!actorAdmin && newRole.rank >= actorRank) return reply.code(400).send({ error: "you cannot assign a role at or above your own rank" });
-  if (hasPerm(newPerms, "administrator") && !actorAdmin) return reply.code(400).send({ error: "only an administrator can assign the administrator permission" });
-  await db.update(users).set({ role: newRole.name }).where(eq(users.id, id));
+  if (hasPerm(parsePerms(newRole.permissions), "administrator") && !actorAdmin) return reply.code(400).send({ error: "only an administrator can assign the administrator permission" });
+  await db.update(memberships).set({ role: newRole.name }).where(memberRow(workspaceId, id));
+  await audit(req, "member.role", await nameOf(id), newRole.name);
+  await publish({ type: "user", userId: id });
   return { ok: true, role: newRole.name };
 });
 
-app.patch("/channels/:id", { preHandler: requirePermission("manage_channels") }, async (req, reply) => {
-  const id = (req.params as Record<string, string>).id;
-  const body = (req.body ?? {}) as Record<string, unknown>;
-  const set: { name?: string; slowModeSeconds?: number; kind?: string; category?: string | null; visibility?: string } = {};
-  if (typeof body.name === "string" && body.name.trim()) {
-    const clean = body.name.trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "");
-    if (!clean) return reply.code(400).send({ error: "channel name required" });
-    set.name = clean;
-  }
-  if (body.slowModeSeconds !== undefined) set.slowModeSeconds = Math.max(0, Math.floor(Number(body.slowModeSeconds) || 0));
-  if (body.kind === "text" || body.kind === "announcement") set.kind = body.kind;
-  if ("category" in body) set.category = (typeof body.category === "string" && body.category.trim()) ? body.category.trim().slice(0, 40) : null;
-  if (body.visibility === "public" || body.visibility === "staff") set.visibility = body.visibility;
-  if (Object.keys(set).length === 0) return reply.code(400).send({ error: "nothing to update" });
-  const [updated] = await db.update(channels).set(set).where(eq(channels.id, id)).returning();
-  if (!updated) return reply.code(404).send({ error: "no such channel" });
-  return { channel: { id: updated.id, name: updated.name, kind: updated.kind, slowMode: updated.slowModeSeconds, category: updated.category ?? null, visibility: updated.visibility } };
-});
-
-app.get("/members", { preHandler: requireVerified }, async () => {
-  const rows = await db.select({ id: users.id, displayName: users.displayName, username: users.username }).from(users).orderBy(users.displayName);
-  return { members: rows };
-});
-
-app.get("/search", { preHandler: requireVerified }, async (req) => {
-  const q = ((req.query as Record<string, string>)?.q ?? "").trim();
-  if (q.length < 2) return { results: [] };
-  const like = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
-  const rows = await db.select({ id: messages.id, channelId: messages.channelId, channelName: channels.name, authorName: users.displayName, content: messages.content, createdAt: messages.createdAt })
-    .from(messages)
-    .innerJoin(users, eq(messages.authorId, users.id))
-    .innerJoin(channels, eq(messages.channelId, channels.id))
-    .where(and(ilike(messages.content, like), isNull(messages.deletedAt)))
-    .orderBy(desc(messages.createdAt))
-    .limit(50);
-  return { results: rows.map((r) => ({ id: r.id, channelId: r.channelId, channelName: r.channelName, authorName: r.authorName, content: r.content, createdAt: r.createdAt.toISOString() })) };
-});
-
-app.get("/channels/:id/pins", { preHandler: requireAuth }, async (req) => {
-  const id = (req.params as Record<string, string>).id;
-  const rows = await db.select({ id: messages.id, content: messages.content, createdAt: messages.createdAt, pinnedAt: messages.pinnedAt, authorName: users.displayName })
-    .from(messages).innerJoin(users, eq(messages.authorId, users.id))
-    .where(and(eq(messages.channelId, id), isNotNull(messages.pinnedAt)))
-    .orderBy(desc(messages.pinnedAt));
-  return { pins: rows.map((r) => ({ id: r.id, content: r.content, authorName: r.authorName, createdAt: r.createdAt.toISOString() })) };
-});
-
-app.get("/admin/words", { preHandler: requirePermission("manage_words") }, async () => {
-  const rows = await db.select().from(blockedWords).orderBy(blockedWords.word);
+app.get("/admin/words", { preHandler: requirePermission("manage_words") }, async (req) => {
+  const rows = await db.select().from(blockedWords).where(eq(blockedWords.workspaceId, accessOf(req).workspaceId)).orderBy(blockedWords.word);
   return { words: rows.map((r) => ({ id: r.id, word: r.word })) };
 });
 
 app.post("/admin/words", { preHandler: requirePermission("manage_words") }, async (req, reply) => {
   const word = (((req.body ?? {}) as Record<string, string>).word ?? "").trim().toLowerCase();
   if (!word) return reply.code(400).send({ error: "word required" });
-  await db.insert(blockedWords).values({ word }).onConflictDoNothing();
+  await db.insert(blockedWords).values({ word, workspaceId: accessOf(req).workspaceId }).onConflictDoNothing();
+  await audit(req, "filter.add", word);
+  await publish({ type: "settings" });
   return { ok: true };
 });
 
 app.delete("/admin/words/:id", { preHandler: requirePermission("manage_words") }, async (req) => {
-  const id = (req.params as Record<string, string>).id;
-  await db.delete(blockedWords).where(eq(blockedWords.id, id));
+  const id = (req.params as { id: string }).id;
+  const [gone] = await db.delete(blockedWords).where(and(eq(blockedWords.id, id), eq(blockedWords.workspaceId, accessOf(req).workspaceId))).returning();
+  if (gone) await audit(req, "filter.remove", gone.word);
+  await publish({ type: "settings" });
   return { ok: true };
 });
 
-app.delete("/channels/:id", { preHandler: requirePermission("manage_channels") }, async (req, reply) => {
-  const id = (req.params as Record<string, string>).id;
-  const [ch] = await db.select().from(channels).where(eq(channels.id, id));
-  if (!ch) return reply.code(404).send({ error: "no such channel" });
-  if (ch.name === "general") return reply.code(400).send({ error: "the general channel cannot be deleted" });
-  await db.delete(channels).where(eq(channels.id, id));
-  return { ok: true };
-});
-
-app.get("/admin/stats", { preHandler: requirePermission("view_analytics") }, async () => {
-  const members = (await db.execute(sql`select count(*)::int as c from users`)) as unknown as Array<{ c: number }>;
-  const msgs = (await db.execute(sql`select count(*)::int as c from messages where deleted_at is null`)) as unknown as Array<{ c: number }>;
-  const chans = (await db.execute(sql`select count(*)::int as c from channels`)) as unknown as Array<{ c: number }>;
-  const bannedRows = (await db.execute(sql`select count(*)::int as c from users where banned = true`)) as unknown as Array<{ c: number }>;
-  const perChannel = (await db.execute(sql`select c.name as name, count(m.id)::int as count from channels c left join messages m on m.channel_id = c.id and m.deleted_at is null group by c.id, c.name order by count desc`)) as unknown as Array<{ name: string; count: number }>;
-  const perDay = (await db.execute(sql`select to_char(date_trunc('day', created_at), 'YYYY-MM-DD') as day, count(*)::int as count from messages where deleted_at is null and created_at >= current_date - interval '13 day' group by 1 order by 1`)) as unknown as Array<{ day: string; count: number }>;
-  const joins = (await db.execute(sql`select to_char(date_trunc('day', created_at), 'YYYY-MM-DD') as day, count(*)::int as count from users where created_at >= current_date - interval '13 day' group by 1 order by 1`)) as unknown as Array<{ day: string; count: number }>;
+app.get("/admin/stats", { preHandler: requirePermission("view_analytics") }, async (req) => {
+  const nest = accessOf(req).workspaceId;
+  const inNest = sql`channel_id in (select id from channels where workspace_id = ${nest})`;
+  const members = (await db.execute(sql`select count(*)::int as c from memberships where workspace_id = ${nest} and not banned`)) as unknown as Array<{ c: number }>;
+  const msgs = (await db.execute(sql`select count(*)::int as c from messages where deleted_at is null and ${inNest}`)) as unknown as Array<{ c: number }>;
+  const chans = (await db.execute(sql`select count(*)::int as c from channels where workspace_id = ${nest} and kind <> 'thread'`)) as unknown as Array<{ c: number }>;
+  const bannedRows = (await db.execute(sql`select count(*)::int as c from memberships where workspace_id = ${nest} and banned`)) as unknown as Array<{ c: number }>;
+  const perChannel = (await db.execute(sql`select c.name as name, count(m.id)::int as count from channels c left join messages m on m.channel_id = c.id and m.deleted_at is null where c.workspace_id = ${nest} group by c.id, c.name order by count desc`)) as unknown as Array<{ name: string; count: number }>;
+  const perDay = (await db.execute(sql`select to_char(date_trunc('day', created_at), 'YYYY-MM-DD') as day, count(*)::int as count from messages where deleted_at is null and ${inNest} and created_at >= current_date - interval '13 day' group by 1 order by 1`)) as unknown as Array<{ day: string; count: number }>;
+  const joins = (await db.execute(sql`select to_char(date_trunc('day', joined_at), 'YYYY-MM-DD') as day, count(*)::int as count from memberships where workspace_id = ${nest} and joined_at >= current_date - interval '13 day' group by 1 order by 1`)) as unknown as Array<{ day: string; count: number }>;
   return {
     members: Number(members[0]?.c ?? 0),
     messages: Number(msgs[0]?.c ?? 0),
@@ -710,36 +600,27 @@ app.get("/admin/stats", { preHandler: requirePermission("view_analytics") }, asy
   };
 });
 
-async function bootstrap() {
-  await db.insert(workspaces).values({ name: "Sparrow", slug: "main" }).onConflictDoNothing();
-  const [ws] = await db.select().from(workspaces).where(eq(workspaces.slug, "main"));
-  if (!ws) throw new Error("failed to create default workspace");
-  const existing = await db.select().from(channels).where(and(eq(channels.workspaceId, ws.id), eq(channels.name, "general")));
-  if (!existing.length) {
-    await db.insert(channels).values({ workspaceId: ws.id, name: "general", category: "System" });
-  } else if (!existing[0]!.category) {
-    // Backfill: group the default channel under the built-in System category.
-    try { await db.update(channels).set({ category: "System" }).where(eq(channels.id, existing[0]!.id)); } catch { /* column may lag; harmless */ }
-  }
-  // Seed the built-in roles (idempotent). These define what admin/moderator/
-  // member mean in terms of permissions; custom roles are added on top.
-  const systemRoles = [
-    { name: "admin", label: "Admin", color: "#B5CF72", rank: 100, permissions: JSON.stringify(["administrator"]) },
-    { name: "moderator", label: "Moderator", color: "#6EA8FF", rank: 50, permissions: JSON.stringify(["manage_channels", "manage_messages", "mute_members", "ban_members", "view_reports", "view_staff_channels"]) },
-    { name: "member", label: "Member", color: null, rank: 0, permissions: JSON.stringify([]) }
-  ];
-  for (const r of systemRoles) {
-    await db.insert(roles).values({ workspaceId: ws.id, name: r.name, label: r.label, color: r.color, rank: r.rank, permissions: r.permissions, isSystem: true }).onConflictDoNothing();
-  }
+registerNests(app);
+registerCommunity(app);
+registerAviary(app);
 
-  // Ensure the instance always has an owner. If no admin exists yet (e.g. the
-  // owner registered before first-user-admin existed), promote the earliest
-  // account. Idempotent: does nothing once any admin is present.
-  const admin = await db.select({ id: users.id }).from(users).where(eq(users.role, "admin")).limit(1);
-  if (!admin.length) {
-    const [oldest] = await db.select({ id: users.id }).from(users).orderBy(asc(users.createdAt)).limit(1);
-    if (oldest) await db.update(users).set({ role: "admin" }).where(eq(users.id, oldest.id));
+async function bootstrap() {
+  const home = await ensureHomeNest();
+  // Someone always has to be in charge. If the home nest has no owner, its
+  // earliest admin (or failing that its earliest member) takes it on, and if
+  // there is no keeper, so does the Aviary. Does nothing once both exist.
+  let ownerId = home.ownerId;
+  if (!ownerId) {
+    const [first] = await db.select({ id: users.id }).from(users).innerJoin(memberships, and(eq(memberships.userId, users.id), eq(memberships.workspaceId, home.id)))
+      .where(and(eq(users.banned, false), eq(memberships.banned, false))).orderBy(desc(sql`${memberships.role} = 'admin'`), asc(users.createdAt)).limit(1);
+    ownerId = first?.id ?? null;
+    if (ownerId) {
+      await db.update(workspaces).set({ ownerId }).where(eq(workspaces.id, home.id));
+      await db.update(memberships).set({ role: "admin" }).where(memberRow(home.id, ownerId));
+    }
   }
+  const [keeper] = await db.select({ id: users.id }).from(users).where(and(eq(users.appRole, "keeper"), eq(users.banned, false))).limit(1);
+  if (!keeper && ownerId) await db.update(users).set({ appRole: "keeper" }).where(eq(users.id, ownerId));
 }
 
 export { app, bootstrap };

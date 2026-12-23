@@ -1,0 +1,234 @@
+// Nests: making, joining, leaving and looking after them.
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { and, asc, desc, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
+import { randomBytes } from "node:crypto";
+import { db, accessTo, appSettings, channels, invites, loadAccess, memberships, publish, roles, users, workspaces } from "@sparrow/db";
+import { canViewChannel, hasPerm, isAviaryStaff } from "@sparrow/shared";
+import { HOME_SLUG, UUID, accessOf, appRoleOf, audit, auditAviary, body, cleanText, enterNest, homeNest, params, requireAuth, requirePermission, requireVerified, userId } from "./access.js";
+
+const MAX_OWNED = 10;
+const DAY = 24 * 60 * 60 * 1000;
+type Nest = typeof workspaces.$inferSelect;
+
+export type NestCreation = "staff" | "everyone";
+export async function nestCreation(): Promise<NestCreation> {
+  const [row] = await db.select().from(appSettings).where(eq(appSettings.key, "nest_creation"));
+  return row?.value === "everyone" ? "everyone" : "staff";
+}
+
+const SYSTEM_ROLES = [
+  { name: "admin", label: "Admin", color: "#B5CF72", rank: 100, permissions: ["administrator"] },
+  { name: "moderator", label: "Moderator", color: "#6EA8FF", rank: 50, permissions: ["manage_invites", "manage_channels", "manage_messages", "mute_members", "ban_members", "view_reports", "view_staff_channels"] },
+  { name: "member", label: "Member", color: null, rank: 0, permissions: [] as string[] }
+];
+
+// Every nest has the built-in roles and a general channel. Safe to repeat.
+async function furnish(workspaceId: string): Promise<void> {
+  await db.insert(roles).values(SYSTEM_ROLES.map((r) => ({ ...r, permissions: JSON.stringify(r.permissions), workspaceId, isSystem: true }))).onConflictDoNothing();
+  const [general] = await db.select().from(channels).where(and(eq(channels.workspaceId, workspaceId), eq(channels.name, "general"), sql`${channels.kind} <> 'thread'`));
+  if (!general) await db.insert(channels).values({ workspaceId, name: "general", category: "System" });
+  else if (!general.category) await db.update(channels).set({ category: "System" }).where(eq(channels.id, general.id));
+}
+
+export async function ensureHomeNest(): Promise<Nest> {
+  await db.insert(workspaces).values({ name: "Sparrow", slug: HOME_SLUG }).onConflictDoNothing();
+  const ws = await homeNest();
+  if (!ws) throw new Error("failed to create the home nest");
+  await furnish(ws.id);
+  return ws;
+}
+
+export async function deleteNest(ws: Nest): Promise<void> {
+  // The rest goes with the nest. Its files are cleared by the hourly sweep, and
+  // reports keep the snapshot of what was reported.
+  await db.transaction(async (tx) => {
+    await tx.delete(roles).where(eq(roles.workspaceId, ws.id));
+    await tx.delete(workspaces).where(eq(workspaces.id, ws.id));
+  });
+  await publish({ type: "nest", nestId: ws.id });
+}
+
+// Hand a nest to one of its members. The previous owner stays on as an admin.
+export async function giveNest(ws: Nest, to: string): Promise<string | null> {
+  const access = await accessTo(to, ws.id);
+  if (!access || access.banned) return "that person is not in this nest";
+  const [account] = await db.select({ banned: users.banned }).from(users).where(eq(users.id, to));
+  if (account?.banned) return "that account is suspended";
+  await db.transaction(async (tx) => {
+    await tx.update(memberships).set({ role: "admin", mutedUntil: null }).where(and(eq(memberships.workspaceId, ws.id), eq(memberships.userId, to)));
+    if (ws.ownerId) await tx.update(memberships).set({ role: "admin" }).where(and(eq(memberships.workspaceId, ws.id), eq(memberships.userId, ws.ownerId)));
+    await tx.update(workspaces).set({ ownerId: to }).where(eq(workspaces.id, ws.id));
+  });
+  await publish({ type: "nest", nestId: ws.id });
+  return null;
+}
+
+export async function findNest(id: string | undefined): Promise<Nest | null> {
+  const [ws] = id && UUID.test(id) ? await db.select().from(workspaces).where(eq(workspaces.id, id)) : [];
+  return ws ?? null;
+}
+
+export function registerNests(app: FastifyInstance): void {
+  // The nest in the URL, if this person is an active member of it.
+  async function mine(req: FastifyRequest, reply: FastifyReply): Promise<Nest | null> {
+    const ws = await findNest(params(req).id);
+    if (ws && await enterNest(req, ws.id)) return ws;
+    await reply.code(404).send({ error: "that nest is not available" });
+    return null;
+  }
+
+  app.get("/nests", { preHandler: requireAuth }, async (req) => {
+    const me = userId(req);
+    const access = new Map((await loadAccess({ userIds: [me] })).filter((a) => !a.banned).map((a) => [a.workspaceId, a]));
+    const rows = await db.select().from(workspaces).innerJoin(memberships, eq(memberships.workspaceId, workspaces.id)).where(eq(memberships.userId, me)).orderBy(asc(memberships.joinedAt), asc(workspaces.createdAt));
+    const activity = (await db.execute(sql`
+      select c.workspace_id as nest, c.visibility, coalesce(rs.mention_count, 0)::int as mentions,
+        exists (select 1 from messages m where m.channel_id = c.id and m.deleted_at is null and not m.system and m.author_id <> ${me}
+          and m.created_at > coalesce(rs.last_read_at, greatest(mb.joined_at, w.read_tracking_since))) as unread
+      from memberships mb join workspaces w on w.id = mb.workspace_id join channels c on c.workspace_id = w.id
+      left join read_states rs on rs.channel_id = c.id and rs.user_id = mb.user_id
+      where mb.user_id = ${me}`)) as unknown as { nest: string; visibility: string; mentions: number; unread: boolean }[];
+    const creation = await nestCreation();
+    return {
+      canCreate: creation === "everyone" || isAviaryStaff(appRoleOf(req)),
+      nests: rows.filter((r) => access.has(r.workspaces.id)).map(({ workspaces: w }) => {
+        const a = access.get(w.id)!;
+        const seen = a.active ? activity.filter((x) => x.nest === w.id && canViewChannel(a.perms, x)) : [];
+        return {
+          id: w.id, name: w.name, description: w.description, home: w.slug === HOME_SLUG, owner: a.owner, closed: a.closed, closedReason: w.closedReason,
+          unread: seen.some((x) => x.unread), mentions: seen.reduce((n, x) => n + Number(x.mentions), 0)
+        };
+      })
+    };
+  });
+
+  app.post("/nests", { preHandler: requireVerified }, async (req, reply) => {
+    const me = userId(req);
+    const name = cleanText(body(req).name, 60);
+    if (!name) return reply.code(400).send({ error: "give your nest a name" });
+    const staff = isAviaryStaff(appRoleOf(req));
+    if (!staff) {
+      if (await nestCreation() !== "everyone") return reply.code(403).send({ error: "only Aviary staff can start new nests at the moment" });
+      const [author] = await db.select({ mutedUntil: users.mutedUntil }).from(users).where(eq(users.id, me));
+      if (author?.mutedUntil && author.mutedUntil.getTime() > Date.now()) return reply.code(403).send({ error: "you are currently muted" });
+      const owned = await db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.ownerId, me));
+      if (owned.length >= MAX_OWNED) return reply.code(429).send({ error: `you can own up to ${MAX_OWNED} nests` });
+    }
+    const [ws] = await db.insert(workspaces).values({ name, description: cleanText(body(req).description, 300), slug: randomBytes(9).toString("hex"), ownerId: me }).returning();
+    await furnish(ws!.id);
+    await db.insert(memberships).values({ workspaceId: ws!.id, userId: me, role: "admin", welcomedAt: new Date() });
+    await enterNest(req, ws!.id);
+    await audit(req, "nest.create", name);
+    await publish({ type: "nest", nestId: ws!.id });
+    return { nest: { id: ws!.id, name } };
+  });
+
+  app.patch("/nests/:id", { preHandler: requireAuth }, async (req, reply) => {
+    const ws = await mine(req, reply);
+    if (!ws) return reply;
+    if (!hasPerm(accessOf(req).perms, "manage_nest")) return reply.code(403).send({ error: "you do not have permission to do that" });
+    const b = body(req);
+    const set: Partial<typeof workspaces.$inferInsert> = {};
+    if ("name" in b) {
+      const name = cleanText(b.name, 60);
+      if (!name) return reply.code(400).send({ error: "a nest needs a name" });
+      set.name = name;
+    }
+    if ("description" in b) set.description = cleanText(b.description, 300);
+    if (!Object.keys(set).length) return { ok: true };
+    await db.update(workspaces).set(set).where(eq(workspaces.id, ws.id));
+    await audit(req, "nest.update", set.name ?? ws.name, Object.keys(set).join(", "));
+    await publish({ type: "nest", nestId: ws.id });
+    return { ok: true };
+  });
+
+  app.delete("/nests/:id", { preHandler: requireVerified }, async (req, reply) => {
+    const ws = await mine(req, reply);
+    if (!ws) return reply;
+    if (!accessOf(req).owner) return reply.code(403).send({ error: "only the owner can delete a nest" });
+    if (ws.slug === HOME_SLUG) return reply.code(400).send({ error: "the home nest cannot be deleted" });
+    if (body(req).confirm !== ws.name) return reply.code(400).send({ error: "type the nest's name exactly to delete it" });
+    await deleteNest(ws);
+    // The nest's own log goes with it, so the Aviary keeps a note.
+    await auditAviary(req, "nest.delete", null, ws.name, "by its owner");
+    return { ok: true };
+  });
+
+  app.post("/nests/:id/leave", { preHandler: requireAuth }, async (req, reply) => {
+    const ws = await findNest(params(req).id);
+    const access = ws && await accessTo(userId(req), ws.id);
+    // A closed nest can still be left, but leaving must not wipe out a ban.
+    if (!ws || !access || access.banned) return reply.code(404).send({ error: "that nest is not available" });
+    if (access.owner) return reply.code(400).send({ error: "hand the nest to someone else before you leave" });
+    await db.delete(memberships).where(and(eq(memberships.workspaceId, ws.id), eq(memberships.userId, userId(req))));
+    await publish({ type: "user", userId: userId(req) });
+    return { ok: true };
+  });
+
+  app.post("/nests/:id/owner", { preHandler: requireVerified }, async (req, reply) => {
+    const ws = await mine(req, reply);
+    if (!ws) return reply;
+    if (!accessOf(req).owner) return reply.code(403).send({ error: "only the owner can hand over a nest" });
+    const to = String(body(req).userId ?? "");
+    const problem = UUID.test(to) ? await giveNest(ws, to) : "choose who to hand it to";
+    if (problem) return reply.code(400).send({ error: problem });
+    await audit(req, "nest.owner", ws.name);
+    return { ok: true };
+  });
+
+  // ---------- invites ----------
+  app.get("/admin/invites", { preHandler: requirePermission("manage_invites") }, async (req) => {
+    const rows = await db.select({ code: invites.code, uses: invites.uses, maxUses: invites.maxUses, expiresAt: invites.expiresAt, createdAt: invites.createdAt, createdBy: users.displayName })
+      .from(invites).leftJoin(users, eq(invites.createdBy, users.id)).where(eq(invites.workspaceId, accessOf(req).workspaceId)).orderBy(desc(invites.createdAt));
+    return { invites: rows.map((r) => ({ ...r, expiresAt: r.expiresAt?.toISOString() ?? null, createdAt: r.createdAt.toISOString() })) };
+  });
+
+  app.post("/admin/invites", { preHandler: requirePermission("manage_invites") }, async (req) => {
+    const days = Math.min(365, Math.max(0, Math.floor(Number(body(req).days ?? 7)) || 0)); // 0 = never expires
+    const maxUses = Math.min(10_000, Math.max(0, Math.floor(Number(body(req).maxUses ?? 0)) || 0)) || null;
+    const [row] = await db.insert(invites).values({
+      code: randomBytes(9).toString("base64url"), workspaceId: accessOf(req).workspaceId, createdBy: userId(req), maxUses, expiresAt: days ? new Date(Date.now() + days * DAY) : null
+    }).returning();
+    await audit(req, "invite.create", null, [days ? `${days} days` : "no expiry", maxUses ? `${maxUses} uses` : "unlimited uses"].join(", "));
+    return { code: row!.code };
+  });
+
+  app.delete("/admin/invites/:code", { preHandler: requirePermission("manage_invites") }, async (req) => {
+    const gone = await db.delete(invites).where(and(eq(invites.code, params(req).code ?? ""), eq(invites.workspaceId, accessOf(req).workspaceId))).returning();
+    if (gone.length) await audit(req, "invite.cancel");
+    return { ok: true };
+  });
+
+  const usable = and(or(isNull(invites.expiresAt), gt(invites.expiresAt, sql`now()`)), or(isNull(invites.maxUses), lt(invites.uses, invites.maxUses)));
+  async function openInvite(code: string | undefined) {
+    const [row] = await db.select({ nest: workspaces }).from(invites).innerJoin(workspaces, eq(invites.workspaceId, workspaces.id)).where(and(eq(invites.code, code ?? ""), usable, isNull(workspaces.closedAt)));
+    return row?.nest ?? null;
+  }
+
+  app.get("/invites/:code", { preHandler: requireAuth }, async (req, reply) => {
+    const ws = await openInvite(params(req).code);
+    if (!ws) return reply.code(404).send({ error: "that invite has expired or was cancelled" });
+    const [n] = await db.select({ n: sql<number>`count(*)::int` }).from(memberships).where(and(eq(memberships.workspaceId, ws.id), eq(memberships.banned, false)));
+    return { nest: { id: ws.id, name: ws.name, description: ws.description, members: Number(n?.n ?? 0), joined: !!(await accessTo(userId(req), ws.id))?.active } };
+  });
+
+  app.post("/invites/:code/join", { preHandler: requireVerified }, async (req, reply) => {
+    const me = userId(req);
+    const ws = await openInvite(params(req).code);
+    if (!ws) return reply.code(404).send({ error: "that invite has expired or was cancelled" });
+    const before = await accessTo(me, ws.id);
+    if (before?.banned) return reply.code(403).send({ error: "you are banned from this nest" });
+    if (!before) {
+      const ok = await db.transaction(async (tx) => {
+        const added = await tx.insert(memberships).values({ workspaceId: ws.id, userId: me }).onConflictDoNothing().returning();
+        if (!added.length) return true; // joined in another tab a moment ago
+        const used = await tx.update(invites).set({ uses: sql`${invites.uses} + 1` }).where(and(eq(invites.code, params(req).code!), usable)).returning();
+        if (!used.length) tx.rollback();
+        return true;
+      }).catch((err: unknown) => { if ((err as Error).name === "TransactionRollbackError" || /rollback/i.test((err as Error).message)) return false; throw err; });
+      if (!ok) return reply.code(404).send({ error: "that invite has expired or was cancelled" });
+      await publish({ type: "user", userId: me });
+    }
+    return { nest: { id: ws.id, name: ws.name } };
+  });
+}

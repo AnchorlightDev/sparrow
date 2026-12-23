@@ -10,3 +10,6 @@ pnpm-debug.log*
 .DS_Store
 coverage
 _itsnap.tgz
+
+# uploaded files
+data/

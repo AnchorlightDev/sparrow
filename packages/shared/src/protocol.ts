@@ -7,6 +7,26 @@ export interface ReactionCount {
   userIds: string[];
 }
 
+export interface Attachment {
+  id: string;
+  filename: string;
+  mime: string;
+  size: number;
+  width: number | null;
+  height: number | null;
+  url: string; // signed path on the API
+}
+
+export interface ReplyPreview {
+  id: string;
+  authorId: string;
+  authorName: string;
+  content: string; // shortened
+  deleted: boolean;
+}
+
+export interface ThreadSummary { id: string; name: string; count: number; }
+
 export interface ChatMessage {
   id: string;
   channelId: string;
@@ -18,38 +38,72 @@ export interface ChatMessage {
   reactions?: ReactionCount[];
   pinned?: boolean;
   system?: boolean;
+  replyTo?: ReplyPreview | null;
+  attachments?: Attachment[];
+  thread?: ThreadSummary | null;
+  pingsAll?: boolean; // an @everyone or @here that really notified people
 }
+
+export type PresenceStatus = "online" | "idle" | "dnd" | "invisible";
+export const PRESENCE_STATUSES: PresenceStatus[] = ["online", "idle", "dnd", "invisible"];
+
+export const MAX_MESSAGE_LENGTH = 4000;
+export const MAX_ATTACHMENTS = 10;
+export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
 // Messages sent from a client up to the gateway.
 export type ClientMessage =
   | { type: "auth"; token: string }
   | { type: "channel.join"; channelId: string }
-  | { type: "message.send"; channelId: string; content: string }
+  | { type: "channel.ack"; channelId: string; messageId: string }
+  | { type: "message.send"; channelId: string; content: string; nonce?: string; replyToId?: string; replyPing?: boolean; attachmentIds?: string[] }
   | { type: "message.edit"; channelId: string; messageId: string; content: string }
   | { type: "message.react"; channelId: string; messageId: string; emoji: string }
   | { type: "message.pin"; channelId: string; messageId: string; pinned: boolean }
   | { type: "message.delete"; channelId: string; messageId: string }
   | { type: "typing"; channelId: string }
+  | { type: "presence.set"; status: PresenceStatus; customStatus: string | null }
+  | { type: "presence.idle"; idle: boolean }
   | { type: "presence.ping" };
 
 // Messages sent from the gateway down to clients.
 export type ServerMessage =
-  | { type: "auth.ok"; userId: string; displayName: string }
+  | { type: "auth.ok"; userId: string; displayName: string; status: PresenceStatus; customStatus: string | null }
   | { type: "auth.error"; reason: string }
-  | { type: "history"; channelId: string; messages: ChatMessage[] }
-  | { type: "message.new"; message: ChatMessage }
+  | { type: "history"; channelId: string; messages: ChatMessage[]; hasMore: boolean; lastReadAt: string | null }
+  | { type: "message.new"; message: ChatMessage; nonce?: string }
   | { type: "message.edited"; channelId: string; messageId: string; content: string; editedAt: string }
   | { type: "message.reactions"; channelId: string; messageId: string; reactions: ReactionCount[] }
   | { type: "message.pinned"; channelId: string; messageId: string; pinned: boolean }
   | { type: "message.deleted"; channelId: string; messageId: string }
-  | { type: "channel.activity"; channelId: string }
+  | { type: "message.thread"; channelId: string; messageId: string; thread: ThreadSummary }
+  | { type: "channel.activity"; nestId: string; channelId: string; mention: boolean; authorName: string; preview: string }
+  | { type: "channel.acked"; channelId: string }
+  | { type: "channels.changed" }
+  | { type: "nests.changed" } // joined, left, removed, renamed or closed
+  | { type: "roster.changed" }
+  | { type: "me.changed" }
   | { type: "typing"; channelId: string; userId: string; displayName: string }
   | { type: "presence.update"; online: PresenceEntry[] }
-  | { type: "error"; reason: string };
+  | { type: "error"; reason: string; nonce?: string };
+
+// Events the API publishes (Postgres NOTIFY) so the gateway can react at once.
+export type BusEvent =
+  | { type: "channels"; nestId: string }
+  | { type: "nest"; nestId: string }
+  | { type: "message.removed"; channelId: string; messageId: string }
+  | { type: "roster" }
+  | { type: "settings" }
+  | { type: "user"; userId: string }
+  | { type: "roles"; nestId: string }
+  | { type: "thread"; channelId: string; messageId: string };
+export const BUS_CHANNEL = "sparrow_events";
 
 export interface PresenceEntry {
   userId: string;
   displayName: string;
+  status: Exclude<PresenceStatus, "invisible">;
+  customStatus: string | null;
 }
 
 export interface User {
@@ -58,7 +112,7 @@ export interface User {
   username: string | null;
   displayName: string;
   emailVerified?: boolean;
-  role?: string;
+  appRole?: string; // "member" | "warden" | "keeper"
 }
 
-export const GATEWAY_PROTOCOL_VERSION = 1;
+export const GATEWAY_PROTOCOL_VERSION = 3;

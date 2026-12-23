@@ -16,10 +16,18 @@ let db: any;
 let users: any;
 let channels: any;
 let workspaces: any;
-const ids: Record<string, string> = {};
+let memberships: any;
+const ids: any = {};
 
 function tok(userId: string, role: string): string {
-  return signToken({ userId, displayName: role, exp: Date.now() + 3_600_000, role }, SECRET);
+  return signToken({ userId, displayName: role, exp: Date.now() + 3_600_000 }, SECRET);
+}
+// Add someone to the home nest with a role there.
+async function person(values: any): Promise<any[]> {
+  const { role, ...rest } = values;
+  const [u] = await db.insert(users).values(rest).returning();
+  await db.insert(memberships).values({ workspaceId: ids.home, userId: u.id, role });
+  return [u];
 }
 function inject(method: string, url: string, token?: string, body?: unknown) {
   const headers: Record<string, string> = {};
@@ -36,7 +44,7 @@ function inject(method: string, url: string, token?: string, body?: unknown) {
     server = new PGLiteSocketServer({ db: pdb, port: PORT, host: "127.0.0.1" });
     await server.start();
 
-    process.env.DATABASE_URL = `postgres://sparrow@127.0.0.1:${PORT}/postgres`;
+    process.env.DATABASE_URL = `postgres://sparrow@127.0.0.1:${PORT}/postgres?max=1`;
     process.env.GATEWAY_TOKEN_SECRET = SECRET;
     process.env.SESSION_SECRET = "test-session-secret";
     process.env.SPARROW_SKIP_LISTEN = "1";
@@ -48,10 +56,11 @@ function inject(method: string, url: string, token?: string, body?: unknown) {
     await api.bootstrap();
 
     const m: any = await import("@sparrow/db");
-    db = m.db; users = m.users; channels = m.channels; workspaces = m.workspaces;
+    db = m.db; users = m.users; channels = m.channels; workspaces = m.workspaces; memberships = m.memberships;
+    ids.home = (await db.select().from(workspaces).where(eq(workspaces.slug, "main")))[0].id;
 
     const seed = async (email: string, role: string) => {
-      const [r] = await db.insert(users).values({ email, displayName: email, passwordHash: "x:y", role }).returning();
+      const [r] = await person({ email, displayName: email, passwordHash: "x:y", role });
       return r.id as string;
     };
     ids.admin = await seed("admin@t.co", "admin");
@@ -116,14 +125,14 @@ function inject(method: string, url: string, token?: string, body?: unknown) {
   });
 
   it("lets a verified member update their profile and exposes it publicly", async () => {
-    const [v] = await db.insert(users).values({ email: "v@t.co", displayName: "V", passwordHash: "x:y", role: "member", emailVerified: true }).returning();
-    const upd = await inject("PATCH", "/me/profile", tok(v.id, "member"), { bio: "hi there", pronouns: "they/them", timezone: "Australia/Sydney" });
+    const [v] = await person({ email: "v@t.co", displayName: "V", passwordHash: "x:y", role: "member", emailVerified: true });
+    const upd = await inject("PATCH", "/me/profile", tok(v.id, "member"), { bio: "hi there", timezone: "Australia/Sydney" });
     expect(upd.statusCode).toBe(200);
     expect(JSON.parse(upd.body).profile.bio).toBe("hi there");
     const pub = await inject("GET", `/users/${v.id}`, tok(ids.member, "member"));
     expect(pub.statusCode).toBe(200);
     const prof = JSON.parse(pub.body).profile;
-    expect(prof.pronouns).toBe("they/them");
+    expect(prof.timezone).toBe("Australia/Sydney");
     expect(prof.displayName).toBe("V");
   });
   it("blocks a profile update from an unverified member", async () => {
@@ -139,7 +148,7 @@ function inject(method: string, url: string, token?: string, body?: unknown) {
     expect(JSON.parse((await inject("GET", "/rules", tok(ids.member, "member"))).body).rules).toContain("Be kind");
   });
   it("requires a member to accept the current rules", async () => {
-    const [u] = await db.insert(users).values({ email: "r@t.co", displayName: "R", passwordHash: "x:y", role: "member", emailVerified: true }).returning();
+    const [u] = await person({ email: "r@t.co", displayName: "R", passwordHash: "x:y", role: "member", emailVerified: true });
     expect(JSON.parse((await inject("GET", "/me", tok(u.id, "member"))).body).rulesRequired).toBe(true);
     expect((await inject("POST", "/me/accept-rules", tok(u.id, "member"))).statusCode).toBe(200);
     expect(JSON.parse((await inject("GET", "/me", tok(u.id, "member"))).body).rulesRequired).toBe(false);
@@ -154,13 +163,13 @@ function inject(method: string, url: string, token?: string, body?: unknown) {
     expect(general?.category).toBe("System");
   });
   it("creates an announcement channel from the type field", async () => {
-    const v = await db.insert(users).values({ email: "cc@t.co", displayName: "CC", passwordHash: "x:y", role: "admin", emailVerified: true }).returning();
+    const v = await person({ email: "cc@t.co", displayName: "CC", passwordHash: "x:y", role: "admin", emailVerified: true });
     const res = await inject("POST", "/channels", tok(v[0].id, "admin"), { name: "notices", kind: "announcement" });
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body).channel.kind).toBe("announcement");
   });
   it("does not let a new channel claim the reserved System category", async () => {
-    const v = await db.insert(users).values({ email: "cc2@t.co", displayName: "CC2", passwordHash: "x:y", role: "admin", emailVerified: true }).returning();
+    const v = await person({ email: "cc2@t.co", displayName: "CC2", passwordHash: "x:y", role: "admin", emailVerified: true });
     const res = await inject("POST", "/channels", tok(v[0].id, "admin"), { name: "random", category: "system" });
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body).channel.category).toBe(null);
@@ -179,8 +188,8 @@ function inject(method: string, url: string, token?: string, body?: unknown) {
     expect(create.statusCode).toBe(200);
     expect(JSON.parse(create.body).role.name).toBe("helper");
 
-    const [holder] = await db.insert(users).values({ email: "helper@t.co", displayName: "Helper", passwordHash: "x:y", role: "helper", emailVerified: true }).returning();
-    const [victim] = await db.insert(users).values({ email: "vic@t.co", displayName: "Vic", passwordHash: "x:y", role: "member", emailVerified: true }).returning();
+    const [holder] = await person({ email: "helper@t.co", displayName: "Helper", passwordHash: "x:y", role: "helper", emailVerified: true });
+    const [victim] = await person({ email: "vic@t.co", displayName: "Vic", passwordHash: "x:y", role: "member", emailVerified: true });
 
     // Holder has mute_members -> can mute a lower-ranked member.
     expect((await inject("POST", `/admin/members/${victim.id}/mute`, tok(holder.id, "helper"), { minutes: 5 })).statusCode).toBe(200);

@@ -1,0 +1,157 @@
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, type Attachment, type ChatMessage } from "@sparrow/shared";
+import { discardUpload, type RosterMember } from "./api";
+import { EmojiPicker, findEmoji } from "./emoji";
+import { prepareAndUpload } from "./upload";
+import { Avatar, IconAttach, IconClose, IconFile, IconSmile, sizeOf } from "./ui";
+
+interface Upload { key: string; name: string; size: number; preview?: string; done?: Attachment; error?: string; }
+export interface Draft { text: string; uploads: Upload[]; reply: ChatMessage | null; replyPing: boolean; }
+
+// Kept outside React so an unfinished message, and an upload still running,
+// survive switching channels.
+const drafts = new Map<string, Draft>();
+export function draftFor(channelId: string): Draft {
+  let d = drafts.get(channelId);
+  if (!d) { d = { text: "", uploads: [], reply: null, replyPing: true }; drafts.set(channelId, d); }
+  return d;
+}
+export function clearDrafts(): void { drafts.clear(); }
+const isEmpty = (d: Draft) => !d.text.trim() && !d.uploads.length;
+
+export function Composer({ channelId, placeholder, disabled, token, roster, mayPingAll, onSend, onTyping, onEditLast, onProblem }: {
+  channelId: string; placeholder: string; disabled: boolean; token: string; roster: RosterMember[]; mayPingAll: boolean;
+  onSend: (draft: Draft) => boolean; onTyping: () => void; onEditLast: () => void; onProblem: (text: string) => void;
+}) {
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const d = draftFor(channelId);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const [caret, setCaret] = useState(d.text.length);
+  const [pick, setPick] = useState(0);
+  const [hidden, setHidden] = useState(-1); // caret position where suggestions were dismissed
+  const [emoji, setEmoji] = useState(false);
+  const [dragging, setDragging] = useState(false);
+
+  // main.tsx holds back automatic reloads while something is being written.
+  useEffect(() => { (window as unknown as { __sparrowBusy?: boolean }).__sparrowBusy = [...drafts.values()].some((x) => !isEmpty(x)); });
+  useLayoutEffect(() => { const el = box.current; if (el) { el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight, 220)}px`; } }, [d.text]);
+  useEffect(() => { if (!disabled && window.matchMedia("(pointer: fine)").matches) box.current?.focus(); }, [d.reply, disabled]);
+
+  function setText(text: string, at = text.length) { d.text = text; setCaret(at); setPick(0); redraw(); }
+  function insert(text: string, from = caret, to = caret) {
+    setText(d.text.slice(0, from) + text + d.text.slice(to), from + text.length);
+    requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(from + text.length, from + text.length); });
+  }
+
+  // ---------- suggestions ----------
+  const typed = d.text.slice(0, caret);
+  const at = /(?:^|[\s(])@([a-z0-9_]*)$/i.exec(typed);
+  const colon = /(?:^|\s):([a-z0-9_]{2,})$/i.exec(typed);
+  const word = (at?.[1] ?? colon?.[1] ?? "").toLowerCase();
+  const start = caret - word.length - 1;
+  let options: { key: string; label: string; hint: string; value: string; member?: RosterMember }[] = [];
+  if (at && hidden !== caret) {
+    options = roster.filter((m) => m.username && (m.username.includes(word) || m.displayName.toLowerCase().includes(word)))
+      .sort((a, b) => Number(b.username!.startsWith(word)) - Number(a.username!.startsWith(word))).slice(0, 7)
+      .map((m) => ({ key: m.id, label: m.displayName, hint: `@${m.username}`, value: `@${m.username} `, member: m }));
+    if (mayPingAll) for (const [n, hint] of [["everyone", "Notify every member"], ["here", "Notify everyone who is online"]] as const) if (n.startsWith(word)) options.push({ key: n, label: `@${n}`, hint, value: `@${n} ` });
+  } else if (colon && hidden !== caret) {
+    options = findEmoji(word, 8).map((e) => ({ key: e.char, label: e.char, hint: `:${e.names[0]}:`, value: `${e.char} ` }));
+  }
+  const choose = (i: number) => { const o = options[i]; if (o) insert(o.value, start, caret); };
+
+  // ---------- files ----------
+  function addFiles(files: Iterable<File>) {
+    if (disabled) return;
+    for (const file of files) {
+      if (d.uploads.length >= MAX_ATTACHMENTS) { onProblem(`You can attach up to ${MAX_ATTACHMENTS} files.`); break; }
+      const up: Upload = { key: crypto.randomUUID?.() ?? String(Math.random()), name: file.name || "file", size: file.size, preview: file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined };
+      d.uploads.push(up);
+      prepareAndUpload(token, file)
+        .then((a) => { if (d.uploads.includes(up)) up.done = a; else void discardUpload(token, a.id).catch(() => {}); })
+        .catch((e: unknown) => { up.error = e instanceof Error ? e.message : "Upload failed"; })
+        .finally(redraw);
+    }
+    redraw();
+  }
+  function dropUpload(up: Upload) {
+    d.uploads = d.uploads.filter((u) => u !== up);
+    if (up.preview) URL.revokeObjectURL(up.preview);
+    if (up.done) void discardUpload(token, up.done.id).catch(() => {});
+    redraw();
+  }
+
+  const uploading = d.uploads.some((u) => !u.done && !u.error);
+  const failed = d.uploads.some((u) => u.error);
+  const over = d.text.trim().length - MAX_MESSAGE_LENGTH;
+  function submit() {
+    if (disabled || isEmpty(d) || over > 0) return;
+    if (uploading) return onProblem("Still uploading, one moment.");
+    if (failed) return onProblem("Remove the file that failed, then send.");
+    const sent: Draft = { ...d, text: d.text.trim() };
+    if (!onSend(sent)) return;
+    Object.assign(d, { text: "", uploads: [], reply: null, replyPing: true });
+    setText("");
+  }
+
+  function onKey(e: React.KeyboardEvent) {
+    if (e.nativeEvent.isComposing) return;
+    if (options.length) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setPick((pick + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length); return; }
+      if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); choose(pick); return; }
+      if (e.key === "Escape") { e.preventDefault(); setHidden(caret); return; }
+    }
+    if (e.key === "Enter" && !e.shiftKey && window.matchMedia("(pointer: fine)").matches) { e.preventDefault(); submit(); }
+    else if (e.key === "ArrowUp" && !d.text) { e.preventDefault(); onEditLast(); }
+    else if (e.key === "Escape" && d.reply) { d.reply = null; redraw(); }
+  }
+
+  return (
+    <div className={dragging ? "composer dragging" : "composer"}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragging(true); } }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => { e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files); }}>
+      {options.length > 0 && (
+        <ul className="suggest" role="listbox">
+          {options.map((o, i) => (
+            <li key={o.key} role="option" aria-selected={i === pick} className={i === pick ? "active" : ""} onMouseDown={(e) => { e.preventDefault(); choose(i); }} onMouseEnter={() => setPick(i)}>
+              {o.member && <Avatar name={o.member.displayName} url={o.member.avatarUrl} size={22} />}<span>{o.label}</span><span className="muted small">{o.hint}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {d.reply && (
+        <div className="reply-bar">
+          <span className="reply-text">Replying to <strong>{d.reply.authorName}</strong></span>
+          <label><input type="checkbox" checked={d.replyPing} onChange={(e) => { d.replyPing = e.target.checked; redraw(); }} /> Notify them</label>
+          <button className="msg-act" aria-label="Cancel reply" onClick={() => { d.reply = null; redraw(); }}><IconClose /></button>
+        </div>
+      )}
+      {d.uploads.length > 0 && (
+        <ul className="upload-row">
+          {d.uploads.map((u) => (
+            <li key={u.key} className={u.error ? "upload failed" : u.done ? "upload" : "upload busy"}>
+              {u.preview ? <img src={u.preview} alt="" /> : <IconFile />}
+              <span className="upload-name">{u.name}</span>
+              <span className="muted small">{u.error ?? (u.done ? sizeOf(u.done.size) : "Uploading...")}</span>
+              <button className="msg-act" aria-label={`Remove ${u.name}`} onClick={() => dropUpload(u)}><IconClose /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="composer-row">
+        <button className="composer-btn" title="Attach files" aria-label="Attach files" disabled={disabled} onClick={() => picker.current?.click()}><IconAttach /></button>
+        <input ref={picker} type="file" multiple hidden onChange={(e) => { if (e.target.files) addFiles([...e.target.files]); e.target.value = ""; }} />
+        <textarea ref={box} rows={1} aria-label={placeholder} placeholder={placeholder} disabled={disabled} value={d.text}
+          onChange={(e) => { setText(e.target.value, e.target.selectionStart); if (e.target.value) onTyping(); }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart)} onKeyDown={onKey}
+          onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); addFiles(e.clipboardData.files); } }} />
+        {over > -200 && <span className={over > 0 ? "count error" : "count muted"}>{-over}</span>}
+        <button className="composer-btn" title="Emoji" aria-label="Emoji" disabled={disabled} onClick={() => setEmoji(true)}><IconSmile /></button>
+        <button className="button" onClick={submit} disabled={disabled || over > 0}>Send</button>
+      </div>
+      {emoji && <EmojiPicker className="above" onClose={() => setEmoji(false)} onPick={(c) => { setEmoji(false); insert(c); }} />}
+    </div>
+  );
+}

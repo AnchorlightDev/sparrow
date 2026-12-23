@@ -3,6 +3,8 @@ export const env = {
   API_PORT: Number(process.env.API_PORT ?? 3001),
   DATABASE_URL: process.env.DATABASE_URL ?? "postgres://sparrow:sparrow@localhost:5432/sparrow",
   TOKEN_SECRET: process.env.GATEWAY_TOKEN_SECRET ?? "dev-secret",
+  // Where uploaded files are kept. In production, put this on a persistent volume.
+  UPLOAD_DIR: process.env.UPLOAD_DIR ?? "./data/uploads",
   // Public URLs used to build email links.
   API_URL: process.env.API_URL ?? "http://localhost:3001",
   APP_URL: process.env.APP_URL ?? "http://localhost:5173",

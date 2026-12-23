@@ -1,0 +1,104 @@
+// Who is asking, which nest they are asking about, and what they may do there.
+import type { FastifyReply, FastifyRequest } from "fastify";
+import { eq } from "drizzle-orm";
+import { db, accessTo, auditLog, users, workspaces, type Access } from "@sparrow/db";
+import { appRank, hasPerm, isStaff, type AppRole } from "@sparrow/shared";
+import { verifyToken, type TokenPayload } from "@sparrow/shared/token";
+import { env } from "./env.js";
+
+export const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+export const HOME_SLUG = "main";
+
+type Req = FastifyRequest & { user: TokenPayload; access?: Access; appRole?: string };
+export const userId = (req: FastifyRequest) => (req as Req).user.userId;
+export const accessOf = (req: FastifyRequest) => (req as Req).access!;
+export const appRoleOf = (req: FastifyRequest) => (req as Req).appRole ?? "member";
+export const params = (req: FastifyRequest) => req.params as Record<string, string>;
+export const query = (req: FastifyRequest) => (req.query ?? {}) as Record<string, string | undefined>;
+export const body = (req: FastifyRequest) => (req.body ?? {}) as Record<string, unknown>;
+export const cleanText = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) || null : null);
+
+export async function requireAuth(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+  const header = req.headers.authorization;
+  const payload = header?.startsWith("Bearer ") ? verifyToken(header.slice(7), env.TOKEN_SECRET) : null;
+  if (!payload || payload.scope) { await reply.code(401).send({ error: "unauthorized" }); return; }
+  const [account] = await db.select({ banned: users.banned, appRole: users.appRole }).from(users).where(eq(users.id, payload.userId));
+  if (!account) { await reply.code(401).send({ error: "unauthorized" }); return; }
+  if (account.banned) { await reply.code(403).send({ error: "this account has been suspended" }); return; }
+  (req as Req).user = payload;
+  (req as Req).appRole = account.appRole;
+}
+
+export async function requireVerified(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+  await requireAuth(req, reply);
+  if (reply.sent) return;
+  const [row] = await db.select({ v: users.emailVerified }).from(users).where(eq(users.id, userId(req)));
+  if (!row?.v) await reply.code(403).send({ error: "please verify your email first" });
+}
+
+export async function homeNest() {
+  const [ws] = await db.select().from(workspaces).where(eq(workspaces.slug, HOME_SLUG));
+  return ws ?? null;
+}
+
+// The nest a request is about comes from a header. Without one it is the home
+// nest, which keeps older copies of the web app working. Routes that act on a
+// channel ignore the header and use the nest that channel is in.
+export async function loadNest(req: FastifyRequest): Promise<Access | null> {
+  const asked = req.headers["x-sparrow-nest"];
+  const id = typeof asked === "string" ? asked : (await homeNest())?.id;
+  const access = id && UUID.test(id) ? await accessTo(userId(req), id) : null;
+  (req as Req).access = access ?? undefined;
+  return access;
+}
+
+// Work out access to a specific nest, for routes that name one another way.
+export async function enterNest(req: FastifyRequest, workspaceId: string): Promise<Access | null> {
+  const access = await accessTo(userId(req), workspaceId);
+  if (!access?.active) return null;
+  (req as Req).access = access;
+  return access;
+}
+
+export async function requireMember(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+  await requireAuth(req, reply);
+  if (reply.sent) return;
+  const access = await loadNest(req);
+  if (!access?.active) await reply.code(403).send({ error: access?.banned ? "you are banned from this nest" : "that nest is not available" });
+}
+
+// Gate an endpoint on one permission in the nest (administrator always passes).
+export function requirePermission(key: string) {
+  return async (req: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    await requireMember(req, reply);
+    if (!reply.sent && !hasPerm(accessOf(req).perms, key)) await reply.code(403).send({ error: "you do not have permission to do that" });
+  };
+}
+
+export async function requireAnyStaff(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+  await requireMember(req, reply);
+  if (!reply.sent && !isStaff(accessOf(req).perms)) await reply.code(403).send({ error: "staff only" });
+}
+
+// Gate on app-wide power. Read from the database every time, so taking it away
+// works at once.
+export function requireAviary(role: Exclude<AppRole, "member">) {
+  return async (req: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    await requireVerified(req, reply);
+    if (!reply.sent && appRank(appRoleOf(req)) < appRank(role)) await reply.code(403).send({ error: role === "keeper" ? "keepers only" : "Aviary staff only" });
+  };
+}
+
+// Actions inside a nest are logged against it. Aviary actions are logged with
+// aviary set; ones about a nest also show in that nest's own log.
+export async function audit(req: FastifyRequest, action: string, target?: string | null, detail?: string | null): Promise<void> {
+  await db.insert(auditLog).values({ actorId: userId(req), workspaceId: accessOf(req)?.workspaceId ?? null, action, target: target ?? null, detail: detail ?? null });
+}
+export async function auditAviary(req: FastifyRequest, action: string, workspaceId: string | null, target?: string | null, detail?: string | null): Promise<void> {
+  await db.insert(auditLog).values({ actorId: userId(req), aviary: true, workspaceId, action, target: target ?? null, detail: detail ?? null });
+}
+
+export async function nameOf(id: string): Promise<string> {
+  const [u] = await db.select({ username: users.username, displayName: users.displayName }).from(users).where(eq(users.id, id));
+  return u ? (u.username ? `@${u.username}` : u.displayName) : "someone";
+}

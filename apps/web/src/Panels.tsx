@@ -1,0 +1,239 @@
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import type { PresenceEntry, PresenceStatus } from "@sparrow/shared";
+import { adminAudit, channelPins, deleteChannel, searchMessages, updateChannel, type AuditEntry, type Channel, type PinnedMessage, type RosterMember, type SearchResult } from "./api";
+import { Avatar, STATUS_LABEL, roleStyle, whenOf } from "./ui";
+
+export const errorText = (e: unknown, fallback: string) => { const t = e instanceof Error ? e.message : fallback; return t.charAt(0).toUpperCase() + t.slice(1); };
+
+export function Modal({ title, onClose, children, className = "" }: { title: string; onClose: () => void; children: ReactNode; className?: string }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className={`modal ${className}`} role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <h3 className="modal-title">{title}</h3>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+// ---------- members ----------
+export function MemberPanel({ roster, online, onProfile, onMenu, onClose }: {
+  roster: RosterMember[]; online: PresenceEntry[]; onProfile: (id: string) => void; onMenu: (e: MouseEvent, id: string, name: string) => void; onClose: () => void;
+}) {
+  const here = new Map(online.map((o) => [o.userId, o]));
+  const groups = new Map<string, RosterMember[]>();
+  const add = (label: string, m: RosterMember) => groups.set(label, [...(groups.get(label) ?? []), m]);
+  const onlineMembers = roster.filter((m) => here.has(m.id)).sort((a, b) => b.rank - a.rank || a.displayName.localeCompare(b.displayName));
+  for (const m of onlineMembers) add(m.rank > 0 ? m.roleLabel : "Online", m);
+  for (const m of roster) if (!here.has(m.id)) add("Offline", m);
+  return (
+    <>
+      <div className="member-backdrop" onClick={onClose} />
+      <aside className="member-panel" aria-label="Members">
+        {[...groups].map(([label, list]) => (
+          <section key={label} className={label === "Offline" ? "offline" : ""}>
+            <h4 className="section-label"><span>{label} ({list.length})</span></h4>
+            {list.map((m) => {
+              const p = here.get(m.id);
+              return (
+                <button key={m.id} className="member-row" onClick={() => onProfile(m.id)} onContextMenu={(e) => onMenu(e, m.id, m.displayName)}>
+                  <Avatar name={m.displayName} url={m.avatarUrl} size={32} status={p?.status ?? "offline"} />
+                  <span className="member-text">
+                    <span className="member-name" style={roleStyle(m.roleColor)}>{m.displayName}</span>
+                    {p?.customStatus && <span className="member-status">{p.customStatus}</span>}
+                  </span>
+                </button>
+              );
+            })}
+          </section>
+        ))}
+      </aside>
+    </>
+  );
+}
+
+export function StatusPicker({ status, custom, onSave, onClose }: { status: PresenceStatus; custom: string | null; onSave: (s: PresenceStatus, custom: string | null) => void; onClose: () => void }) {
+  const [text, setText] = useState(custom ?? "");
+  const notes: Partial<Record<PresenceStatus, string>> = { dnd: "Mutes desktop notifications", invisible: "You appear offline" };
+  return (
+    <>
+      <div className="pop-backdrop" onClick={onClose} />
+      <div className="status-pop" role="dialog" aria-label="Set your status">
+        {(["online", "idle", "dnd", "invisible"] as const).map((s) => (
+          <button key={s} className={s === status ? "status-item active" : "status-item"} onClick={() => { onSave(s, text.trim() || null); onClose(); }}>
+            <span className={`status-dot inline ${s}`} /><span>{STATUS_LABEL[s]}</span>{notes[s] && <span className="muted small">{notes[s]}</span>}
+          </button>
+        ))}
+        <div className="inline">
+          <input className="input" maxLength={80} placeholder="Status note" aria-label="Custom status" value={text} onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") { onSave(status, text.trim() || null); onClose(); } if (e.key === "Escape") onClose(); }} />
+          <button className="button sm" onClick={() => { onSave(status, text.trim() || null); onClose(); }}>Save</button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+// ---------- channels ----------
+export function ChannelSettings({ token, channel, channels, canStaff, onDone, onDeleted, onClose }: {
+  token: string; channel: Channel; channels: Channel[]; canStaff: boolean; onDone: (text: string) => void; onDeleted: () => void; onClose: () => void;
+}) {
+  const thread = channel.kind === "thread";
+  const general = channel.name === "general" && !thread;
+  const [name, setName] = useState(channel.name);
+  const [topic, setTopic] = useState(channel.topic ?? "");
+  const [category, setCategory] = useState(channel.category ?? "");
+  const [kind, setKind] = useState(channel.kind);
+  const [staff, setStaff] = useState(channel.visibility === "staff");
+  const [slow, setSlow] = useState(channel.slowMode ?? 0);
+  const [confirm, setConfirm] = useState(false);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const run = async (work: () => Promise<void>) => { setBusy(true); setErr(""); try { await work(); } catch (e) { setErr(errorText(e, "Could not save")); setBusy(false); } };
+
+  const siblings = channels.filter((c) => c.kind !== "thread" && (c.category ?? "") === (channel.category ?? ""));
+  const index = siblings.findIndex((c) => c.id === channel.id);
+  const move = (by: number) => run(async () => {
+    const order = [...siblings];
+    order.splice(index + by, 0, ...order.splice(index, 1));
+    for (const [i, c] of order.entries()) if (c.position !== i) await updateChannel(token, c.id, { position: i });
+    setBusy(false);
+  });
+  const save = () => run(async () => {
+    await updateChannel(token, channel.id, { name, topic: topic.trim() || null, slowModeSeconds: slow, ...(thread ? {} : { category: category.trim() || null, kind, visibility: staff ? "staff" : "public" }) });
+    onDone("Channel updated."); onClose();
+  });
+
+  return (
+    <Modal title={thread ? "Thread settings" : `#${channel.name} settings`} onClose={onClose}>
+      <label className="field"><span>Name</span><input className="input" value={name} disabled={general} maxLength={thread ? 80 : 60} onChange={(e) => setName(e.target.value)} /></label>
+      {!thread && <>
+        <label className="field"><span>Topic</span><textarea className="input" rows={2} maxLength={300} value={topic} placeholder="What is this channel for?" onChange={(e) => setTopic(e.target.value)} /></label>
+        <label className="field"><span>Category</span><input className="input" list="sp-cat-list" value={category} placeholder="None" onChange={(e) => setCategory(e.target.value)} /></label>
+        <label className="field"><span>Type</span><select className="input" value={kind} onChange={(e) => setKind(e.target.value)}><option value="text">Text</option><option value="announcement">Announcement (only staff can post)</option></select></label>
+      </>}
+      <label className="field"><span>Slow mode</span>
+        <select className="input" value={slow} onChange={(e) => setSlow(Number(e.target.value))}>
+          {[...new Set([0, 5, 10, 30, 60, 300, 900, 3600, 21600, slow])].sort((a, b) => a - b).map((s) => <option key={s} value={s}>{s === 0 ? "Off" : s < 60 ? `${s} seconds` : s < 3600 ? `${s / 60} min` : `${s / 3600} h`}</option>)}
+        </select>
+      </label>
+      {!thread && canStaff && !general && <label className="staff-toggle"><input type="checkbox" checked={staff} onChange={(e) => setStaff(e.target.checked)} /> Staff only (also hides its threads)</label>}
+      {!thread && siblings.length > 1 && <div className="order-row"><span className="muted small">Position in the list</span><button className="ghost" disabled={busy || index <= 0} onClick={() => move(-1)}>Move up</button><button className="ghost" disabled={busy || index >= siblings.length - 1} onClick={() => move(1)}>Move down</button></div>}
+      {err && <p className="error small">{err}</p>}
+      <button className="button block" disabled={busy || !name.trim()} onClick={save}>Save changes</button>
+      {!general && (confirm
+        ? <div className="confirm-row"><span className="small">Delete {thread ? "this thread" : `#${channel.name}, its threads`} and every message in it? This cannot be undone.</span>
+            <button className="button sm danger" disabled={busy} onClick={() => run(async () => { await deleteChannel(token, channel.id); onDeleted(); onClose(); })}>Delete</button><button className="ghost" onClick={() => setConfirm(false)}>Keep</button></div>
+        : <button className="link danger center" onClick={() => setConfirm(true)}>Delete {thread ? "thread" : "channel"}</button>)}
+    </Modal>
+  );
+}
+
+export function ThreadDialog({ suggestion, onCreate, onClose }: { suggestion: string; onCreate: (name: string) => Promise<void>; onClose: () => void }) {
+  const [name, setName] = useState(suggestion);
+  const [err, setErr] = useState("");
+  const go = async () => { try { await onCreate(name.trim()); onClose(); } catch (e) { setErr(errorText(e, "Could not start the thread")); } };
+  return (
+    <Modal title="Start a thread" onClose={onClose}>
+      <label className="field"><span>Thread name</span><input className="input" autoFocus maxLength={80} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void go(); }} /></label>
+      {err && <p className="error small">{err}</p>}
+      <button className="button block" onClick={go}>Start thread</button>
+    </Modal>
+  );
+}
+
+const channelLabel = (c: Channel, all: Channel[]) => c.kind === "thread" ? `${c.name} (thread in #${all.find((x) => x.id === c.parentId)?.name ?? "channel"})` : `# ${c.name}`;
+
+export function QuickSwitcher({ channels, onPick, onClose }: { channels: Channel[]; onPick: (id: string) => void; onClose: () => void }) {
+  const [q, setQ] = useState("");
+  const [at, setAt] = useState(0);
+  const s = q.trim().toLowerCase().replace(/^#\s*/, "");
+  const score = (c: Channel) => (c.mentions ? 4 : 0) + (c.unread ? 2 : 0) + (s && c.name.toLowerCase().startsWith(s) ? 8 : 0);
+  const list = channels.filter((c) => c.name.toLowerCase().includes(s)).sort((a, b) => score(b) - score(a)).slice(0, 10);
+  const pick = (c?: Channel) => { if (c) { onPick(c.id); onClose(); } };
+  return (
+    <Modal title="Jump to a channel" onClose={onClose}>
+      <input className="input" autoFocus placeholder="Channel or thread name" value={q} onChange={(e) => { setQ(e.target.value); setAt(0); }}
+        onKeyDown={(e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setAt((at + (e.key === "ArrowDown" ? 1 : Math.max(1, list.length) - 1)) % Math.max(1, list.length)); } if (e.key === "Enter") pick(list[at]); }} />
+      <ul className="switch-list">
+        {list.map((c, i) => <li key={c.id}><button className={i === at ? "active" : ""} onMouseEnter={() => setAt(i)} onClick={() => pick(c)}><span>{channelLabel(c, channels)}</span>{!!c.mentions && <span className="badge">{c.mentions}</span>}</button></li>)}
+        {!list.length && <li className="muted small">No channel by that name.</li>}
+      </ul>
+    </Modal>
+  );
+}
+
+// ---------- search, pins, audit ----------
+export function SearchDialog({ token, onOpen, onClose }: { token: string; onOpen: (channelId: string, messageId: string) => void; onClose: () => void }) {
+  const [q, setQ] = useState("");
+  const [state, setState] = useState<{ results: SearchResult[] | null; busy: boolean; err: string }>({ results: null, busy: false, err: "" });
+  const latest = useRef(0);
+  const go = async () => {
+    if (q.trim().length < 2) return;
+    const n = ++latest.current;
+    setState((s) => ({ ...s, busy: true, err: "" }));
+    try { const results = await searchMessages(token, q.trim()); if (n === latest.current) setState({ results, busy: false, err: "" }); }
+    catch (e) { if (n === latest.current) setState({ results: null, busy: false, err: errorText(e, "Search failed") }); }
+  };
+  return (
+    <Modal title="Search messages" onClose={onClose} className="wide">
+      <div className="inline">
+        <input className="input" autoFocus placeholder="Search every channel you can see" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void go(); }} />
+        <button className="button" onClick={go} disabled={state.busy}>{state.busy ? "Searching" : "Search"}</button>
+      </div>
+      <div className="filter-hints"><span className="muted small">Narrow it down:</span>
+        {["from:", "in:", "has:image", "has:file", "has:link", "before:", "after:"].map((f) => <button key={f} className="ghost" title={f === "before:" || f === "after:" ? "Date as YYYY-MM-DD" : undefined} onClick={() => setQ((v) => `${v.trimEnd()} ${f}`.trimStart())}>{f}</button>)}
+      </div>
+      {state.err && <p className="error small">{state.err}</p>}
+      {state.results && (state.results.length ? (
+        <ul className="search-list">
+          {state.results.map((r) => (
+            <li key={r.id}><button onClick={() => { onOpen(r.channelId, r.id); onClose(); }}>
+              <span className="search-meta">{r.authorName} in #{r.channelName}, {whenOf(r.createdAt)}</span><span className="search-snippet">{r.content || "Attachment"}</span>
+            </button></li>
+          ))}
+        </ul>
+      ) : <p className="muted small">Nothing matched. Try fewer words or remove a filter.</p>)}
+    </Modal>
+  );
+}
+
+export function PinsPopover({ token, channelId, name, onOpen, onClose }: { token: string; channelId: string; name: string; onOpen: (id: string) => void; onClose: () => void }) {
+  const [pins, setPins] = useState<PinnedMessage[] | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => { let live = true; channelPins(token, channelId).then((p) => { if (live) setPins(p); }, (e) => { if (live) setErr(errorText(e, "Could not load pins")); }); return () => { live = false; }; }, [token, channelId]);
+  return (
+    <>
+      <div className="pop-backdrop" onClick={onClose} />
+      <div className="pin-pop">
+        <div className="pin-pop-head">Pinned in {name}</div>
+        {err ? <p className="error small">{err}</p> : !pins ? <p className="muted small">Loading...</p> : !pins.length ? <p className="muted small">No pinned messages yet.</p> : (
+          <ul className="search-list">{pins.map((p) => <li key={p.id}><button onClick={() => { onOpen(p.id); onClose(); }}><span className="search-meta">{p.authorName}, {whenOf(p.createdAt)}</span><span className="search-snippet">{p.content || "Attachment"}</span></button></li>)}</ul>
+        )}
+      </div>
+    </>
+  );
+}
+
+export const ACTIONS: Record<string, string> = {
+  "nest.create": "started", "nest.update": "changed the settings of", "nest.owner": "handed over", "nest.close": "closed", "nest.reopen": "reopened", "nest.delete": "deleted the nest",
+  "invite.create": "made an invite link", "invite.cancel": "cancelled an invite link", "member.remove": "removed", "message.delete": "removed a message by", "channel.read": "read",
+  "person.suspend": "suspended", "person.restore": "restored", "person.mute": "muted everywhere", "person.unmute": "unmuted everywhere", "person.role": "changed the Aviary role of", "settings.nests": "changed the settings",
+  "channel.create": "created", "channel.update": "changed", "channel.delete": "deleted", "member.ban": "banned", "member.unban": "unbanned", "member.mute": "muted", "member.unmute": "unmuted",
+  "member.role": "changed the role of", "role.create": "created the role", "role.update": "changed the role", "role.delete": "deleted the role",
+  "filter.add": "added to the word filter:", "filter.remove": "removed from the word filter:", "rules.update": "updated the community rules", "report.resolve": "resolved a report"
+};
+export function AuditLog({ token }: { token: string }) {
+  const [rows, setRows] = useState<AuditEntry[] | null>(null);
+  const [err, setErr] = useState("");
+  useEffect(() => { adminAudit(token).then(setRows, (e) => setErr(errorText(e, "Could not load the log"))); }, [token]);
+  if (err) return <p className="error small">{err}</p>;
+  if (!rows) return <p className="muted small">Loading...</p>;
+  if (!rows.length) return <p className="muted small">Nothing yet. Staff actions will be listed here.</p>;
+  return <ul className="audit-list">{rows.map((r) => <li key={r.id}><span><strong>{r.actorName}</strong> {ACTIONS[r.action] ?? r.action} {r.target}{r.detail && <span className="muted"> ({r.detail})</span>}</span><time className="muted small">{whenOf(r.createdAt)}</time></li>)}</ul>;
+}

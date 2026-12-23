@@ -4,7 +4,8 @@ import * as schema from "./schema.js";
 
 const url = process.env.DATABASE_URL ?? "postgres://sparrow:sparrow@localhost:5432/sparrow";
 
-const client = postgres(url);
+export const client = postgres(url);
 export const db = drizzle(client, { schema });
 export { schema };
 export * from "./schema.js";
+export * from "./queries.js";

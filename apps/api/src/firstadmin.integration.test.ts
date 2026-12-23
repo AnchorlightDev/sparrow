@@ -17,7 +17,7 @@ let server: any, pdb: any, app: any;
   }, 120000);
   afterAll(async () => { try{await app?.close()}catch{} try{await server?.stop()}catch{} try{await pdb?.close()}catch{} });
 
-  it("promotes the first registrant to admin on a fresh instance", async () => {
+  it("makes the first registrant a keeper on a fresh instance", async () => {
     const res = await app.inject({ method: "POST", url: "/auth/register", headers: { "content-type": "application/json" },
       payload: { email: "owner@t.co", username: "owner", displayName: "owner", password: "password123" } });
     expect(res.statusCode).toBe(200);
@@ -25,6 +25,6 @@ let server: any, pdb: any, app: any;
     // rather than a follow-up DB read: the background email-verification task
     // holds PGLiteSocketServer's single test connection, which would stall a
     // second query in this harness (not an issue against real Postgres).
-    expect(JSON.parse(res.body).user.role).toBe("admin");
+    expect(JSON.parse(res.body).user.appRole).toBe("keeper");
   });
 });

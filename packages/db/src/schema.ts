@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, timestamp, boolean, integer, primaryKey } from "drizzle-orm/pg-core";
+import { pgTable, uuid, text, timestamp, boolean, integer, primaryKey, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -6,19 +6,22 @@ export const users = pgTable("users", {
   username: text("username").unique(),               // canonical lowercase handle
   displayName: text("display_name").notNull(),       // free-form, changeable any time
   passwordHash: text("password_hash").notNull(),
-  role: text("role").notNull().default("member"),    // "member" | "admin"
+  // Power over the whole app, separate from any role inside a nest.
+  appRole: text("app_role").notNull().default("member"), // "member" | "warden" | "keeper"
   emailVerified: boolean("email_verified").notNull().default(false),
   mfaEnabled: boolean("mfa_enabled").notNull().default(false),
   mfaSecret: text("mfa_secret"),
   mfaEnrolledAt: timestamp("mfa_enrolled_at", { withTimezone: true }),
+  // App-wide: a suspended account cannot sign in, a muted one cannot post anywhere.
+  // Bans and mutes inside one nest live on memberships.
   banned: boolean("banned").notNull().default(false),
   mutedUntil: timestamp("muted_until", { withTimezone: true }),
   usernameChangedAt: timestamp("username_changed_at", { withTimezone: true }),
-  welcomedAt: timestamp("welcomed_at", { withTimezone: true }),
   bio: text("bio"),
-  pronouns: text("pronouns"),
   timezone: text("timezone"),
-  rulesAcceptedAt: timestamp("rules_accepted_at", { withTimezone: true }),
+  avatarId: uuid("avatar_id"),                       // attachments.id, kind "avatar"
+  status: text("status").notNull().default("online"), // "online" | "idle" | "dnd" | "invisible"
+  customStatus: text("custom_status"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 
@@ -30,19 +33,29 @@ export const usernameLocks = pgTable("username_locks", {
   releasedBy: uuid("released_by").references(() => users.id, { onDelete: "set null" })
 });
 
+// A workspace is what members see as a "nest". The one with slug "main" is the
+// home nest: every new account joins it, and it cannot be deleted.
 export const workspaces = pgTable("workspaces", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
   slug: text("slug").notNull().unique(),
+  description: text("description"),
+  ownerId: uuid("owner_id").references(() => users.id, { onDelete: "set null" }),
+  // Set when Aviary staff close a nest. Its members keep their place but cannot open it.
+  closedAt: timestamp("closed_at", { withTimezone: true }),
+  closedReason: text("closed_reason"),
   rules: text("rules"),
   rulesUpdatedAt: timestamp("rules_updated_at", { withTimezone: true }),
+  // Messages older than this never count as unread, so upgrading an existing
+  // community does not mark its whole history unread.
+  readTrackingSince: timestamp("read_tracking_since", { withTimezone: true }).notNull().defaultNow(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 
 export const roles = pgTable("roles", {
   id: uuid("id").primaryKey().defaultRandom(),
   workspaceId: uuid("workspace_id").notNull(),
-  name: text("name").notNull(),                       // stable key, lowercase (users.role references this)
+  name: text("name").notNull(),                       // stable key, lowercase (memberships.role references this)
   label: text("label").notNull(),                     // display label
   color: text("color"),                               // hex, optional
   rank: integer("rank").notNull().default(0),         // hierarchy; higher = more powerful
@@ -54,8 +67,30 @@ export const roles = pgTable("roles", {
 export const memberships = pgTable("memberships", {
   workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  role: text("role").notNull().default("member")
+  role: text("role").notNull().default("member"),
+  // A ban keeps the row, so the person cannot come back in with a new invite.
+  banned: boolean("banned").notNull().default(false),
+  mutedUntil: timestamp("muted_until", { withTimezone: true }),
+  rulesAcceptedAt: timestamp("rules_accepted_at", { withTimezone: true }),
+  welcomedAt: timestamp("welcomed_at", { withTimezone: true }),
+  joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow()
 }, (t) => ({ pk: primaryKey({ columns: [t.workspaceId, t.userId] }) }));
+
+export const invites = pgTable("invites", {
+  code: text("code").primaryKey(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  maxUses: integer("max_uses"),
+  uses: integer("uses").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+// App-wide settings, changed by keepers in the Aviary.
+export const appSettings = pgTable("app_settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull()
+});
 
 export const channels = pgTable("channels", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -65,6 +100,11 @@ export const channels = pgTable("channels", {
   slowModeSeconds: integer("slow_mode_seconds").notNull().default(0),
   category: text("category"),
   visibility: text("visibility").notNull().default("public"),
+  topic: text("topic"),
+  position: integer("position").notNull().default(0),
+  // Threads are channels with kind "thread" that hang off a parent channel.
+  parentId: uuid("parent_id").references((): AnyPgColumn => channels.id, { onDelete: "cascade" }),
+  parentMessageId: uuid("parent_message_id"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 
@@ -77,6 +117,8 @@ export const messages = pgTable("messages", {
   editedAt: timestamp("edited_at", { withTimezone: true }),
   pinnedAt: timestamp("pinned_at", { withTimezone: true }),
   system: boolean("system").notNull().default(false),
+  replyToId: uuid("reply_to_id"),
+  pingsAll: boolean("pings_all").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 
@@ -109,10 +151,13 @@ export const mfaEmailCodes = pgTable("mfa_email_codes", {
 
 export const reports = pgTable("reports", {
   id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").references(() => workspaces.id, { onDelete: "set null" }),
   messageId: uuid("message_id").references(() => messages.id, { onDelete: "set null" }),
   reportedUserId: uuid("reported_user_id").references(() => users.id, { onDelete: "set null" }),
   reporterId: uuid("reporter_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   reason: text("reason").notNull(),
+  // What the message said when it was reported, so editing or deleting it hides nothing.
+  snapshot: text("snapshot"),
   status: text("status").notNull().default("open"),   // "open" | "resolved"
   handledBy: uuid("handled_by").references(() => users.id, { onDelete: "set null" }),
   handledAt: timestamp("handled_at", { withTimezone: true }),
@@ -129,6 +174,41 @@ export const messageReactions = pgTable("message_reactions", {
 
 export const blockedWords = pgTable("blocked_words", {
   id: uuid("id").primaryKey().defaultRandom(),
-  word: text("word").notNull().unique(),
+  workspaceId: uuid("workspace_id").references(() => workspaces.id, { onDelete: "cascade" }), // null = every nest
+  word: text("word").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+// Uploaded files. A row with no messageId is an upload that was never sent; the
+// API clears those out after a day.
+export const attachments = pgTable("attachments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  uploaderId: uuid("uploader_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  messageId: uuid("message_id").references(() => messages.id, { onDelete: "set null" }),
+  kind: text("kind").notNull().default("file"),       // "file" | "avatar"
+  filename: text("filename").notNull(),
+  mime: text("mime").notNull(),
+  size: integer("size").notNull(),
+  width: integer("width"),
+  height: integer("height"),
+  position: integer("position").notNull().default(0), // order within its message
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+export const readStates = pgTable("read_states", {
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  channelId: uuid("channel_id").notNull().references(() => channels.id, { onDelete: "cascade" }),
+  lastReadAt: timestamp("last_read_at", { withTimezone: true }),
+  mentionCount: integer("mention_count").notNull().default(0)
+}, (t) => ({ pk: primaryKey({ columns: [t.userId, t.channelId] }) }));
+
+export const auditLog = pgTable("audit_log", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").references(() => workspaces.id, { onDelete: "set null" }),
+  aviary: boolean("aviary").notNull().default(false), // done with app-wide power, not a nest role
+  actorId: uuid("actor_id").references(() => users.id, { onDelete: "set null" }),
+  action: text("action").notNull(),
+  target: text("target"),
+  detail: text("detail"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });

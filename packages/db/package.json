@@ -17,6 +17,7 @@
     "push:kit": "drizzle-kit push"
   },
   "dependencies": {
+    "@sparrow/shared": "workspace:*",
     "drizzle-orm": "^0.36.0",
     "postgres": "^3.4.4"
   },

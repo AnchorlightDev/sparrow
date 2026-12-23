@@ -1,0 +1,313 @@
+// Channels, threads, history, search, files, members and the audit log.
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { createReadStream } from "node:fs";
+import { mkdir, rm, stat, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { alias } from "drizzle-orm/pg-core";
+import {
+  db, attachments, auditLog, channels, memberships, messages, roles, users,
+  loadMessages, publish, toAttachment
+} from "@sparrow/db";
+import { canPostIn, canViewChannel, hasPerm, isSearchable, parseSearch, MAX_UPLOAD_BYTES } from "@sparrow/shared";
+import { fileUrl, verifyFileUrl } from "@sparrow/shared/token";
+import { UUID, accessOf, audit, body, cleanText, enterNest, params, query, requireAuth, requireMember, requirePermission, requireVerified, userId } from "./access.js";
+import { env } from "./env.js";
+import { cleanFilename, isInline, sniffMime, stripJpegMetadata } from "./media.js";
+
+const DAY = 24 * 60 * 60 * 1000;
+const MAX_UNSENT = 30;
+
+type Channel = typeof channels.$inferSelect;
+
+const publicChannel = (c: Channel, unread = 0, mentions = 0) => ({
+  id: c.id, name: c.name, kind: c.kind, slowMode: c.slowModeSeconds, category: c.category, visibility: c.visibility,
+  topic: c.topic, position: c.position, parentId: c.parentId, parentMessageId: c.parentMessageId, unread, mentions
+});
+
+const cleanChannelName = (v: unknown) => String(v ?? "").trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+
+export function registerCommunity(app: FastifyInstance): void {
+  // Find a channel this person may see, and check one permission in the nest it
+  // belongs to. The nest always comes from the channel, never from the request,
+  // so power in one nest is worth nothing in another. Hidden and missing look
+  // identical, so the reply does not reveal that a staff channel exists.
+  async function visibleChannel(req: FastifyRequest, reply: FastifyReply, permission?: string): Promise<{ channel: Channel; perms: string[] } | null> {
+    const id = params(req).id ?? "";
+    const [channel] = UUID.test(id) ? await db.select().from(channels).where(eq(channels.id, id)) : [];
+    const access = channel && await enterNest(req, channel.workspaceId);
+    if (!channel || !access || !canViewChannel(access.perms, channel)) { await reply.code(404).send({ error: "no such channel" }); return null; }
+    if (permission && !hasPerm(access.perms, permission)) { await reply.code(403).send({ error: "you do not have permission to do that" }); return null; }
+    return { channel, perms: access.perms };
+  }
+
+  // Muted everywhere, or just in the nest being used.
+  async function isMuted(req: FastifyRequest): Promise<boolean> {
+    const [u] = await db.select({ mutedUntil: users.mutedUntil }).from(users).where(eq(users.id, userId(req)));
+    return [u?.mutedUntil, accessOf(req)?.mutedUntil].some((t) => !!t && t.getTime() > Date.now());
+  }
+
+  // ---------- channels ----------
+  app.get("/channels", { preHandler: requireMember }, async (req) => {
+    const { userId: me, perms, workspaceId } = accessOf(req);
+    const rows = (await db.select().from(channels).where(eq(channels.workspaceId, workspaceId)).orderBy(asc(channels.position), asc(channels.createdAt))).filter((c) => canViewChannel(perms, c));
+    const counts = (await db.execute(sql`
+      select c.id, coalesce(rs.mention_count, 0)::int as mentions,
+        (select count(*) from (
+          select 1 from messages m where m.channel_id = c.id and m.deleted_at is null and not m.system and m.author_id <> ${me}
+            and m.created_at > coalesce(rs.last_read_at, greatest(mb.joined_at, w.read_tracking_since)) limit 100
+        ) recent)::int as unread
+      from channels c join workspaces w on w.id = c.workspace_id join memberships mb on mb.workspace_id = w.id and mb.user_id = ${me}
+      left join read_states rs on rs.channel_id = c.id and rs.user_id = mb.user_id where c.workspace_id = ${workspaceId}`)) as unknown as { id: string; unread: number; mentions: number }[];
+    const by = new Map(counts.map((c) => [c.id, c]));
+    return { channels: rows.map((r) => publicChannel(r, by.get(r.id)?.unread, by.get(r.id)?.mentions)) };
+  });
+
+  app.post("/channels", { preHandler: requirePermission("manage_channels") }, async (req, reply) => {
+    const b = body(req);
+    const name = cleanChannelName(b.name);
+    if (!name) return reply.code(400).send({ error: "channel name required" });
+    const { perms, workspaceId } = accessOf(req);
+    const visibility = b.visibility === "staff" && hasPerm(perms, "view_staff_channels") ? "staff" : "public";
+    let category = cleanText(b.category, 40);
+    if (category?.toLowerCase() === "system") category = null; // reserved for built-in channels
+    const [taken] = await db.select({ id: channels.id }).from(channels).where(and(eq(channels.workspaceId, workspaceId), eq(channels.name, name), ne(channels.kind, "thread")));
+    if (taken) return reply.code(409).send({ error: "that channel already exists" });
+    const [last] = await db.select({ n: sql<number>`coalesce(max(${channels.position}), 0)::int` }).from(channels).where(eq(channels.workspaceId, workspaceId));
+    const [created] = await db.insert(channels).values({
+      workspaceId, name, category, visibility, topic: cleanText(b.topic, 300),
+      kind: b.kind === "announcement" ? "announcement" : "text", position: Number(last?.n ?? 0) + 1
+    }).returning();
+    await audit(req, "channel.create", `#${name}`);
+    await publish({ type: "channels", nestId: accessOf(req).workspaceId });
+    return { channel: publicChannel(created!) };
+  });
+
+  app.patch("/channels/:id", { preHandler: requireAuth }, async (req, reply) => {
+    const found = await visibleChannel(req, reply, "manage_channels");
+    if (!found) return reply;
+    const { channel, perms } = found;
+    const b = body(req);
+    const isThread = channel.kind === "thread";
+    const set: Partial<typeof channels.$inferInsert> = {};
+    if (typeof b.name === "string" && b.name.trim()) {
+      const name = isThread ? b.name.trim().slice(0, 80) : cleanChannelName(b.name);
+      if (!name) return reply.code(400).send({ error: "channel name required" });
+      if (name !== channel.name) {
+        if (channel.name === "general" && !isThread) return reply.code(400).send({ error: "the general channel cannot be renamed" });
+        const [taken] = isThread ? [] : await db.select({ id: channels.id }).from(channels).where(and(eq(channels.workspaceId, channel.workspaceId), eq(channels.name, name), ne(channels.kind, "thread")));
+        if (taken) return reply.code(409).send({ error: "that channel already exists" });
+        set.name = name;
+      }
+    }
+    if (b.slowModeSeconds !== undefined) set.slowModeSeconds = Math.min(21600, Math.max(0, Math.floor(Number(b.slowModeSeconds) || 0)));
+    if ("topic" in b) set.topic = cleanText(b.topic, 300);
+    if (Number.isInteger(b.position)) set.position = Math.min(10_000, Math.max(0, b.position as number));
+    if (!isThread) {
+      if (b.kind === "text" || b.kind === "announcement") set.kind = b.kind;
+      if ("category" in b) set.category = cleanText(b.category, 40);
+      if (b.visibility === "public" || b.visibility === "staff") {
+        if (channel.name === "general" && b.visibility === "staff") return reply.code(400).send({ error: "the general channel has to stay public" });
+        if (!hasPerm(perms, "view_staff_channels") && b.visibility === "staff") return reply.code(403).send({ error: "you could not see this channel yourself" });
+        set.visibility = b.visibility;
+      }
+    }
+    if (!Object.keys(set).length) return { channel: publicChannel(channel) };
+    const [updated] = await db.update(channels).set(set).where(eq(channels.id, channel.id)).returning();
+    // Threads are exactly as private as the channel they belong to.
+    if (set.visibility) await db.update(channels).set({ visibility: set.visibility }).where(eq(channels.parentId, channel.id));
+    await audit(req, "channel.update", `#${updated!.name}`, Object.keys(set).join(", "));
+    await publish({ type: "channels", nestId: accessOf(req).workspaceId });
+    return { channel: publicChannel(updated!) };
+  });
+
+  app.delete("/channels/:id", { preHandler: requireAuth }, async (req, reply) => {
+    const found = await visibleChannel(req, reply, "manage_channels");
+    if (!found) return reply;
+    if (found.channel.name === "general" && found.channel.kind !== "thread") return reply.code(400).send({ error: "the general channel cannot be deleted" });
+    await db.delete(channels).where(eq(channels.id, found.channel.id));
+    await audit(req, "channel.delete", `#${found.channel.name}`);
+    await publish({ type: "channels", nestId: accessOf(req).workspaceId });
+    return { ok: true };
+  });
+
+  app.post("/channels/:id/threads", { preHandler: requireVerified }, async (req, reply) => {
+    const found = await visibleChannel(req, reply);
+    if (!found) return reply;
+    const { channel, perms } = found;
+    if (channel.kind === "thread") return reply.code(400).send({ error: "threads cannot contain other threads" });
+    if (!canPostIn(perms, channel)) return reply.code(403).send({ error: "only staff can start threads here" });
+    if (await isMuted(req)) return reply.code(403).send({ error: "you are currently muted" });
+    const messageId = String(body(req).messageId ?? "");
+    const [root] = UUID.test(messageId) ? await db.select().from(messages).where(and(eq(messages.id, messageId), eq(messages.channelId, channel.id), isNull(messages.deletedAt))) : [];
+    if (!root || root.system) return reply.code(404).send({ error: "that message is no longer there" });
+    const name = cleanText(body(req).name, 80) ?? (root.content.split("\n")[0]!.slice(0, 60).trim() || "Thread");
+    const [created] = await db.insert(channels).values({ workspaceId: channel.workspaceId, name, kind: "thread", visibility: channel.visibility, parentId: channel.id, parentMessageId: root.id })
+      .onConflictDoNothing().returning();
+    // Two people can start the same thread at once; both end up in the one that won.
+    const thread = created ?? (await db.select().from(channels).where(eq(channels.parentMessageId, root.id)))[0]!;
+    await publish({ type: "channels", nestId: accessOf(req).workspaceId });
+    await publish({ type: "thread", channelId: channel.id, messageId: root.id });
+    return { channel: publicChannel(thread) };
+  });
+
+  // ---------- history, pins, search ----------
+  app.get("/channels/:id/messages", { preHandler: requireAuth }, async (req, reply) => {
+    const found = await visibleChannel(req, reply);
+    if (!found) return reply;
+    const q = query(req);
+    const cursor = [q.before, q.after, q.around].find(Boolean);
+    if (cursor) {
+      const [m] = UUID.test(cursor) ? await db.select({ id: messages.id }).from(messages).where(and(eq(messages.id, cursor), eq(messages.channelId, found.channel.id))) : [];
+      if (!m) return reply.code(404).send({ error: "that message is no longer there" });
+    }
+    return loadMessages(found.channel.id, env.TOKEN_SECRET, { before: q.before, after: q.after, around: q.around });
+  });
+
+  app.get("/channels/:id/pins", { preHandler: requireAuth }, async (req, reply) => {
+    const found = await visibleChannel(req, reply);
+    if (!found) return reply;
+    const rows = await db.select({ id: messages.id, content: messages.content, createdAt: messages.createdAt, authorName: users.displayName })
+      .from(messages).innerJoin(users, eq(messages.authorId, users.id))
+      .where(and(eq(messages.channelId, found.channel.id), isNotNull(messages.pinnedAt), isNull(messages.deletedAt))).orderBy(desc(messages.pinnedAt));
+    return { pins: rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })) };
+  });
+
+  app.get("/search", { preHandler: [requireVerified, requireMember] }, async (req) => {
+    const q = parseSearch(query(req).q ?? "");
+    if (!isSearchable(q)) return { results: [] };
+    const { perms, workspaceId } = accessOf(req);
+    const like = (v: string) => `%${v.replace(/[\\%_]/g, "\\$&")}%`;
+    const file = (image: boolean) => sql`exists (select 1 from attachments a where a.message_id = ${messages.id}${image ? sql` and a.mime like 'image/%'` : sql``})`;
+    const parent = alias(channels, "parent");
+    const rows = await db.select({ id: messages.id, channelId: messages.channelId, channelName: channels.name, authorName: users.displayName, content: messages.content, createdAt: messages.createdAt })
+      .from(messages).innerJoin(users, eq(messages.authorId, users.id)).innerJoin(channels, eq(messages.channelId, channels.id)).leftJoin(parent, eq(channels.parentId, parent.id))
+      .where(and(
+        eq(channels.workspaceId, workspaceId), isNull(messages.deletedAt), eq(messages.system, false),
+        hasPerm(perms, "view_staff_channels") ? undefined : ne(channels.visibility, "staff"),
+        q.text ? ilike(messages.content, like(q.text)) : undefined,
+        q.from ? eq(users.username, q.from) : undefined,
+        q.in ? sql`(lower(${channels.name}) = ${q.in} or ${parent.name} = ${q.in})` : undefined,
+        q.before ? lt(messages.createdAt, new Date(`${q.before}T00:00:00Z`)) : undefined,
+        q.after ? gte(messages.createdAt, new Date(Date.parse(`${q.after}T00:00:00Z`) + DAY)) : undefined,
+        q.has.includes("link") ? sql`${messages.content} ~* 'https?://'` : undefined,
+        q.has.includes("file") ? file(false) : undefined,
+        q.has.includes("image") ? file(true) : undefined
+      )).orderBy(desc(messages.createdAt)).limit(50);
+    return { results: rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })) };
+  });
+
+  // ---------- files ----------
+  const onDisk = (id: string) => path.join(env.UPLOAD_DIR, id);
+
+  async function removeFiles(ids: string[]): Promise<void> {
+    if (!ids.length) return;
+    await db.delete(attachments).where(inArray(attachments.id, ids));
+    await Promise.all(ids.map((id) => rm(onDisk(id), { force: true })));
+  }
+
+  app.addContentTypeParser("application/octet-stream", { parseAs: "buffer", bodyLimit: MAX_UPLOAD_BYTES }, (_req, payload, done) => done(null, payload));
+
+  app.post("/uploads", { preHandler: requireVerified, bodyLimit: MAX_UPLOAD_BYTES }, async (req, reply) => {
+    const me = userId(req);
+    let data = req.body;
+    if (!Buffer.isBuffer(data) || !data.length) return reply.code(400).send({ error: "that file is empty" });
+    if (await isMuted(req)) return reply.code(403).send({ error: "you are currently muted" });
+    const unsent = await db.select({ id: attachments.id }).from(attachments).where(and(eq(attachments.uploaderId, me), eq(attachments.kind, "file"), isNull(attachments.messageId)));
+    if (unsent.length >= MAX_UNSENT) return reply.code(429).send({ error: "you have too many unsent files, send or remove some first" });
+    const mime = sniffMime(data);
+    if (mime === "image/jpeg") data = stripJpegMetadata(data);
+    const side = (v?: string) => { const n = Math.floor(Number(v)); return n > 0 && n <= 20_000 ? n : null; };
+    const [row] = await db.insert(attachments).values({
+      uploaderId: me, filename: cleanFilename(query(req).filename ?? ""), mime, size: (data as Buffer).length,
+      width: side(query(req).width), height: side(query(req).height)
+    }).returning();
+    try {
+      await mkdir(env.UPLOAD_DIR, { recursive: true });
+      await writeFile(onDisk(row!.id), data as Buffer, { flag: "wx" });
+    } catch (err) {
+      await db.delete(attachments).where(eq(attachments.id, row!.id));
+      throw err;
+    }
+    return { attachment: toAttachment(row!, env.TOKEN_SECRET) };
+  });
+
+  app.delete("/uploads/:id", { preHandler: requireVerified }, async (req) => {
+    const id = params(req).id ?? "";
+    const [row] = UUID.test(id) ? await db.select({ id: attachments.id }).from(attachments).where(and(eq(attachments.id, id), eq(attachments.uploaderId, userId(req)), eq(attachments.kind, "file"), isNull(attachments.messageId))) : [];
+    if (row) await removeFiles([row.id]);
+    return { ok: true };
+  });
+
+  app.get("/files/:id", async (req, reply) => {
+    const id = params(req).id ?? "";
+    const q = query(req);
+    const missing = () => reply.code(404).send({ error: "file not found" });
+    if (!UUID.test(id) || !verifyFileUrl(id, q.exp ?? "", q.sig ?? "", env.TOKEN_SECRET)) return missing();
+    const [row] = await db.select({ file: attachments, deletedAt: messages.deletedAt }).from(attachments).leftJoin(messages, eq(attachments.messageId, messages.id)).where(eq(attachments.id, id));
+    if (!row || row.deletedAt) return missing();
+    const size = await stat(onDisk(id)).then((s) => s.size, () => -1);
+    if (size < 0) return missing();
+    const name = encodeURIComponent(row.file.filename).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16)}`);
+    reply.header("content-type", row.file.mime)
+      .header("content-disposition", `${isInline(row.file.mime) ? "inline" : "attachment"}; filename*=UTF-8''${name}`)
+      .header("x-content-type-options", "nosniff").header("content-security-policy", "default-src 'none'; sandbox")
+      .header("cross-origin-resource-policy", "cross-origin").header("cache-control", "private, max-age=86400").header("accept-ranges", "bytes");
+    const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? ""); // needed to seek in video
+    if (range) {
+      const start = Number(range[1]);
+      const end = Math.min(range[2] ? Number(range[2]) : size - 1, size - 1);
+      if (start > end) return reply.code(416).header("content-range", `bytes */${size}`).send();
+      return reply.code(206).header("content-range", `bytes ${start}-${end}/${size}`).header("content-length", end - start + 1).send(createReadStream(onDisk(id), { start, end }));
+    }
+    return reply.header("content-length", size).send(createReadStream(onDisk(id)));
+  });
+
+  app.put("/me/avatar", { preHandler: requireVerified }, async (req, reply) => {
+    const me = userId(req);
+    const id = body(req).attachmentId;
+    let next: string | null = null;
+    if (id !== null) {
+      const [file] = typeof id === "string" && UUID.test(id) ? await db.select().from(attachments).where(and(eq(attachments.id, id), eq(attachments.uploaderId, me), isNull(attachments.messageId))) : [];
+      if (!file || !file.mime.startsWith("image/")) return reply.code(400).send({ error: "choose a PNG, JPEG, GIF or WebP image" });
+      if (file.size > 2 * 1024 * 1024) return reply.code(400).send({ error: "profile pictures can be up to 2 MB" });
+      next = file.id;
+    }
+    const [before] = await db.select({ avatarId: users.avatarId }).from(users).where(eq(users.id, me));
+    if (next) await db.update(attachments).set({ kind: "avatar" }).where(eq(attachments.id, next));
+    await db.update(users).set({ avatarId: next }).where(eq(users.id, me));
+    if (before?.avatarId && before.avatarId !== next) await removeFiles([before.avatarId]);
+    await publish({ type: "roster" });
+    return { avatarUrl: next ? fileUrl(next, env.TOKEN_SECRET) : null };
+  });
+
+  // Clear uploads that were never sent, and files whose message was deleted.
+  async function sweep(): Promise<void> {
+    const old = await db.select({ id: attachments.id }).from(attachments).leftJoin(messages, eq(attachments.messageId, messages.id)).where(and(eq(attachments.kind, "file"), or(
+      and(isNull(attachments.messageId), lt(attachments.createdAt, new Date(Date.now() - DAY))),
+      lt(messages.deletedAt, new Date(Date.now() - DAY))
+    )));
+    await removeFiles(old.map((o) => o.id));
+  }
+  const timer = setInterval(() => void sweep().catch((err) => app.log.error(err)), 60 * 60 * 1000);
+  timer.unref();
+  app.addHook("onClose", async () => clearInterval(timer));
+
+  // ---------- members, audit log ----------
+  app.get("/members", { preHandler: [requireVerified, requireMember] }, async (req) => {
+    const rows = await db.select({
+      id: users.id, displayName: users.displayName, username: users.username, avatarId: users.avatarId,
+      role: memberships.role, roleLabel: roles.label, roleColor: roles.color, rank: roles.rank
+    }).from(memberships).innerJoin(users, eq(memberships.userId, users.id)).leftJoin(roles, and(eq(roles.workspaceId, memberships.workspaceId), eq(roles.name, memberships.role)))
+      .where(and(eq(memberships.workspaceId, accessOf(req).workspaceId), eq(memberships.banned, false), eq(users.banned, false))).orderBy(asc(users.displayName));
+    return { members: rows.map(({ avatarId, ...r }) => ({ ...r, roleLabel: r.roleLabel ?? r.role, rank: r.rank ?? 0, avatarUrl: avatarId ? fileUrl(avatarId, env.TOKEN_SECRET) : null })) };
+  });
+
+  app.get("/admin/audit", { preHandler: requirePermission("view_audit_log") }, async (req) => {
+    const rows = await db.select({ id: auditLog.id, action: auditLog.action, target: auditLog.target, detail: auditLog.detail, createdAt: auditLog.createdAt, actorName: users.displayName, aviary: auditLog.aviary })
+      .from(auditLog).leftJoin(users, eq(auditLog.actorId, users.id))
+      // Nest staff see what the Aviary did here, but not who did it or what they read.
+      .where(and(eq(auditLog.workspaceId, accessOf(req).workspaceId), ne(auditLog.action, "channel.read"))).orderBy(desc(auditLog.createdAt)).limit(200);
+    return { entries: rows.map((r) => ({ ...r, actorName: r.aviary ? "The Aviary" : r.actorName ?? "Former member", createdAt: r.createdAt.toISOString() })) };
+  });
+}

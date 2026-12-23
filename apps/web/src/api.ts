@@ -1,3 +1,5 @@
+import type { Attachment, ChatMessage } from "@sparrow/shared";
+
 function resolveApi(): string {
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
   const { protocol, hostname } = window.location;
@@ -7,16 +9,21 @@ function resolveApi(): string {
 
 const API = resolveApi();
 
-export interface AuthUser { id: string; email: string; username: string | null; displayName: string; emailVerified?: boolean; }
+// Which nest requests are about. Set by the app when you switch nests.
+let nest = "";
+export function setNest(id: string): void { nest = id; }
+
+export interface AuthUser { id: string; email: string; username: string | null; displayName: string; emailVerified?: boolean; appRole?: string; }
 export interface AuthResult { token: string; user: AuthUser; }
 export interface AuthChallenge { mfaRequired?: boolean; enrollRequired?: boolean; mfaToken?: string; token?: string; user?: AuthUser; methods?: string[]; }
 export interface EnableResult { token: string; user: AuthUser; recoveryCodes: string[]; }
-export interface Channel { id: string; name: string; kind: string; slowMode?: number; category?: string | null; visibility?: string; }
+export interface Channel { id: string; name: string; kind: string; slowMode?: number; category?: string | null; visibility?: string; topic?: string | null; position?: number; parentId?: string | null; parentMessageId?: string | null; unread?: number; mentions?: number; }
 
 async function request<T>(path: string, opts: { method?: string; body?: unknown; token?: string } = {}): Promise<T> {
   const headers: Record<string, string> = {};
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
   if (opts.token) headers.Authorization = `Bearer ${opts.token}`;
+  if (nest) headers["X-Sparrow-Nest"] = nest;
   const res = await fetch(`${API}${path}`, {
     method: opts.method ?? "GET",
     headers,
@@ -36,8 +43,8 @@ export function login(email: string, password: string): Promise<AuthChallenge> {
   return request("/auth/login", { method: "POST", body: { email, password } });
 }
 
-export interface Profile { bio: string | null; pronouns: string | null; timezone: string | null; }
-export interface PublicProfile { id: string; username: string | null; displayName: string; role: string; bio: string | null; pronouns: string | null; timezone: string | null; joinedAt: string; }
+export interface Profile { bio: string | null; timezone: string | null; }
+export interface PublicProfile { id: string; username: string | null; displayName: string; role: string; bio: string | null; timezone: string | null; avatarUrl?: string | null; joinedAt: string; }
 export interface MeResult { user: AuthUser; usernameChangeableAt: string | null; profile: Profile; rules: string | null; rulesRequired: boolean; permissions: string[]; rank: number; roleLabel: string; roleColor: string | null; }
 export function getMe(token: string): Promise<MeResult> {
   return request("/me", { token });
@@ -126,7 +133,7 @@ export function resolveReport(token: string, id: string): Promise<{ ok: boolean 
   return request(`/admin/reports/${id}/resolve`, { method: "POST", token });
 }
 
-export interface Member { id: string; username: string | null; displayName: string; role: string; roleLabel?: string; roleColor?: string | null; rank?: number; banned: boolean; mutedUntil: string | null; createdAt: string; }
+export interface Member { owner?: boolean; id: string; username: string | null; displayName: string; role: string; roleLabel?: string; roleColor?: string | null; rank?: number; banned: boolean; mutedUntil: string | null; createdAt: string; }
 export async function adminMembers(token: string): Promise<Member[]> {
   return (await request<{ members: Member[] }>("/admin/members", { token })).members;
 }
@@ -141,6 +148,10 @@ export function banMember(token: string, id: string): Promise<{ ok: boolean }> {
 }
 export function unbanMember(token: string, id: string): Promise<{ ok: boolean }> {
   return request(`/admin/members/${id}/unban`, { method: "POST", token });
+}
+
+export function removeMember(token: string, id: string): Promise<{ ok: boolean }> {
+  return request(`/admin/members/${id}/remove`, { method: "POST", token });
 }
 
 export interface Role { id: string; name: string; label: string; color: string | null; rank: number; permissions: string[]; isSystem: boolean; }
@@ -162,8 +173,12 @@ export function setMemberRole(token: string, id: string, role: string): Promise<
   return request(`/admin/members/${id}/role`, { method: "POST", body: { role }, token });
 }
 
-export function renameChannel(token: string, id: string, name: string): Promise<{ channel: Channel }> {
-  return request(`/channels/${id}`, { method: "PATCH", body: { name }, token });
+export interface ChannelPatch { name?: string; topic?: string | null; category?: string | null; kind?: string; visibility?: string; slowModeSeconds?: number; position?: number; }
+export async function updateChannel(token: string, id: string, body: ChannelPatch): Promise<Channel> {
+  return (await request<{ channel: Channel }>(`/channels/${id}`, { method: "PATCH", body, token })).channel;
+}
+export async function createThread(token: string, channelId: string, messageId: string, name: string): Promise<Channel> {
+  return (await request<{ channel: Channel }>(`/channels/${channelId}/threads`, { method: "POST", body: { messageId, name }, token })).channel;
 }
 export function deleteChannel(token: string, id: string): Promise<{ ok: boolean }> {
   return request(`/channels/${id}`, { method: "DELETE", token });
@@ -177,22 +192,6 @@ export interface Stats {
 }
 export function adminStats(token: string): Promise<Stats> {
   return request("/admin/stats", { token });
-}
-
-export function setChannelKind(token: string, id: string, kind: string): Promise<{ channel: Channel }> {
-  return request(`/channels/${id}`, { method: "PATCH", body: { kind }, token });
-}
-
-export function setChannelSlow(token: string, id: string, slowModeSeconds: number): Promise<{ channel: Channel }> {
-  return request(`/channels/${id}`, { method: "PATCH", body: { slowModeSeconds }, token });
-}
-
-export function setChannelCategory(token: string, id: string, category: string | null): Promise<{ channel: Channel }> {
-  return request(`/channels/${id}`, { method: "PATCH", body: { category }, token });
-}
-
-export function setChannelVisibility(token: string, id: string, visibility: string): Promise<{ channel: Channel }> {
-  return request(`/channels/${id}`, { method: "PATCH", body: { visibility }, token });
 }
 
 export interface BlockedWord { id: string; word: string; }
@@ -216,7 +215,96 @@ export async function searchMessages(token: string, q: string): Promise<SearchRe
   return (await request<{ results: SearchResult[] }>(`/search?q=${encodeURIComponent(q)}`, { token })).results;
 }
 
-export interface RosterMember { id: string; displayName: string; username: string | null; }
+export interface RosterMember { id: string; displayName: string; username: string | null; role: string; roleLabel: string; roleColor: string | null; rank: number; avatarUrl: string | null; }
 export async function listMembers(token: string): Promise<RosterMember[]> {
   return (await request<{ members: RosterMember[] }>("/members", { token })).members;
+}
+
+export interface HistoryPage { messages: ChatMessage[]; hasMore: boolean; hasNewer: boolean; }
+export function getMessages(token: string, channelId: string, where: "before" | "after" | "around", messageId: string): Promise<HistoryPage> {
+  return request(`/channels/${channelId}/messages?${where}=${messageId}`, { token });
+}
+
+export interface AuditEntry { id: string; action: string; target: string | null; detail: string | null; actorName: string; createdAt: string; }
+export async function adminAudit(token: string): Promise<AuditEntry[]> {
+  return (await request<{ entries: AuditEntry[] }>("/admin/audit", { token })).entries;
+}
+
+// ---------- files ----------
+export function fileHref(path: string): string { return `${API}${path}`; }
+
+export async function uploadFile(token: string, blob: Blob, filename: string, dims?: { width: number; height: number }): Promise<Attachment> {
+  const q = new URLSearchParams({ filename });
+  if (dims) { q.set("width", String(dims.width)); q.set("height", String(dims.height)); }
+  const res = await fetch(`${API}/uploads?${q}`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/octet-stream" }, body: blob });
+  const data = await res.json().catch(() => ({})) as { attachment?: Attachment; error?: string };
+  if (!res.ok || !data.attachment) throw new Error(res.status === 413 ? "that file is too large" : data.error ?? "Upload failed");
+  return data.attachment;
+}
+export function discardUpload(token: string, id: string): Promise<{ ok: boolean }> {
+  return request(`/uploads/${id}`, { method: "DELETE", token });
+}
+export function setAvatar(token: string, attachmentId: string | null): Promise<{ avatarUrl: string | null }> {
+  return request("/me/avatar", { method: "PUT", body: { attachmentId }, token });
+}
+
+// ---------- nests ----------
+export interface Nest { id: string; name: string; description: string | null; home: boolean; owner: boolean; closed: boolean; closedReason: string | null; unread: boolean; mentions: number; }
+export function listNests(token: string): Promise<{ nests: Nest[]; canCreate: boolean }> { return request("/nests", { token }); }
+export async function createNest(token: string, name: string): Promise<{ id: string; name: string }> { return (await request<{ nest: { id: string; name: string } }>("/nests", { method: "POST", body: { name }, token })).nest; }
+export function updateNest(token: string, id: string, body: { name?: string; description?: string }): Promise<unknown> { return request(`/nests/${id}`, { method: "PATCH", body, token }); }
+export function deleteNest(token: string, id: string, confirm: string): Promise<unknown> { return request(`/nests/${id}`, { method: "DELETE", body: { confirm }, token }); }
+export function leaveNest(token: string, id: string): Promise<unknown> { return request(`/nests/${id}/leave`, { method: "POST", token }); }
+export function transferNest(token: string, id: string, userId: string): Promise<unknown> { return request(`/nests/${id}/owner`, { method: "POST", body: { userId }, token }); }
+
+export interface Invite { code: string; uses: number; maxUses: number | null; expiresAt: string | null; createdAt: string; createdBy: string | null; }
+export interface InvitePreview { id: string; name: string; description: string | null; members: number; joined: boolean; }
+export async function listInvites(token: string): Promise<Invite[]> { return (await request<{ invites: Invite[] }>("/admin/invites", { token })).invites; }
+export async function createInvite(token: string, days: number, maxUses: number): Promise<string> { return (await request<{ code: string }>("/admin/invites", { method: "POST", body: { days, maxUses }, token })).code; }
+export function cancelInvite(token: string, code: string): Promise<unknown> { return request(`/admin/invites/${code}`, { method: "DELETE", token }); }
+export async function getInvite(token: string, code: string): Promise<InvitePreview> { return (await request<{ nest: InvitePreview }>(`/invites/${code}`, { token })).nest; }
+export async function joinByInvite(token: string, code: string): Promise<{ id: string; name: string }> { return (await request<{ nest: { id: string; name: string } }>(`/invites/${code}/join`, { method: "POST", token })).nest; }
+
+// ---------- the Aviary ----------
+type Day = { day: string; count: number };
+export interface AviaryOverview { totals: { nests: number; closed: number; people: number; suspended: number; messages: number; reports: number }; messagesPerDay: Day[]; joinsPerDay: Day[]; }
+export interface AviaryNest { id: string; name: string; description: string | null; ownerId: string | null; ownerName: string | null; ownerUsername: string | null; home: boolean; closedAt: string | null; closedReason: string | null; createdAt: string; members: number; messages: number; reports: number; lastMessageAt: string | null; }
+export interface AviaryNestDetail {
+  nest: AviaryNest;
+  channels: { id: string; name: string; kind: string; visibility: string; parentId: string | null; messages: number }[];
+  members: { id: string; displayName: string; username: string | null; appRole: string; suspended: boolean; role: string; roleLabel: string; banned: boolean; mutedUntil: string | null; joinedAt: string }[];
+}
+export interface AviaryReport { id: string; reason: string; createdAt: string; handledAt: string | null; handledBy: string | null; nestId: string | null; nestName: string | null; channelId: string | null; channelName: string | null; messageId: string | null; content: string | null; removed: boolean; reporterName: string | null; reportedUserId: string | null; reportedName: string | null; reportedSuspended: boolean | null; }
+export interface AviaryPerson { id: string; displayName: string; username: string | null; email: string | null; appRole: string; suspended: boolean; mutedUntil: string | null; createdAt: string; nests: number; reports: number; }
+export interface AviaryLogEntry { id: string; action: string; target: string | null; detail: string | null; actorName: string; nestName: string | null; createdAt: string; }
+
+export function aviary(token: string) {
+  const get = <T,>(path: string, q: Record<string, string | number> = {}) => request<T>(`/aviary${path}?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== "").map(([k, v]) => [k, String(v)]))}`, { token });
+  const send = (method: string, path: string, body: unknown = {}) => request<unknown>(`/aviary${path}`, { method, body, token });
+  return {
+    overview: () => get<AviaryOverview>("/overview"),
+    settings: () => get<{ nestCreation: "staff" | "everyone" }>("/settings"),
+    saveSettings: (nestCreation: "staff" | "everyone") => send("PUT", "/settings", { nestCreation }),
+    nests: async (q: string, page: number) => { const r = await get<{ nests: AviaryNest[]; more: boolean }>("/nests", { q, page }); return { rows: r.nests, more: r.more }; },
+    nest: (id: string) => get<AviaryNestDetail>(`/nests/${id}`),
+    close: (id: string, reason: string) => send("POST", `/nests/${id}/close`, { reason }),
+    reopen: (id: string) => send("POST", `/nests/${id}/reopen`),
+    giveNest: (id: string, userId: string) => send("POST", `/nests/${id}/owner`, { userId }),
+    deleteNest: (id: string, confirm: string) => send("DELETE", `/nests/${id}`, { confirm }),
+    member: (nestId: string, id: string, action: "ban" | "unban" | "remove") => send("POST", `/nests/${nestId}/members/${id}/${action}`),
+    read: (channelId: string, q: { before?: string; around?: string }) => get<HistoryPage>(`/channels/${channelId}/messages`, q as Record<string, string>),
+    removeMessage: (id: string) => send("DELETE", `/messages/${id}`),
+    reports: async (resolved: boolean, page: number) => { const r = await get<{ reports: AviaryReport[]; more: boolean }>("/reports", { status: resolved ? "resolved" : "open", page }); return { rows: r.reports, more: r.more }; },
+    resolve: (id: string) => send("POST", `/reports/${id}/resolve`),
+    people: async (q: string, show: string, page: number) => { const r = await get<{ people: AviaryPerson[]; more: boolean }>("/people", { q, show, page }); return { rows: r.people, more: r.more }; },
+    personNests: async (id: string) => (await get<{ nests: { id: string; name: string; role: string; banned: boolean }[] }>(`/people/${id}/nests`)).nests,
+    suspend: (id: string, reason: string) => send("POST", `/people/${id}/suspend`, { reason }),
+    restore: (id: string) => send("POST", `/people/${id}/restore`),
+    mute: (id: string, minutes: number) => send("POST", `/people/${id}/mute`, { minutes }),
+    setRole: (id: string, role: string) => send("POST", `/people/${id}/role`, { role }),
+    words: async () => (await get<{ words: BlockedWord[] }>("/words")).words,
+    addWord: (word: string) => send("POST", "/words", { word }),
+    removeWord: (id: string) => send("DELETE", `/words/${id}`),
+    log: async (page: number) => { const r = await get<{ entries: AviaryLogEntry[]; more: boolean }>("/log", { page }); return { rows: r.entries, more: r.more }; }
+  };
 }
