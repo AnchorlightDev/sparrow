@@ -392,6 +392,31 @@ const half = async (email: string) => (await call("POST", "/auth/login", { email
     expect((await role("Bottom", 0, [])).json.role.rank).toBe(0);
   });
 
+  it("lets someone download what is kept about them, and nothing about anyone else", async () => {
+    const me = await member("exporter"), other = await member("exporter2");
+    const [room] = await m.db.select().from(m.channels).where(eq(m.channels.workspaceId, home));
+    const say = async (authorId: string, content: string, over: object = {}) => (await m.db.insert(m.messages).values({ channelId: room.id, authorId, content, ...over }).returning())[0].id;
+    const id = await say(me.id, "hello from me");
+    await say(me.id, "taken back", { deletedAt: new Date() });
+    const theirs = await say(other.id, "private to them");
+    await m.db.insert(m.messageReactions).values({ messageId: theirs, userId: me.id, emoji: "👍" });
+    await m.db.insert(m.attachments).values([{ uploaderId: me.id, messageId: id, filename: "mine.png", mime: "image/png", size: 4 }, { uploaderId: other.id, filename: "theirs.png", mime: "image/png", size: 4 }]);
+    await m.db.insert(m.reports).values({ workspaceId: home, messageId: theirs, reporterId: me.id, reason: "rude", snapshot: "private to them" });
+    await m.db.insert(m.warnings).values({ workspaceId: home, userId: me.id, issuedBy: other.id, reason: "be kind" });
+    expect((await call("GET", "/me/export")).status).toBe(401);
+    const res = await call("GET", "/me/export", undefined, me.token);
+    expect(res.status).toBe(200);
+    expect(res.json.account).toMatchObject({ email: "exporter@t.co", username: "exporter", twoFactor: "app" });
+    expect(res.json.messages).toEqual([expect.objectContaining({ text: "hello from me", channel: room.name, files: ["mine.png"], deletedAt: null }), expect.objectContaining({ text: "taken back", deletedAt: expect.any(String) })]);
+    expect(res.json.files).toEqual([expect.objectContaining({ name: "mine.png", link: expect.stringMatching(/^http.*\/files\/.+sig=/) })]);
+    expect([res.json.reactions.length, res.json.reportsYouMade[0].reason, res.json.warnings[0].reason, res.json.nests.length, res.json.signIns.length]).toEqual([1, "rude", "be kind", 1, 1]);
+    const all = JSON.stringify(res.json);
+    const [row] = await m.db.select().from(m.users).where(eq(m.users.id, me.id));
+    for (const secret of ["private to them", "theirs.png", "exporter2", other.id, me.secret, row.passwordHash]) expect(all).not.toContain(secret);
+    for (let i = 0; i < 4; i++) expect((await call("GET", "/me/export", undefined, me.token)).status).toBe(200);
+    expect((await call("GET", "/me/export", undefined, me.token)).status).toBe(429);
+  });
+
   it("keeps the rules to a sensible length", async () => {
     const boss = await member("boss3", "admin");
     expect((await call("PUT", "/rules", { rules: "r".repeat(20_000) }, boss.token)).status).toBe(200);

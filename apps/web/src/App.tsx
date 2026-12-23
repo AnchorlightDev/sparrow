@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode }
 import type { ClientMessage, NestEmoji, NestEvent, ServerMessage, ChatMessage, PresenceEntry, PresenceStatus } from "@sparrow/shared";
 import { hasPerm, isAviaryStaff, isStaff as permIsStaff, MAX_DISPLAY_NAME, MAX_ROLE_NAME, MAX_RULES, PERMISSIONS, stickerLabel } from "@sparrow/shared";
 import { canPush, needsHomeScreen, pushWanted, showNotice, turnPushOff, turnPushOn } from "./push";
-import { pushTest, verifyEmail, listEmojis, listEvents, type EmojiList, register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaLater, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, refreshPremium, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
+import { downloadMyData, pushTest, verifyEmail, listEmojis, listEvents, type EmojiList, register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaLater, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, refreshPremium, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
 import { Composer, clearDrafts, draftFor } from "./Composer";
 import { version } from "../package.json";
 import { putBack, type Draft } from "./drafts";
@@ -826,6 +826,13 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showDevices, setShowDevices] = useState(false);
   const [showSecurity, setShowSecurity] = useState(false);
+  const [gettingData, setGettingData] = useState(false);
+  const [dataErr, setDataErr] = useState("");
+  async function getMyData() {
+    setGettingData(true); setDataErr("");
+    try { await downloadMyData(tokenRef.current); setToast("Your data was saved to this device."); } catch (e) { setDataErr(errorText(e, "Could not collect your data")); }
+    setGettingData(false);
+  }
   const [backFromPaying, setBackFromPaying] = useState(false);
   const [sDisplay, setSDisplay] = useState("");
   const [sUsername, setSUsername] = useState("");
@@ -2081,7 +2088,8 @@ export function App() {
             {settingsMsg && <p className="small">{settingsMsg}</p>}
             {settingsErr && <p className="error small">{settingsErr}</p>}
             <PremiumBox token={tokenRef.current} profile={profile} />
-            <div className="account-row"><button className="ghost wide" onClick={() => { setShowSettings(false); setShowSecurity(true); }}>Sign-in security</button><button className="ghost" onClick={() => { setShowSettings(false); setShowDevices(true); }}>Your devices</button><button className="ghost" onClick={() => void signOut()}>Sign out</button></div>
+            <div className="account-row"><button className="ghost wide" onClick={() => { setShowSettings(false); setShowSecurity(true); }}>Sign-in security</button><button className="ghost" onClick={() => { setShowSettings(false); setShowDevices(true); }}>Your devices</button><button className="ghost" disabled={gettingData} onClick={() => void getMyData()}>{gettingData ? "Collecting..." : "Download my data"}</button><button className="ghost wide" onClick={() => void signOut()}>Sign out</button></div>
+            {dataErr && <p className="error small">{dataErr}</p>}
             <button className="link center" onClick={() => setShowSettings(false)}>Close</button>
           </div>
         </div>

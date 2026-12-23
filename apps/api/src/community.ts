@@ -14,7 +14,7 @@ import { fileUrl, verifyFileUrl } from "@sparrow/shared/token";
 import { UUID, accessOf, audit, auditAviary, aviarySubject, body, cleanText, enterNest, isPremium, nameOf, params, query, requireAuth, requireAviary, requireMember, requirePermission, requireVerified, userId } from "./access.js";
 import { categoriesFor, useCategory } from "./categories.js";
 import { env } from "./env.js";
-import { cleanFilename, isInline, sniffMime, stripJpegMetadata } from "./media.js";
+import { cleanFilename, isInline, sniffMime, stripMetadata } from "./media.js";
 
 const DAY = 24 * 60 * 60 * 1000;
 const MAX_UNSENT = 30;
@@ -280,7 +280,7 @@ export function registerCommunity(app: FastifyInstance): void {
     const unsent = await db.select({ id: attachments.id }).from(attachments).where(and(eq(attachments.uploaderId, me), eq(attachments.kind, "file"), isNull(attachments.messageId)));
     if (unsent.length >= MAX_UNSENT) return reply.code(429).send({ error: "you have too many unsent files. Send or remove some first" });
     const mime = sniffMime(data);
-    if (mime === "image/jpeg") data = stripJpegMetadata(data);
+    data = stripMetadata(data);
     const side = (v?: string) => { const n = Math.floor(Number(v)); return n > 0 && n <= 20_000 ? n : null; };
     const [row] = await db.insert(attachments).values({
       uploaderId: me, filename: cleanFilename(query(req).filename ?? ""), mime, size: (data as Buffer).length,

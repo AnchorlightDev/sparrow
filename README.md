@@ -56,7 +56,7 @@ Talking and moderating:
 Files, history and profiles:
 
 - Replies with an optional ping, and threads that live under their channel
-- Image, video, audio and file attachments on your own disk (`UPLOAD_DIR`), served by signed links, with location data removed from JPEG photos
+- Image, video, audio and file attachments on your own disk (`UPLOAD_DIR`), served by signed links, with location data removed from JPEG, PNG and WebP pictures and MP4 and MOV videos
 - Profile pictures, statuses (online, idle, do not disturb, invisible) and a custom status line
 - Unread markers, mention badges, @everyone and @here (by permission), and notifications, including while Sparrow is closed
 - Full history: scroll back, jump to any message, search with `from:`, `in:`, `has:`, `before:` and `after:`
@@ -103,7 +103,7 @@ Nests, the Aviary and Songbird:
 - Server settings UI: name, logo, theme and rules, in-app instead of .env
 - Per-instance branding, so other communities can run their own Sparrow
 - A setup wizard and self-hosting docs for new owners
-- Data export and automated backups
+- Automated backups
 
 ### Account and security
 

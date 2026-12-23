@@ -89,6 +89,15 @@ export interface SignIn { id: string; device: string; createdAt: string; lastSee
 export async function listSignIns(token: string): Promise<SignIn[]> { return (await request<{ sessions: SignIn[] }>("/me/sessions", { token })).sessions; }
 export function endSignIn(token: string, id: string): Promise<{ ok: boolean }> { return request(`/me/sessions/${id}`, { method: "DELETE", token }); }
 export function endOtherSignIns(token: string): Promise<{ ok: boolean }> { return request("/me/sessions/end-others", { method: "POST", token }); }
+// What Sparrow keeps about you, saved as a file on this device.
+export async function downloadMyData(token: string): Promise<void> {
+  const data = await request<unknown>("/me/export", { token });
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+  const a = document.createElement("a");
+  a.href = url; a.download = `sparrow-data-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
 export async function pushKey(token: string): Promise<string> { return (await request<{ key: string }>("/push/key", { token })).key; }
 export function pushSubscribe(token: string, device: { endpoint: string; p256dh: string; auth: string; ignored: string[] }): Promise<{ ok: boolean }> { return request("/push/subscribe", { method: "POST", token, body: device }); }
 export function pushUnsubscribe(token: string): Promise<{ ok: boolean }> { return request("/push/unsubscribe", { method: "POST", token }); }

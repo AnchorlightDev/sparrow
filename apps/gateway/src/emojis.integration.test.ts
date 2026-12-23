@@ -89,7 +89,7 @@ async function login(who: string) {
     const text = await upload("ada", Buffer.from("just words"));
     expect((await call("POST", "/emojis", "ada", { kind: "emoji", name: "words", attachmentId: text })).json.error).toMatch(/PNG/);
     expect((await call("POST", "/emojis", "ada", { kind: "emoji", name: "stolen", attachmentId: await upload("bob") })).status).toBe(400);
-    const big = await upload("ada", Buffer.concat([PNG, Buffer.alloc(600 * 1024)]));
+    const big = await upload("ada", Buffer.concat([Buffer.from("GIF89a"), Buffer.alloc(600 * 1024)]));
     expect((await call("POST", "/emojis", "ada", { kind: "emoji", name: "big", attachmentId: big })).json.error).toMatch(/512 KB/);
     await m.db.insert(m.blockedWords).values({ word: "rude" });
     expect((await add("ada", "emoji", "very_rude")).json.error).toMatch(/not allowed/);
