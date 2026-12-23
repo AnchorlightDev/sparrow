@@ -242,6 +242,26 @@ export const pollVotes = pgTable("poll_votes", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 }, (t) => ({ pk: primaryKey({ columns: [t.messageId, t.userId, t.option] }) }));
 
+export const events = pgTable("events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  description: text("description"),
+  place: text("place"),
+  startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+  endsAt: timestamp("ends_at", { withTimezone: true }),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+  remindedAt: timestamp("reminded_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+export const eventReplies = pgTable("event_replies", {
+  eventId: uuid("event_id").notNull().references(() => events.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  answer: text("answer").notNull(), // "going" | "interested" | "not_going"
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+}, (t) => ({ pk: primaryKey({ columns: [t.eventId, t.userId] }) }));
+
 // Emojis and stickers members have uploaded to a nest.
 export const nestEmojis = pgTable("nest_emojis", {
   id: uuid("id").primaryKey().defaultRandom(),

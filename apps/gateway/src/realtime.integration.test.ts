@@ -100,7 +100,13 @@ const unread = async (who: string, channelId: string) => (await call("GET", "/ch
   });
 
   describe("security", () => {
-    it("refuses a token that has not passed two-factor", async () => {
+    it("answers a health check, and nothing else, over plain http", async () => {
+    const get = async (path: string) => (await fetch(`http://127.0.0.1:${WS_PORT}${path}`)).status;
+    expect(await get("/health")).toBe(200);
+    expect(await get("/")).toBe(426);
+  });
+
+  it("refuses a token that has not passed two-factor", async () => {
       const c = await Client.open(tok(id.ada, "mfa")); open.push(c);
       await c.wait((x) => x.type === "auth.error");
       c.send({ type: "channel.join", channelId: id.general });

@@ -1,10 +1,10 @@
 // Emojis and stickers that members upload. Anyone in the nest can use them.
 import type { FastifyInstance } from "fastify";
-import { and, asc, eq, isNull, ne, or, sql, type SQL } from "drizzle-orm";
-import { db, accessTo, attachments, blockedWords, nestEmojis, publish, users, workspaces } from "@sparrow/db";
-import { EMOJI_MAX_BYTES, FREE_EMOJIS, NEST_EMOJIS, PREMIUM_EMOJIS, containsBlockedWord, hasPerm, isAviaryStaff, isEmojiName, stickerLabel, type EmojiKind, type NestEmoji } from "@sparrow/shared";
+import { and, asc, eq, isNull, ne, sql, type SQL } from "drizzle-orm";
+import { db, accessTo, attachments, nestEmojis, publish, users, workspaces } from "@sparrow/db";
+import { EMOJI_MAX_BYTES, FREE_EMOJIS, NEST_EMOJIS, PREMIUM_EMOJIS, hasPerm, isAviaryStaff, isEmojiName, stickerLabel, type EmojiKind, type NestEmoji } from "@sparrow/shared";
 import { fileUrl } from "@sparrow/shared/token";
-import { UUID, accessOf, audit, auditAviary, body, enterNest, isPremium, params, requireAviary, requireMember, requireVerified, userId } from "./access.js";
+import { UUID, accessOf, audit, auditAviary, body, enterNest, hasBlockedWord, isPremium, params, requireAviary, requireMember, requireVerified, userId } from "./access.js";
 import { env } from "./env.js";
 import { removeFiles } from "./community.js";
 
@@ -51,8 +51,7 @@ export function registerEmojis(app: FastifyInstance): void {
     const b = body(req), kind = b.kind, name = String(b.name ?? "").trim().toLowerCase(), fileId = String(b.attachmentId ?? "");
     if (kind !== "emoji" && kind !== "sticker") return reply.code(400).send({ error: "choose an emoji or a sticker" });
     if (!isEmojiName(name)) return reply.code(400).send({ error: "names are 2 to 32 letters, numbers or underscores, with at least one letter" });
-    const words = await db.select({ word: blockedWords.word }).from(blockedWords).where(or(isNull(blockedWords.workspaceId), eq(blockedWords.workspaceId, nestId)));
-    if (containsBlockedWord(name.replace(/_/g, " "), words.map((w) => w.word))) return reply.code(400).send({ error: "that name contains a word that is not allowed here" });
+    if (await hasBlockedWord(nestId, name.replace(/_/g, " "))) return reply.code(400).send({ error: "that name contains a word that is not allowed here" });
     const problem = await db.transaction(async (tx): Promise<{ code: number; error: string } | null> => {
       // Held while counting, so adding several at once cannot go over the limit.
       const [u] = await tx.select().from(users).where(eq(users.id, me)).for("update");

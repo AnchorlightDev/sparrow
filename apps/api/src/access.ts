@@ -1,8 +1,8 @@
 // Who is asking, which nest they are asking about, and what they may do there.
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { and, eq, gt } from "drizzle-orm";
-import { db, accessTo, auditLog, sessions, users, workspaces, type Access } from "@sparrow/db";
-import { appRank, hasPerm, isStaff, type AppRole } from "@sparrow/shared";
+import { and, eq, gt, isNull, or } from "drizzle-orm";
+import { db, accessTo, auditLog, blockedWords, sessions, users, workspaces, type Access } from "@sparrow/db";
+import { appRank, containsBlockedWord, hasPerm, isStaff, type AppRole } from "@sparrow/shared";
 import { verifyToken, type TokenPayload } from "@sparrow/shared/token";
 import { env } from "./env.js";
 
@@ -134,4 +134,10 @@ export async function aviarySubject(req: FastifyRequest, reply: FastifyReply, id
   if (u.id === userId(req)) { await reply.code(400).send({ error: "you cannot do that to yourself" }); return null; }
   if (appRank(u.appRole) >= appRank(appRoleOf(req))) { await reply.code(403).send({ error: "you cannot act on Aviary staff at or above your own role" }); return null; }
   return u;
+}
+
+// Checks words against the nest's own filter and the one for everywhere.
+export async function hasBlockedWord(nestId: string, text: string): Promise<boolean> {
+  const words = await db.select({ word: blockedWords.word }).from(blockedWords).where(or(isNull(blockedWords.workspaceId), eq(blockedWords.workspaceId, nestId)));
+  return containsBlockedWord(text, words.map((w) => w.word));
 }

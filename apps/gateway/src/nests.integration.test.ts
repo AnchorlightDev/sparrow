@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { WebSocket } from "ws";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { signToken } from "@sparrow/shared/token";
 
 // Two nests on one Sparrow, and the Aviary above them. Most of these try to use
@@ -322,6 +322,72 @@ async function login(who: string) {
       expect((await call("POST", "/nests", "cat", { name: "Cat's" })).status).toBe(403);
       expect((await call("GET", "/nests", "cat")).json.canCreate).toBe(false);
       expect((await call("PUT", "/aviary/settings", "warden", { nestCreation: "everyone" })).status).toBe(403);
+    });
+  });
+
+  describe("events", () => {
+    const at = (mins: number) => new Date(Date.now() + mins * 60_000).toISOString();
+    const make = (who: string, over: object = {}) => call("POST", "/events", who, { title: "Game night", place: "https://example.com", startsAt: at(600), ...over }, id.nest);
+    const list = async (who = "ada") => (await call("GET", "/events", who, undefined, id.nest)).json.events;
+    const answer = (who: string, event: string, a: unknown, nest = id.nest) => call("PUT", `/events/${event}/reply`, who, { answer: a }, nest);
+    it("lets staff plan them and members answer, all inside one nest", async () => {
+      expect((await make("bob")).status).toBe(403);
+      expect((await make("dan")).status).toBe(403);
+      expect((await make("ada", { title: " " })).json.error).toMatch(/name/);
+      expect((await make("ada", { startsAt: at(-5) })).json.error).toMatch(/future/);
+      await m.db.insert(m.blockedWords).values({ word: "zonk" });
+      expect((await make("ada", { description: "bring your zonk" })).json.error).toMatch(/not allowed/);
+      await m.db.delete(m.blockedWords).where(eq(m.blockedWords.word, "zonk"));
+      const e = (await make("ada")).json.id;
+      expect((await call("GET", "/events", "dan", undefined, id.nest)).status).toBe(403);
+      expect((await answer("bob", e, "going")).status).toBe(200);
+      expect((await answer("bob", e, "perhaps")).status).toBe(400);
+      expect((await answer("cat", e, "going", id.home)).status).toBe(404); // not through another nest
+      // Running events in one nest gives no power over another's.
+      const inHome = and(eq(m.memberships.workspaceId, id.home), eq(m.memberships.userId, id.cat));
+      const [{ role }] = await m.db.select().from(m.memberships).where(inHome);
+      await m.db.update(m.memberships).set({ role: "admin" }).where(inHome);
+      expect((await call("PATCH", `/events/${e}`, "cat", { title: "Mine", startsAt: at(60) }, id.home)).status).toBe(404);
+      expect((await call("POST", `/events/${e}/cancel`, "cat", {}, id.home)).status).toBe(404);
+      await m.db.update(m.memberships).set({ role }).where(inHome);
+      expect((await list("bob"))[0]).toMatchObject({ title: "Game night", going: [id.bob], interested: [], mine: "going", createdBy: "ada" });
+      await answer("bob", e, "interested");
+      expect((await list())[0]).toMatchObject({ going: [], interested: [id.bob], mine: null });
+      await answer("bob", e, null);
+      expect((await list())[0].interested).toEqual([]);
+      expect((await call("POST", `/events/${e}/cancel`, "bob", {}, id.nest)).status).toBe(403);
+      expect((await call("POST", `/events/${e}/cancel`, "ada", {}, id.nest)).status).toBe(200);
+      expect((await list())[0].cancelled).toBe(true);
+      expect((await answer("bob", e, "going")).json.error).toMatch(/cancelled/);
+      expect((await call("GET", `/aviary/nests/${id.nest}`, "warden")).json.events).toHaveLength(1);
+      expect((await call("DELETE", `/aviary/events/${e}`, "ada")).status).toBe(403);
+      expect((await call("DELETE", `/aviary/events/${e}`, "warden")).status).toBe(200);
+      expect(await list()).toEqual([]);
+    });
+    it("reminds the people coming, once, and again if it moves", async () => {
+      const { remindEvents } = await import("../../api/src/events.js");
+      const later = (await make("ada", { startsAt: at(120) })).json.id, soon = (await make("ada", { title: "Soon", startsAt: at(10) })).json.id;
+      await answer("bob", soon, "going"); await answer("ada", soon, "not_going");
+      const bob = await login("bob"), ada = await login("ada");
+      expect(await remindEvents()).toEqual([soon]);
+      expect(await remindEvents()).toEqual([]);
+      await gateway.onBusEvent({ type: "event.soon", eventId: soon });
+      expect(await bob.wait((x) => x.type === "event.soon")).toMatchObject({ title: "Soon", nestId: id.nest });
+      expect(ada.seen.some((x: any) => x.type === "event.soon")).toBe(false);
+      const row = (await list()).find((x: any) => x.id === soon);
+      const change = (over: object) => call("PATCH", `/events/${soon}`, "ada", { title: "Soon", startsAt: row.startsAt, endsAt: null, ...over }, id.nest);
+      expect((await change({ title: "Very soon" })).status).toBe(200);
+      expect(await remindEvents()).toEqual([]); // only its name changed
+      expect((await change({ startsAt: at(12) })).status).toBe(200);
+      expect(await remindEvents()).toEqual([soon]);
+      // One that has started can still be reworded, and one that is over drops off.
+      const began = new Date(Date.now() - 60_000);
+      await m.db.update(m.events).set({ startsAt: began }).where(eq(m.events.id, soon));
+      expect((await change({ title: "On now", startsAt: began.toISOString() })).status).toBe(200);
+      expect((await change({ startsAt: at(-30) })).json.error).toMatch(/future/);
+      await m.db.update(m.events).set({ startsAt: new Date(Date.now() - 4 * 3_600_000) }).where(eq(m.events.id, soon));
+      expect((await list()).map((x: any) => x.id)).toEqual([later]);
+      expect((await answer("bob", soon, "going")).json.error).toMatch(/over/);
     });
   });
 

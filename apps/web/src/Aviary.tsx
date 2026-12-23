@@ -7,6 +7,7 @@ import {
 } from "./api";
 import { ACTIONS, Modal, WarningList, errorText } from "./Panels";
 import { StickerView } from "./customEmoji";
+import { whenText } from "./Events";
 import { Avatar, NestMark, Spark, sizeOf, whenOf } from "./ui";
 
 type Tab = "overview" | "reports" | "nests" | "people" | "words" | "log" | "settings";
@@ -199,7 +200,7 @@ function NestView({ id, api, keeper, me, stamp, ask, suspend, read, back }: Shar
   useEffect(() => { api.nest(id).then(setData, (e) => { if (data) back(); else setErr(errorText(e, "Could not load this nest")); }); }, [stamp]); // eslint-disable-line react-hooks/exhaustive-deps
   if (err) return <><p className="error">{err}</p><button className="link" onClick={back}>All nests</button></>;
   if (!data) return <p className="muted">Loading...</p>;
-  const { nest: n, channels, members, emojis } = data;
+  const { nest: n, channels, members, emojis, events } = data;
   const act = (m: AviaryNestDetail["members"][number], action: "ban" | "unban" | "remove", title: string, text: string, button: string, done: string) => ask({ title, body: <p>{text}</p>, button, danger: action !== "unban", run: () => api.member(n.id, m.id, action), done });
   return (
     <>
@@ -219,6 +220,13 @@ function NestView({ id, api, keeper, me, stamp, ask, suspend, read, back }: Shar
       <ul className="aviary-list tight">{channels.map((c) => (
         <li key={c.id}><span className="grow">{c.kind === "thread" ? "Thread: " : "#"}{c.name}{c.visibility !== "public" && <span className="note">{c.visibility === "staff" ? "staff only" : "some roles only"}</span>}</span><span className="muted small">{c.messages} messages</span><button className="ghost" onClick={() => read({ id: c.id, name: c.name })}>Read</button></li>
       ))}</ul>
+      {events.length > 0 && <>
+        <h3>Events</h3>
+        <ul className="aviary-list tight">{events.map((e) => (
+          <li key={e.id}><div className="grow"><strong>{e.title}</strong> <span className="muted small">{whenText(e.startsAt, e.endsAt)}{e.createdBy && `, by ${e.createdBy}`}{e.cancelled && ", cancelled"}</span>{e.place && <p className="small">{e.place}</p>}{e.description && <p className="muted small">{e.description}</p>}</div>
+            <button className="ghost" onClick={() => ask({ title: `Remove ${e.title}?`, body: <p>It disappears for everyone in the nest, along with its replies.</p>, button: "Remove event", danger: true, run: () => api.removeEvent(e.id), done: "Event removed." })}>Remove</button></li>
+        ))}</ul>
+      </>}
       {emojis.length > 0 && <>
         <h3>Emojis and stickers</h3>
         <ul className="emoji-list">{emojis.map((e) => (

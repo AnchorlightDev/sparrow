@@ -92,6 +92,8 @@ export type ServerMessage =
   | { type: "nests.changed" } // joined, left, removed, renamed or closed
   | { type: "roster.changed" }
   | { type: "emojis.changed" }
+  | { type: "events.changed" }
+  | { type: "event.soon"; nestId: string; title: string; startsAt: string }
   | { type: "me.changed" }
   | { type: "typing"; channelId: string; userId: string; displayName: string }
   | { type: "presence.update"; online: PresenceEntry[] }
@@ -108,6 +110,8 @@ export type BusEvent =
   | { type: "sessions"; userId: string } // some of their sign-ins were ended
   | { type: "roles"; nestId: string }
   | { type: "emojis"; nestId: string }
+  | { type: "events"; nestId: string }
+  | { type: "event.soon"; eventId: string }
   | { type: "thread"; channelId: string; messageId: string };
 export const BUS_CHANNEL = "sparrow_events";
 

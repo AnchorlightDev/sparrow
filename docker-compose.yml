@@ -29,7 +29,6 @@ services:
       dockerfile: apps/api/Dockerfile
       args:
         CACHEBUST: ${CACHEBUST:-dev}
-    command: sh -c "pnpm --filter @sparrow/db push && pnpm --filter @sparrow/api start"
     env_file: .env
     environment:
       DATABASE_URL: postgres://sparrow:sparrow@postgres:5432/sparrow

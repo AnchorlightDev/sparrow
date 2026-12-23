@@ -7,3 +7,4 @@ export * from "./mentions";
 export * from "./search";
 export * from "./emoji";
 export * from "./poll";
+export * from "./events";

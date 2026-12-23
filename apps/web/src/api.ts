@@ -1,4 +1,4 @@
-import type { Attachment, AutoMod, ChatMessage, EmojiKind, NestEmoji } from "@sparrow/shared";
+import type { Attachment, AutoMod, ChatMessage, EmojiKind, EventAnswer, NestEmoji, NestEvent } from "@sparrow/shared";
 
 function resolveApi(): string {
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
@@ -271,6 +271,13 @@ export function setBanner(token: string, attachmentId: string | null): Promise<{
   return request("/me/banner", { method: "PUT", body: { attachmentId }, token });
 }
 
+// ---------- events ----------
+export interface EventFields { title: string; place: string; description: string; startsAt: string | null; endsAt: string | null; }
+export async function listEvents(token: string): Promise<NestEvent[]> { return (await request<{ events: NestEvent[] }>("/events", { token })).events; }
+export function saveEvent(token: string, id: string | null, fields: EventFields): Promise<unknown> { return request(id ? `/events/${id}` : "/events", { method: id ? "PATCH" : "POST", body: fields, token }); }
+export function cancelEvent(token: string, id: string): Promise<unknown> { return request(`/events/${id}/cancel`, { method: "POST", token }); }
+export function answerEvent(token: string, id: string, answer: EventAnswer | null): Promise<unknown> { return request(`/events/${id}/reply`, { method: "PUT", body: { answer }, token }); }
+
 // ---------- emojis and stickers ----------
 export interface EmojiList { items: NestEmoji[]; elsewhere: (NestEmoji & { nestName: string })[]; limit: number; }
 export function listEmojis(token: string): Promise<EmojiList> { return request("/emojis", { token }); }
@@ -300,6 +307,7 @@ export interface AviaryOverview { totals: { nests: number; closed: number; peopl
 export interface AviaryNest { id: string; name: string; description: string | null; ownerId: string | null; ownerName: string | null; ownerUsername: string | null; home: boolean; closedAt: string | null; closedReason: string | null; createdAt: string; members: number; messages: number; reports: number; lastMessageAt: string | null; }
 export interface AviaryNestDetail {
   emojis: NestEmoji[];
+  events: NestEvent[];
   nest: AviaryNest;
   channels: { id: string; name: string; kind: string; visibility: string; parentId: string | null; messages: number }[];
   members: { id: string; displayName: string; username: string | null; appRole: string; suspended: boolean; role: string; roleLabel: string; banned: boolean; mutedUntil: string | null; joinedAt: string; avatarUrl: string | null }[];
@@ -323,6 +331,7 @@ export function aviary(token: string) {
     deleteNest: (id: string, confirm: string) => send("DELETE", `/nests/${id}`, { confirm }),
     member: (nestId: string, id: string, action: "ban" | "unban" | "remove") => send("POST", `/nests/${nestId}/members/${id}/${action}`),
     read: (channelId: string, q: { before?: string; around?: string }) => get<HistoryPage>(`/channels/${channelId}/messages`, q as Record<string, string>),
+    removeEvent: (id: string) => send("DELETE", `/events/${id}`),
     removeEmoji: (id: string) => send("DELETE", `/emojis/${id}`),
     removeMessage: (id: string) => send("DELETE", `/messages/${id}`),
     reports: async (resolved: boolean, page: number) => { const r = await get<{ reports: AviaryReport[]; more: boolean }>("/reports", { status: resolved ? "resolved" : "open", page }); return { rows: r.reports, more: r.more }; },

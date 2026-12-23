@@ -5,4 +5,5 @@ ARG CACHEBUST=dev
 COPY . .
 RUN pnpm install --no-frozen-lockfile
 EXPOSE 3001
-CMD ["pnpm", "--filter", "@sparrow/api", "start"]
+# Bring the database up to date first. Safe to run every time.
+CMD ["sh", "-c", "pnpm --filter @sparrow/db push && exec pnpm --filter @sparrow/api start"]

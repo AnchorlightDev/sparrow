@@ -1,7 +1,8 @@
+import { createServer } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import { and, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
-  db, client, attachments, auditLog, blockedWords, channels, memberships, messageReactions, messages, nestEmojis, polls, pollVotes, readStates, sessions as signIns, users, workspaces,
+  db, client, attachments, auditLog, blockedWords, channels, eventReplies, events, memberships, messageReactions, messages, nestEmojis, polls, pollVotes, readStates, sessions as signIns, users, workspaces,
   groupReactions, loadAccess, loadMessage, loadMessages, loadPoll, threadSummary, type Access
 } from "@sparrow/db";
 import { verifyToken } from "@sparrow/shared/token";
@@ -423,6 +424,14 @@ export async function onBusEvent(event: BusEvent): Promise<void> {
     case "roster": return broadcast({ type: "roster.changed" });
     case "settings": return refreshSettings();
     case "emojis": return toNest(event.nestId, { type: "emojis.changed" });
+    case "events": return toNest(event.nestId, { type: "events.changed" });
+    case "event.soon": {
+      const [e] = await db.select().from(events).where(eq(events.id, event.eventId));
+      if (!e || e.cancelledAt) return;
+      const coming = new Set((await db.select({ id: eventReplies.userId }).from(eventReplies).where(and(eq(eventReplies.eventId, e.id), ne(eventReplies.answer, "not_going")))).map((r) => r.id));
+      for (const s of sessions.values()) if (coming.has(s.userId) && inNest(s, e.workspaceId)) send(s.socket, { type: "event.soon", nestId: e.workspaceId, title: e.title, startsAt: e.startsAt.toISOString() });
+      return;
+    }
     case "sessions": return dropEnded(event.userId);
     case "message.removed": return toChannel(event.channelId, { type: "message.deleted", channelId: event.channelId, messageId: event.messageId });
     case "thread": {
@@ -513,7 +522,15 @@ async function authenticate(socket: WebSocket, token: unknown): Promise<void> {
   void maybeWelcome(session);
 }
 
-export const wss = new WebSocketServer({ port: PORT, host: "0.0.0.0", maxPayload: 64 * 1024 });
+// Hosts check a service is up with an ordinary web request, which a bare
+// WebSocket server refuses, so answer /health here.
+const http = createServer((req, res) => {
+  const ok = req.url === "/health";
+  res.writeHead(ok ? 200 : 426, { "content-type": "application/json" }).end(JSON.stringify(ok ? { ok: true, service: "gateway" } : { error: "connect with a websocket" }));
+});
+export const wss = new WebSocketServer({ server: http, maxPayload: 64 * 1024 });
+wss.on("close", () => http.close());
+http.listen(PORT, "0.0.0.0");
 
 wss.on("connection", (socket) => {
   // One message at a time per person, so two quick sends cannot swap order.

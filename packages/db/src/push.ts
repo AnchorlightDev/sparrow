@@ -233,6 +233,27 @@ const statements = [
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (message_id, user_id, option)
   )`,
+  `CREATE TABLE IF NOT EXISTS events (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    title text NOT NULL,
+    description text,
+    place text,
+    starts_at timestamptz NOT NULL,
+    ends_at timestamptz,
+    created_by uuid REFERENCES users(id) ON DELETE SET NULL,
+    cancelled_at timestamptz,
+    reminded_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS events_nest ON events (workspace_id, starts_at)`,
+  `CREATE TABLE IF NOT EXISTS event_replies (
+    event_id uuid NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+    user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    answer text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (event_id, user_id)
+  )`,
   `CREATE TABLE IF NOT EXISTS nest_emojis (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,

@@ -72,6 +72,7 @@ A living list. Order within each group is rough, not a commitment. Deferred item
 - Emojis and stickers that members upload to their nests: 5 of each per person for free, 50 with Premium
 - Pip as the default profile picture, in a colour of your own
 - Polls in channels, with one or several choices and an end time
+- Events with replies, shown in each person's own time zone, and a reminder 15 minutes before
 - A way for keepers and wardens to remove someone's pictures
 - Your devices: see where you are signed in, sign out one or all of the others, and have a password reset sign out everything
 - Warnings: staff give a reason, the member has to say they have read it, and staff can see the history or withdraw it
@@ -82,7 +83,7 @@ A living list. Order within each group is rough, not a commitment. Deferred item
 
 ### Community and events
 
-- Events and calendar with RSVPs and reminders
+- Repeating events and a calendar view
 - Reaction roles (members self-assign roles by reacting)
 - Rules and onboarding channel with an agree-to-the-rules gate before posting
 

@@ -844,3 +844,16 @@ button.ws-name:hover { background: var(--sp-ui-selected); }
 .poll-answers legend { margin-bottom: 6px; padding: 0; color: var(--sp-ui-text-muted); font-size: 13px; }
 .poll-answers .inline > :only-child { grid-column: 1 / -1; }
 .composer textarea::placeholder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- events ---------- */
+.ch-name.with-icon { display: inline-flex; align-items: center; gap: 8px; }
+.event-list { list-style: none; margin: 12px 0; padding: 0; }
+.event-list li { padding: 14px 0; border-top: 1px solid var(--sp-ui-border); overflow-wrap: anywhere; }
+.event-list h4 { margin: 2px 0 4px; font-size: 16px; }
+.event-list p { margin: 4px 0; }
+.event-when { color: var(--sp-ui-text-muted); font-size: 13px; }
+.event-list .cancelled h4 { text-decoration: line-through; }
+.event-about { font-size: 14px; }
+.event-answers { display: flex; gap: 6px; margin: 10px 0 8px; }
+.event-answers button[aria-pressed="true"] { border-color: var(--sp-ui-primary); background: var(--sp-ui-selected); font-weight: 600; }
+.event-manage { display: flex; gap: 14px; }

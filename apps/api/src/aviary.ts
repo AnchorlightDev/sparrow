@@ -12,6 +12,7 @@ import { APP_ROLE_LABEL, appRank, type AppRole } from "@sparrow/shared";
 import { stopRenewal } from "./billing.js";
 import { env } from "./env.js";
 import { listEmojis } from "./emojis.js";
+import { listEvents } from "./events.js";
 import { fileUrl } from "@sparrow/shared/token";
 import { HOME_SLUG, UUID, appRoleOf, premiumEnds, auditAviary, aviarySubject as subject, body, cleanText, nameOf, params, query, requireAviary, userId } from "./access.js";
 import { deleteNest, findNest, giveNest, nestCreation } from "./nests.js";
@@ -83,7 +84,7 @@ export function registerAviary(app: FastifyInstance): void {
       .from(memberships).innerJoin(users, eq(memberships.userId, users.id)).leftJoin(roles, and(eq(roles.workspaceId, memberships.workspaceId), eq(roles.name, memberships.role)))
       .where(eq(memberships.workspaceId, ws.id)).orderBy(desc(sql`coalesce(${roles.rank}, 0)`), asc(users.displayName)).limit(500);
     return {
-      nest: nestOut(row!), channels: chans, emojis: await listEmojis(ws.id, userId(req)),
+      nest: nestOut(row!), channels: chans, emojis: await listEmojis(ws.id, userId(req)), events: await listEvents(ws.id, userId(req)),
       members: people.map(({ avatarId, ...p }) => ({ ...p, avatarUrl: avatarId ? fileUrl(avatarId, env.TOKEN_SECRET) : null, roleLabel: p.id === ws.ownerId ? "Owner" : p.roleLabel ?? p.role, mutedUntil: p.mutedUntil?.toISOString() ?? null, joinedAt: p.joinedAt.toISOString() }))
     };
   });

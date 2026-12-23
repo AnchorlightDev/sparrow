@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import type { ClientMessage, NestEmoji, ServerMessage, ChatMessage, PresenceEntry, PresenceStatus } from "@sparrow/shared";
+import type { ClientMessage, NestEmoji, NestEvent, ServerMessage, ChatMessage, PresenceEntry, PresenceStatus } from "@sparrow/shared";
 import { hasPerm, isAviaryStaff, isStaff as permIsStaff, PERMISSIONS, stickerLabel } from "@sparrow/shared";
-import { listEmojis, type EmojiList, register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createChannel, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, refreshPremium, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
+import { listEmojis, listEvents, type EmojiList, register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createChannel, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, refreshPremium, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
 import { Composer, clearDrafts, draftFor, type Draft } from "./Composer";
 import { MessageList } from "./MessageList";
 import { AuditLog, AutoModSettings, ChannelSettings, Devices, MemberPanel, PinsPopover, QuickSwitcher, SearchDialog, StatusPicker, ThreadDialog, WarningList, WarningNotice, errorText } from "./Panels";
@@ -10,9 +10,10 @@ import { AddNest, InviteDialog, NestRail, NestSettings, NoNest } from "./Nests";
 import { PremiumBox } from "./Premium";
 import { NestEmojis } from "./customEmoji";
 import { EmojiManager } from "./NestEmojis";
+import { EventsDialog, whenText } from "./Events";
 import { PollDialog, newPoll, type PollForm } from "./Polls";
 import { cropPicture } from "./upload";
-import { Avatar, IconGear, IconMoon, IconPeople, IconPin, IconSearch, IconShield, IconSun, IconThread, Spark, mentionsMe } from "./ui";
+import { Avatar, IconCalendar, IconGear, IconMoon, IconPeople, IconPin, IconSearch, IconShield, IconSun, IconThread, Spark, mentionsMe } from "./ui";
 import QRCode from "qrcode";
 import { TERMS, PRIVACY, type LegalDoc } from "./legal";
 
@@ -719,7 +720,8 @@ export function App() {
   const [nestId, setNestId] = useState("");
   const [nestMenu, setNestMenu] = useState(false);
   const [addNest, setAddNest] = useState<{ code: string } | null>(null);
-  const [nestDialog, setNestDialog] = useState<"invite" | "settings" | "emojis" | null>(null);
+  const [nestDialog, setNestDialog] = useState<"invite" | "settings" | "emojis" | "events" | null>(null);
+  const [events, setEvents] = useState<NestEvent[] | null>(null);
   const [emojis, setEmojis] = useState<EmojiList | null>(null);
   const emojiContext = useMemo(() => ({ items: emojis?.items ?? null, onManage: () => setNestDialog("emojis") }), [emojis]);
   const [aviaryReports, setAviaryReports] = useState(0);
@@ -888,11 +890,11 @@ export function App() {
   }
   function toPresent() { clearView(); wsSend({ type: "channel.join", channelId: activeRef.current }); }
 
-  function alertUser(title: string, text: string, channelId: string, inNest = nestRef.current.id) {
+  function alertUser(title: string, text: string, channelId: string, inNest = nestRef.current.id, open = () => goTo(inNest, channelId)) {
     if (!("Notification" in window) || Notification.permission !== "granted" || live.current.status.status === "dnd") return;
     try {
       const n = new Notification(title, { body: text, icon: "/sparrow-192.png", tag: channelId });
-      n.onclick = () => { window.focus(); goTo(inNest, channelId); n.close(); };
+      n.onclick = () => { window.focus(); open(); n.close(); };
     } catch { /* some phones only allow these from a service worker */ }
   }
 
@@ -905,10 +907,22 @@ export function App() {
     if (!at) return;
     try { const list = await listEmojis(tokenRef.current); if (nestRef.current.id === at) setEmojis(list); } catch { /* the next change catches up */ }
   }
+  async function loadEvents() {
+    const at = nestRef.current.id;
+    if (!at) return;
+    try { const list = await listEvents(tokenRef.current); if (nestRef.current.id === at) setEvents(list); } catch { /* the next change catches up */ }
+  }
+  async function openEvents(inNest: string) {
+    if (window.location.pathname === "/aviary") navigate("/");
+    const next = live.current.nests.find((n) => n.id === inNest);
+    if (inNest !== nestRef.current.id && next) await enterNest(next);
+    setNestDialog("events");
+  }
   async function loadRoster() {
     const at = nestRef.current.id;
     if (!at) return;
     void loadEmojis();
+    void loadEvents();
     try { const list = await listMembers(tokenRef.current); if (nestRef.current.id === at) setRoster(list); } catch { /* the next change catches up */ }
   }
   async function loadWarnings() { try { setWarnings(await myWarnings(tokenRef.current)); } catch { /* the next event or reload catches up */ } }
@@ -939,7 +953,7 @@ export function App() {
     activeRef.current = ""; setActive("");
     clearView();
     live.current.channels = [];
-    setChannels([]); setChannelsError(false); setRoster([]); setEmojis(null); setPerms([]); setRulesRequired(false); setRulesText(null);
+    setChannels([]); setChannelsError(false); setRoster([]); setEmojis(null); setEvents(null); setPerms([]); setRulesRequired(false); setRulesText(null);
     setShowPins(false); setShowThreads(false); setShowAdmin(false); setManage(null); setNestMenu(false); setNestDialog(null);
     if (next && !next.closed) await Promise.all([refreshMe(), syncChannels(tokenRef.current)]);
   }
@@ -1131,6 +1145,12 @@ export function App() {
       else if (msg.type === "channels.changed") void syncChannels(tokenRef.current);
       else if (msg.type === "roster.changed") refreshRoster();
       else if (msg.type === "emojis.changed") void loadEmojis();
+      else if (msg.type === "events.changed") void loadEvents();
+      else if (msg.type === "event.soon") {
+        const when = whenText(msg.startsAt, null);
+        setToast(`Starting soon: ${msg.title}, ${when}.`);
+        alertUser(`${msg.title} is starting soon`, `Starts ${when}.`, `event-${msg.title}`, msg.nestId, () => void openEvents(msg.nestId));
+      }
       else if (msg.type === "me.changed") { void refreshMe(); void loadWarnings(); }
       else if (msg.type === "message.edited") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, content: msg.content, editedAt: msg.editedAt } : m))); }
       else if (msg.type === "message.reactions") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, reactions: msg.reactions } : m))); }
@@ -1655,6 +1675,7 @@ export function App() {
             {isStaff && <button className="ghost icon has-badge" title="Staff tools" onClick={() => setShowAdmin(true)}><IconShield />{reportCount > 0 && <span className="report-badge">{reportCount}</span>}</button>}
           </div>
         </div>
+        {nest && !nest.closed && <button className="channel" onClick={() => { setNavOpen(false); setNestDialog("events"); }}><span className="ch-name with-icon"><IconCalendar /> Events</span>{!!events?.some((e) => !e.cancelled) && <span className="muted small">{events.filter((e) => !e.cancelled).length} coming up</span>}</button>}
         {nest && !nest.closed && <div className="section-label">
           <span>Text channels</span>
           {can("manage_channels") && <button className="add-ch" title="Create channel" aria-label="Create channel" onClick={() => { setShowAdd((v) => !v); setAddError(""); }}>+</button>}
@@ -1797,6 +1818,7 @@ export function App() {
         onDone={(id) => { setAddNest(null); if (inAviary) navigate("/"); void syncNests(id); }} />}
       {nestDialog === "invite" && nest && <InviteDialog token={tokenRef.current} nest={nest} onClose={() => setNestDialog(null)} />}
       {pollDraft && <PollDialog start={pollDraft.form} onSend={(form) => sendPoll(pollDraft.channelId, form)} onClose={() => setPollDraft(null)} />}
+      {nestDialog === "events" && nest && <EventsDialog token={tokenRef.current} list={events} canManage={can("manage_events")} nameOf={(id) => byId.get(id)?.displayName ?? "Former member"} onChanged={loadEvents} onClose={() => setNestDialog(null)} />}
       {nestDialog === "emojis" && nest && emojis && <EmojiManager token={tokenRef.current} nestName={nest.name} list={emojis} canManage={can("manage_emojis")} profile={profile} onChanged={loadEmojis} onClose={() => setNestDialog(null)} />}
       {nestDialog === "settings" && nest && <NestSettings token={tokenRef.current} nest={nest} roster={roster} myId={user?.id ?? ""} canEdit={can("manage_nest")} onDone={(text) => { setToast(text); void syncNests(); }}
         onGone={(text) => { nestRef.current = { id: "", closed: false }; void syncNests().then(() => setToast(text)); }} onClose={() => setNestDialog(null)} />}

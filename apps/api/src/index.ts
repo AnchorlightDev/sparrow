@@ -14,6 +14,7 @@ import { registerAviary } from "./aviary.js";
 import { registerBilling } from "./billing.js";
 import { registerCommunity } from "./community.js";
 import { registerEmojis } from "./emojis.js";
+import { registerEvents } from "./events.js";
 import { ensureHomeNest, registerNests } from "./nests.js";
 import { endAllSessions, registerSessions, renewSession, startSession } from "./sessions.js";
 import { registerWarnings } from "./warnings.js";
@@ -612,6 +613,7 @@ app.get("/admin/stats", { preHandler: requirePermission("view_analytics") }, asy
 registerNests(app);
 registerCommunity(app);
 registerEmojis(app);
+registerEvents(app);
 registerAviary(app);
 registerWarnings(app);
 registerSessions(app);
