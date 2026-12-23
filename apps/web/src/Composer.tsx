@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react"
 import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, type Attachment, type ChatMessage } from "@sparrow/shared";
 import { discardUpload, type RosterMember } from "./api";
 import { EmojiPicker, findEmoji } from "./emoji";
+import { errorText } from "./text";
 import { prepareAndUpload } from "./upload";
 import { Avatar, IconAttach, IconClose, IconFile, IconSmile, sizeOf } from "./ui";
 
@@ -70,7 +71,7 @@ export function Composer({ channelId, placeholder, disabled, token, roster, mayP
       d.uploads.push(up);
       prepareAndUpload(token, file)
         .then((a) => { if (d.uploads.includes(up)) up.done = a; else void discardUpload(token, a.id).catch(() => {}); })
-        .catch((e: unknown) => { up.error = e instanceof Error ? e.message : "Upload failed"; })
+        .catch((e: unknown) => { up.error = errorText(e, "Upload failed"); })
         .finally(redraw);
     }
     redraw();
@@ -87,7 +88,7 @@ export function Composer({ channelId, placeholder, disabled, token, roster, mayP
   const over = d.text.trim().length - MAX_MESSAGE_LENGTH;
   function submit() {
     if (disabled || isEmpty(d) || over > 0) return;
-    if (uploading) return onProblem("Still uploading, one moment.");
+    if (uploading) return onProblem("Still uploading. One moment.");
     if (failed) return onProblem("Remove the file that failed, then send.");
     const sent: Draft = { ...d, text: d.text.trim() };
     if (!onSend(sent)) return;

@@ -203,6 +203,15 @@ const statements = [
   `ALTER TABLE blocked_words ADD COLUMN IF NOT EXISTS workspace_id uuid REFERENCES workspaces(id) ON DELETE CASCADE`,
   `ALTER TABLE blocked_words DROP CONSTRAINT IF EXISTS blocked_words_word_key`,
   `CREATE UNIQUE INDEX IF NOT EXISTS blocked_words_scope_unique ON blocked_words (coalesce(workspace_id, '00000000-0000-0000-0000-000000000000'::uuid), word)`,
+  `CREATE TABLE IF NOT EXISTS sessions (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    device text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_seen_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id)`,
   `ALTER TABLE channels ADD COLUMN IF NOT EXISTS view_roles text[]`,
   `ALTER TABLE channels ADD COLUMN IF NOT EXISTS post_roles text[]`,
   `ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS automod text NOT NULL DEFAULT '{}'`,

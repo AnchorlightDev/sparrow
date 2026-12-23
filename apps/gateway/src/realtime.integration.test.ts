@@ -15,7 +15,7 @@ const SECRET = "realtime-secret";
 
 let pdb: any, server: any, api: any, gateway: any, m: any, uploads = "";
 const id: any = {};
-const tok = (userId: string, scope?: string) => signToken({ userId, displayName: "x", exp: Date.now() + 3_600_000, ...(scope ? { scope } : {}) }, SECRET);
+const tok = (userId: string, scope?: string) => signToken({ userId, sid: userId, displayName: "x", exp: Date.now() + 3_600_000, ...(scope ? { scope } : {}) }, SECRET);
 
 async function call(method: string, url: string, who?: string, body?: unknown, raw = false, nest?: string) {
   const headers: Record<string, string> = {};
@@ -71,6 +71,8 @@ const unread = async (who: string, channelId: string) => (await call("GET", "/ch
       SPARROW_NO_LISTEN: "1", ADMIN_EMAILS: "", GATEWAY_PORT: String(WS_PORT), UPLOAD_DIR: uploads
     });
     await import("@sparrow/db/push");
+    await pdb.exec(`CREATE FUNCTION test_sign_in() RETURNS trigger AS $$ BEGIN INSERT INTO sessions (id, user_id, device, expires_at) VALUES (NEW.id, NEW.id, 'Test', now() + interval '1 day'); RETURN NEW; END $$ LANGUAGE plpgsql;
+      CREATE TRIGGER test_sign_in AFTER INSERT ON users FOR EACH ROW EXECUTE FUNCTION test_sign_in()`); // so tok() can name one
     api = await import("../../api/src/index.js");
     await api.bootstrap();
     m = await import("@sparrow/db");
@@ -103,6 +105,80 @@ const unread = async (who: string, channelId: string) => (await call("GET", "/ch
       await c.wait((x) => x.type === "auth.error");
       c.send({ type: "channel.join", channelId: id.general });
       await expect(c.wait((x) => x.type === "history", 300)).rejects.toThrow();
+    });
+    it("ends sign-ins one by one, all at once, and on a password reset", async () => {
+      const { totpCode } = await import("../../api/src/totp.js");
+      const CHROME = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+      const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1";
+      const as = async (token: string | undefined, method: string, url: string, body?: unknown, agent = CHROME) => {
+        const res = await api.app.inject({ method, url, headers: { "user-agent": agent, ...(body ? { "content-type": "application/json" } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) }, payload: body as any });
+        return { status: res.statusCode as number, json: JSON.parse(res.body) };
+      };
+      const who = { email: "dee@t.co", username: "dee_1", displayName: "Dee", password: "first password" };
+      const reg = (await as(undefined, "POST", "/auth/register", who)).json;
+      const dee = reg.user.id as string;
+      const { secret } = (await as(undefined, "POST", "/auth/mfa/setup", { mfaToken: reg.mfaToken })).json;
+      const laptop = (await as(undefined, "POST", "/auth/mfa/enable", { mfaToken: reg.mfaToken, code: totpCode(secret) })).json.token as string;
+      await m.db.delete(m.sessions).where(eq(m.sessions.id, dee)); // the made-up one from the test set-up
+      const half = async (password: string) => (await as(undefined, "POST", "/auth/login", { email: who.email, password })).json.mfaToken as string;
+      const signIn = async (password: string, agent?: string) => (await as(undefined, "POST", "/auth/mfa/verify", { mfaToken: await half(password), method: "totp", code: totpCode(secret) }, agent)).json.token as string;
+      const phone = await signIn(who.password, IPHONE), tablet = await signIn(who.password);
+      const works = async (t: string) => (await as(t, "GET", "/me")).status;
+      const live = async (t: string) => { const c = await Client.open(t); open.push(c); return { c, first: await c.wait((x) => x.type === "auth.ok" || x.type === "auth.error") }; };
+
+      const list = (await as(laptop, "GET", "/me/sessions")).json.sessions;
+      expect(list.map((s: any) => s.device).sort()).toEqual(["Chrome on Windows", "Chrome on Windows", "Safari on iPhone"]);
+      expect(list.filter((s: any) => s.current)).toHaveLength(1);
+      expect(JSON.stringify(list)).not.toMatch(/127\.0\.0\.1|Mozilla/);
+
+      // A token that names no sign-in, or someone else's, opens nothing.
+      const { sid: _none, ...bare } = { userId: dee, displayName: "x", exp: Date.now() + 60_000, sid: "" };
+      for (const t of [signToken(bare, SECRET), signToken({ ...bare, sid: id.ada }, SECRET), signToken({ ...bare, sid: "nonsense" }, SECRET)]) {
+        expect(await works(t)).toBe(401);
+        expect((await live(t)).first.type).toBe("auth.error");
+      }
+
+      // Nobody can end another person's sign-in.
+      const phoneId = list.find((s: any) => s.device === "Safari on iPhone").id;
+      await call("DELETE", `/me/sessions/${phoneId}`, "ada");
+      expect(await works(phone)).toBe(200);
+
+      const onPhone = (await live(phone)).c, onLaptop = (await live(laptop)).c;
+      await as(laptop, "DELETE", `/me/sessions/${phoneId}`);
+      await gateway.onBusEvent({ type: "sessions", userId: dee });
+      expect((await onPhone.wait((x) => x.type === "auth.error")).reason).toMatch(/signed out/);
+      expect(await works(phone)).toBe(401);
+      expect((await live(phone)).first.type).toBe("auth.error");
+      await onLaptop.join(id.general); // still connected
+
+      await as(laptop, "POST", "/me/sessions/end-others");
+      expect([await works(tablet), await works(laptop)]).toEqual([401, 200]);
+      const out = await signIn(who.password);
+      await as(out, "POST", "/auth/logout");
+      expect([await works(out), await works(laptop)]).toEqual([401, 200]);
+
+      // Changing a name keeps the same sign-in.
+      await m.db.update(m.users).set({ emailVerified: true }).where(eq(m.users.id, dee));
+      const renamed = (await as(laptop, "PATCH", "/me/display-name", { displayName: "Dee Two" })).json.token;
+      expect(await works(renamed)).toBe(200);
+      expect((await as(renamed, "GET", "/me/sessions")).json.sessions).toHaveLength(1);
+
+      // A reset signs out everything, spends other reset links and cancels a half-finished sign-in.
+      const waiting = await half(who.password);
+      const later = new Date(Date.now() + 60_000);
+      await m.db.insert(m.emailTokens).values(["reset-a", "reset-b"].map((token) => ({ token, userId: dee, type: "reset", expiresAt: later })));
+      expect((await as(undefined, "POST", "/auth/reset-password", { token: "reset-a", password: "second password" })).status).toBe(200);
+      await gateway.onBusEvent({ type: "sessions", userId: dee });
+      await onLaptop.wait((x) => x.type === "auth.error");
+      expect([await works(laptop), await works(renamed)]).toEqual([401, 401]);
+      expect((await as(undefined, "POST", "/auth/mfa/verify", { mfaToken: waiting, method: "totp", code: totpCode(secret) })).status).toBe(401);
+      expect((await as(undefined, "POST", "/auth/reset-password", { token: "reset-b", password: "third password" })).status).toBe(400);
+      const back = await signIn("second password");
+      expect(await works(back)).toBe(200);
+
+      // Sign-ins that have run out stop working even if the token says otherwise.
+      await m.db.update(m.sessions).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(m.sessions.userId, dee));
+      expect(await works(back)).toBe(401);
     });
     it("keeps staff channels from members on every path", async () => {
       const mod = await login("mod"); await mod.join(id.staff);

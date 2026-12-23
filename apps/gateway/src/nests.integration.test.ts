@@ -12,7 +12,7 @@ const SECRET = "nests-secret";
 
 let pdb: any, server: any, api: any, gateway: any, m: any;
 const id: any = {};
-const tok = (userId: string) => signToken({ userId, displayName: "x", exp: Date.now() + 3_600_000 }, SECRET);
+const tok = (userId: string) => signToken({ userId, sid: userId, displayName: "x", exp: Date.now() + 3_600_000 }, SECRET);
 
 async function call(method: string, url: string, who: string, body?: unknown, nest?: string) {
   const headers: Record<string, string> = { authorization: `Bearer ${tok(id[who])}` };
@@ -58,6 +58,8 @@ async function login(who: string) {
       SPARROW_NO_LISTEN: "1", ADMIN_EMAILS: "", GATEWAY_PORT: String(WS_PORT)
     });
     await import("@sparrow/db/push");
+    await pdb.exec(`CREATE FUNCTION test_sign_in() RETURNS trigger AS $$ BEGIN INSERT INTO sessions (id, user_id, device, expires_at) VALUES (NEW.id, NEW.id, 'Test', now() + interval '1 day'); RETURN NEW; END $$ LANGUAGE plpgsql;
+      CREATE TRIGGER test_sign_in AFTER INSERT ON users FOR EACH ROW EXECUTE FUNCTION test_sign_in()`); // so tok() can name one
     api = await import("../../api/src/index.js");
     await api.bootstrap();
     m = await import("@sparrow/db");

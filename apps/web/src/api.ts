@@ -63,6 +63,11 @@ export function getRules(token: string): Promise<{ rules: string | null; updated
 export function setRules(token: string, rules: string): Promise<{ rules: string | null; updatedAt: string | null }> {
   return request("/rules", { method: "PUT", body: { rules }, token });
 }
+export interface SignIn { id: string; device: string; createdAt: string; lastSeenAt: string; current: boolean; }
+export async function listSignIns(token: string): Promise<SignIn[]> { return (await request<{ sessions: SignIn[] }>("/me/sessions", { token })).sessions; }
+export function endSignIn(token: string, id: string): Promise<{ ok: boolean }> { return request(`/me/sessions/${id}`, { method: "DELETE", token }); }
+export function endOtherSignIns(token: string): Promise<{ ok: boolean }> { return request("/me/sessions/end-others", { method: "POST", token }); }
+export function logout(token: string): Promise<{ ok: boolean }> { return request("/auth/logout", { method: "POST", token }); }
 export function acceptRules(token: string): Promise<{ ok: boolean }> {
   return request("/me/accept-rules", { method: "POST", token });
 }

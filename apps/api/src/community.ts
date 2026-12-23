@@ -236,7 +236,7 @@ export function registerCommunity(app: FastifyInstance): void {
     if (!Buffer.isBuffer(data) || !data.length) return reply.code(400).send({ error: "that file is empty" });
     if (await isMuted(req)) return reply.code(403).send({ error: "you are currently muted" });
     const unsent = await db.select({ id: attachments.id }).from(attachments).where(and(eq(attachments.uploaderId, me), eq(attachments.kind, "file"), isNull(attachments.messageId)));
-    if (unsent.length >= MAX_UNSENT) return reply.code(429).send({ error: "you have too many unsent files, send or remove some first" });
+    if (unsent.length >= MAX_UNSENT) return reply.code(429).send({ error: "you have too many unsent files. Send or remove some first" });
     const mime = sniffMime(data);
     if (mime === "image/jpeg") data = stripJpegMetadata(data);
     const side = (v?: string) => { const n = Math.floor(Number(v)); return n > 0 && n <= 20_000 ? n : null; };

@@ -68,6 +68,7 @@ A living list. Order within each group is rough, not a commitment. Deferred item
 - Remove a member from a nest without banning them
 - Automatic moderation for each nest: block links, shouting and spam, with an optional mute for people who keep going
 - Per-channel permissions: choose which roles can see a channel and which can post in it
+- Your devices: see where you are signed in, sign out one or all of the others, and have a password reset sign out everything
 - Warnings: staff give a reason, the member has to say they have read it, and staff can see the history or withdraw it
 
 ### Building next
@@ -101,7 +102,7 @@ A living list. Order within each group is rough, not a commitment. Deferred item
 
 ### Account and security
 
-- Account settings page: active sessions, log out other devices, login history
+- Sign-in history and an email when a new device signs in
 - Passkeys or WebAuthn as an MFA option, with trusted devices
 
 ### Later
@@ -131,7 +132,7 @@ Sparrow is built to be a safe space for communities, including families and youn
 
 ## Security
 
-- Accounts use scrypt-hashed passwords (8 characters minimum) and HMAC-signed session tokens.
+- Accounts use scrypt-hashed passwords (8 characters minimum) and HMAC-signed session tokens. Each token belongs to a sign-in recorded in the database, so signing out or resetting a password ends it at once. Only the kind of browser and the times are kept, never an address.
 - Email verification on signup and self-service password reset, sent via the owner's configured mail provider.
 - Mandatory multi-factor authentication for every account: an authenticator app (TOTP), with emailed one-time codes and single-use recovery codes as fallbacks. Login is two-step and never issues a session token on a password alone.
 

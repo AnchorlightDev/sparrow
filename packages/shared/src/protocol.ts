@@ -95,6 +95,7 @@ export type BusEvent =
   | { type: "roster" }
   | { type: "settings" }
   | { type: "user"; userId: string }
+  | { type: "sessions"; userId: string } // some of their sign-ins were ended
   | { type: "roles"; nestId: string }
   | { type: "thread"; channelId: string; messageId: string };
 export const BUS_CHANNEL = "sparrow_events";

@@ -1,9 +1,10 @@
+import { errorText } from "./text";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { AUTOMOD_MUTES, type AutoMod, type PresenceEntry, type PresenceStatus } from "@sparrow/shared";
-import { adminAudit, getAutoMod, getRoles, saveAutoMod, channelPins, deleteChannel, searchMessages, updateChannel, type AuditEntry, type Channel, type PinnedMessage, type Role, type RosterMember, type SearchResult, type PendingWarning, type Warning } from "./api";
+import { adminAudit, endOtherSignIns, endSignIn, listSignIns, getAutoMod, getRoles, saveAutoMod, channelPins, deleteChannel, searchMessages, updateChannel, type AuditEntry, type Channel, type PinnedMessage, type Role, type RosterMember, type SearchResult, type SignIn, type PendingWarning, type Warning } from "./api";
 import { Avatar, STATUS_LABEL, roleStyle, whenOf } from "./ui";
 
-export const errorText = (e: unknown, fallback: string) => { const t = e instanceof Error ? e.message : fallback; return t.charAt(0).toUpperCase() + t.slice(1); };
+export { errorText };
 
 export function Modal({ title, onClose, children, className = "" }: { title: string; onClose: () => void; children: ReactNode; className?: string }) {
   useEffect(() => {
@@ -292,6 +293,33 @@ export function AutoModSettings({ token }: { token: string }) {
   );
 }
 
+// Where someone is signed in, and a way to end each one.
+export function Devices({ token, onClose }: { token: string; onClose: () => void }) {
+  const [rows, setRows] = useState<SignIn[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const load = () => listSignIns(token).then(setRows, (e) => setErr(errorText(e, "Could not load your devices")));
+  useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  async function run(work: () => Promise<unknown>) {
+    setBusy(true); setErr("");
+    try { await work(); await load(); } catch (e) { setErr(errorText(e, "Could not sign that device out")); }
+    setBusy(false);
+  }
+  return (
+    <Modal title="Where you are signed in" onClose={onClose}>
+      <p className="muted small">If you do not recognise one, sign it out and reset your password. Resetting your password signs out every device.</p>
+      {err && <p className="error small">{err}</p>}
+      {!rows && !err && <p className="muted small">Loading...</p>}
+      <ul className="devices">{rows?.map((s) => (
+        <li key={s.id}><div><strong>{s.device}</strong><p className="muted small">{s.current ? "This device" : `Last used ${whenOf(s.lastSeenAt)}`}. Signed in {whenOf(s.createdAt)}.</p></div>
+          {!s.current && <button className="ghost" disabled={busy} aria-label={`Sign out ${s.device}`} onClick={() => void run(() => endSignIn(token, s.id))}>Sign out</button>}</li>
+      ))}</ul>
+      {rows && rows.length > 1 && <button className="button block" disabled={busy} onClick={() => void run(() => endOtherSignIns(token))}>Sign out everywhere else</button>}
+      <button className="link center" onClick={onClose}>Close</button>
+    </Modal>
+  );
+}
+
 // Every warning someone has had, for staff.
 export function WarningList({ load, withdraw, onChanged }: { load: () => Promise<Warning[]>; withdraw?: (id: string) => Promise<unknown>; onChanged: () => void }) {
   const [rows, setRows] = useState<Warning[] | null>(null);
@@ -323,7 +351,7 @@ export function WarningNotice({ warning, onRead }: { warning: PendingWarning; on
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const from = warning.aviary ? "the team who look after this Sparrow" : `the staff of ${warning.nestName ?? "a nest that has since been deleted"}`;
-  const read = async () => { setBusy(true); setErr(""); try { await onRead(); } catch (e) { setErr(errorText(e, "Could not save that, try again")); setBusy(false); } };
+  const read = async () => { setBusy(true); setErr(""); try { await onRead(); } catch (e) { setErr(errorText(e, "Could not save that. Try again")); setBusy(false); } };
   return (
     <Modal title="You have been given a warning" onClose={() => {}}>
       <div className="ask-body"><p>This is from {from}, {whenOf(warning.createdAt)}.</p><p className="quote">{warning.reason}</p><p className="muted small">You can still read and post. More warnings may lead to a mute or a ban.</p></div>

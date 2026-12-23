@@ -7,6 +7,8 @@ export interface TokenPayload {
   userId: string;
   displayName: string;
   exp: number; // epoch millis
+  sid?: string; // the sign-in this belongs to; a full session is refused without one
+  pw?: string; // on "mfa" tokens: fingerprint of the password that was used
   scope?: string; // undefined = full session; "mfa" = pre-2FA challenge token
 }
 

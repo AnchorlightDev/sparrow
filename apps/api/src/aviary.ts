@@ -90,7 +90,7 @@ export function registerAviary(app: FastifyInstance): void {
     if (!ws) return reply;
     if (ws.slug === HOME_SLUG) return reply.code(400).send({ error: "the home nest cannot be closed" });
     const reason = cleanText(body(req).reason, 300);
-    if (!reason) return reply.code(400).send({ error: "give a reason, the nest's members will see it" });
+    if (!reason) return reply.code(400).send({ error: "give a reason. The nest's members will see it" });
     await db.update(workspaces).set({ closedAt: new Date(), closedReason: reason }).where(eq(workspaces.id, ws.id));
     await auditAviary(req, "nest.close", ws.id, ws.name, reason);
     await publish({ type: "nest", nestId: ws.id });
@@ -131,7 +131,7 @@ export function registerAviary(app: FastifyInstance): void {
     const person = await subject(req, reply, who);
     if (!person) return reply;
     if (!(await accessTo(person.id, ws.id))) return reply.code(404).send({ error: "that person is not in this nest" });
-    if (action !== "unban" && ws.ownerId === person.id) return reply.code(400).send({ error: "they own this nest, hand it to someone else first" });
+    if (action !== "unban" && ws.ownerId === person.id) return reply.code(400).send({ error: "they own this nest. Hand it to someone else first" });
     const row = and(eq(memberships.workspaceId, ws.id), eq(memberships.userId, person.id));
     if (action === "remove") await db.delete(memberships).where(and(row, eq(memberships.banned, false)));
     else await db.update(memberships).set({ banned: action === "ban" }).where(row);

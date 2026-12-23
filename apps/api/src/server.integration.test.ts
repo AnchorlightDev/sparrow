@@ -20,7 +20,7 @@ let memberships: any;
 const ids: any = {};
 
 function tok(userId: string, role: string): string {
-  return signToken({ userId, displayName: role, exp: Date.now() + 3_600_000 }, SECRET);
+  return signToken({ userId, sid: userId, displayName: role, exp: Date.now() + 3_600_000 }, SECRET);
 }
 // Add someone to the home nest with a role there.
 async function person(values: any): Promise<any[]> {
@@ -51,6 +51,8 @@ function inject(method: string, url: string, token?: string, body?: unknown) {
     process.env.ADMIN_EMAILS = "";
 
     await import("@sparrow/db/push");
+    await pdb.exec(`CREATE FUNCTION test_sign_in() RETURNS trigger AS $$ BEGIN INSERT INTO sessions (id, user_id, device, expires_at) VALUES (NEW.id, NEW.id, 'Test', now() + interval '1 day'); RETURN NEW; END $$ LANGUAGE plpgsql;
+      CREATE TRIGGER test_sign_in AFTER INSERT ON users FOR EACH ROW EXECUTE FUNCTION test_sign_in()`); // so tok() can name one
     const api = await import("./index.js");
     app = api.app;
     await api.bootstrap();

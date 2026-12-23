@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry, PresenceStatus } from "@sparrow/shared";
 import { hasPerm, isAviaryStaff, isStaff as permIsStaff, PERMISSIONS } from "@sparrow/shared";
-import { register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createChannel, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
+import { register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createChannel, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
 import { Composer, clearDrafts, draftFor, type Draft } from "./Composer";
 import { MessageList } from "./MessageList";
-import { AuditLog, AutoModSettings, ChannelSettings, MemberPanel, PinsPopover, QuickSwitcher, SearchDialog, StatusPicker, ThreadDialog, WarningList, WarningNotice, errorText } from "./Panels";
+import { AuditLog, AutoModSettings, ChannelSettings, Devices, MemberPanel, PinsPopover, QuickSwitcher, SearchDialog, StatusPicker, ThreadDialog, WarningList, WarningNotice, errorText } from "./Panels";
 import { Ask, Aviary, type Question } from "./Aviary";
 import { AddNest, InviteDialog, NestRail, NestSettings, NoNest } from "./Nests";
 import { squareAvatar } from "./upload";
@@ -100,38 +100,38 @@ function MfaFlow({ stage, mfaToken, email, onComplete, onBack }: {
         if (!alive) return;
         setSetup(s);
         setQr(await QRCode.toDataURL(s.otpauth, { margin: 1, width: 216 }));
-      } catch (e) { if (alive) setErr(e instanceof Error ? e.message : "Could not start setup"); }
+      } catch (e) { if (alive) setErr(errorText(e, "Could not start setup")); }
     })();
     return () => { alive = false; };
   }, [stage, mfaToken]);
 
   async function enable() {
     setErr("");
-    if (code.replace(/\D/g, "").length !== 6) { setErr("Enter the 6-digit code from your app"); return; }
+    if (code.replace(/\D/g, "").length !== 6) { setErr("Enter the 6-digit code from your app."); return; }
     setBusy(true);
     try {
       const res = await mfaEnable(mfaToken, code.trim());
       setRecovery(res.recoveryCodes);
       setSaved({ token: res.token, who: res.user });
-    } catch (e) { setErr(e instanceof Error ? e.message : "That code did not match"); }
+    } catch (e) { setErr(errorText(e, "That code did not match")); }
     finally { setBusy(false); }
   }
 
   async function verify() {
     setErr("");
-    if (!code.trim()) { setErr("Enter your code"); return; }
+    if (!code.trim()) { setErr("Enter your code."); return; }
     setBusy(true);
     try {
       const res = await mfaVerify(mfaToken, method, code.trim());
       await onComplete(res.token, res.user);
-    } catch (e) { setErr(e instanceof Error ? e.message : "That code did not match"); }
+    } catch (e) { setErr(errorText(e, "That code did not match")); }
     finally { setBusy(false); }
   }
 
   async function sendEmail() {
     setErr("");
     try { await mfaEmailCode(mfaToken); setEmailSent(true); setMethod("email"); setCode(""); }
-    catch { setErr("Could not send an email code right now"); }
+    catch { setErr("Could not send an email code right now."); }
   }
 
   if (recovery && saved) {
@@ -403,11 +403,11 @@ function ResetScreen({ token }: { token: string }) {
   const [busy, setBusy] = useState(false);
   async function submit() {
     setErr("");
-    if (pw.length < 8) { setErr("Password must be at least 8 characters"); return; }
-    if (pw !== pw2) { setErr("Passwords do not match"); return; }
+    if (pw.length < 8) { setErr("Password must be at least 8 characters."); return; }
+    if (pw !== pw2) { setErr("Passwords do not match."); return; }
     setBusy(true);
     try { await resetPassword(token, pw); setDone(true); }
-    catch (e) { setErr(e instanceof Error ? e.message : "Could not reset password"); }
+    catch (e) { setErr(errorText(e, "Could not reset password")); }
     finally { setBusy(false); }
   }
   return (
@@ -500,25 +500,25 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
   async function mute(m: Member) {
     const mins = Number(window.prompt(`Mute ${m.username ?? m.displayName} for how many minutes?`, "60"));
     if (!mins || mins < 1) return;
-    await muteMember(token, m.id, mins); setMsg(`Muted ${m.username ?? m.displayName}`); loadMembers();
+    await muteMember(token, m.id, mins); setMsg(`Muted ${m.username ?? m.displayName}.`); loadMembers();
   }
   const warn = (id: string, name: string) => setWarning(warnQuestion(token, id, name));
   async function unmute(m: Member) { await unmuteMember(token, m.id); loadMembers(); }
-  async function ban(m: Member) { if (!window.confirm(`Ban ${m.username ?? m.displayName}? They lose access to this nest, and invites will not let them back in.`)) return; await banMember(token, m.id); setMsg("Member banned"); loadMembers(); }
-  async function remove(m: Member) { if (!window.confirm(`Remove ${m.username ?? m.displayName} from this nest? They can come back with a new invite.`)) return; try { await removeMember(token, m.id); setMsg("Member removed"); } catch (e) { setMsg(e instanceof Error ? e.message : "Could not remove"); } loadMembers(); }
+  async function ban(m: Member) { if (!window.confirm(`Ban ${m.username ?? m.displayName}? They lose access to this nest, and invites will not let them back in.`)) return; await banMember(token, m.id); setMsg("Member banned."); loadMembers(); }
+  async function remove(m: Member) { if (!window.confirm(`Remove ${m.username ?? m.displayName} from this nest? They can come back with a new invite.`)) return; try { await removeMember(token, m.id); setMsg("Member removed."); } catch (e) { setMsg(errorText(e, "Could not remove")); } loadMembers(); }
   async function unban(m: Member) { await unbanMember(token, m.id); loadMembers(); }
-  async function setRole(m: Member, r: string) { try { const res = await setMemberRole(token, m.id, r); const label = roles.find((x) => x.name === res.role)?.label ?? res.role; setMsg(`${m.username ?? m.displayName} is now ${label}`); loadMembers(); } catch (e) { setMsg(e instanceof Error ? e.message : "Could not change role"); } }
+  async function setRole(m: Member, r: string) { try { const res = await setMemberRole(token, m.id, r); const label = roles.find((x) => x.name === res.role)?.label ?? res.role; setMsg(`${m.username ?? m.displayName} is now ${label}.`); loadMembers(); } catch (e) { setMsg(errorText(e, "Could not change role")); } }
   async function saveRole() {
     if (!editingRole) return;
     try {
       const body = { label: editingRole.label.trim(), color: editingRole.color || null, rank: editingRole.rank, permissions: editingRole.permissions };
       if (editingRole.id) await updateRole(token, editingRole.id, body); else await createRole(token, body);
       setEditingRole(null); setMsg("Role saved."); loadRoles();
-    } catch (e) { setMsg(e instanceof Error ? e.message : "Could not save role"); }
+    } catch (e) { setMsg(errorText(e, "Could not save role")); }
   }
   async function removeRole(r: Role) {
     if (!window.confirm(`Delete the ${r.label} role? Members with it become regular members.`)) return;
-    try { await deleteRole(token, r.id); setMsg("Role deleted."); loadRoles(); loadMembers(); } catch (e) { setMsg(e instanceof Error ? e.message : "Could not delete role"); }
+    try { await deleteRole(token, r.id); setMsg("Role deleted."); loadRoles(); loadMembers(); } catch (e) { setMsg(errorText(e, "Could not delete role")); }
   }
   function togglePerm(key: string) { setEditingRole((er) => er ? { ...er, permissions: er.permissions.includes(key) ? er.permissions.filter((x) => x !== key) : [...er.permissions, key] } : er); }
   async function addW() { const w = newWord.trim(); if (!w) return; await addWord(token, w); setNewWord(""); loadWords(); }
@@ -586,7 +586,7 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
                     )}
                   </div>
                 )}
-                {warned === m.id && <WarningList key={m.warnings} load={() => memberWarnings(token, m.id)} withdraw={(w) => withdrawWarning(token, m.id, w)} onChanged={() => { setMsg("Warning withdrawn"); if (m.warnings === 1) setWarned(""); void loadMembers(); }} />}
+                {warned === m.id && <WarningList key={m.warnings} load={() => memberWarnings(token, m.id)} withdraw={(w) => withdrawWarning(token, m.id, w)} onChanged={() => { setMsg("Warning withdrawn."); if (m.warnings === 1) setWarned(""); void loadMembers(); }} />}
               </li>
             ))}
           </ul>
@@ -676,7 +676,7 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
           <div className="filter-tab">
             <p className="muted small">Members must agree to these rules before they can post. Saving changes asks everyone to agree again. Leave blank to turn the gate off.</p>
             <textarea className="input bio-input" rows={10} value={rulesDraft} onChange={(e) => setRulesDraft(e.target.value)} placeholder="Write the rules of your nest here." />
-            <button className="button" onClick={async () => { try { await setRules(token, rulesDraft); setMsg("Rules saved."); } catch (e) { setMsg(e instanceof Error ? e.message : "Could not save"); } }}>Save rules</button>
+            <button className="button" onClick={async () => { try { await setRules(token, rulesDraft); setMsg("Rules saved."); } catch (e) { setMsg(errorText(e, "Could not save")); } }}>Save rules</button>
           </div>
         )}
         <button className="link center" onClick={onClose}>Close</button>
@@ -753,6 +753,7 @@ export function App() {
   const [collapsedCats, setCollapsedCats] = useState<Record<string, boolean>>({});
 
   const [showSettings, setShowSettings] = useState(false);
+  const [showDevices, setShowDevices] = useState(false);
   const [sDisplay, setSDisplay] = useState("");
   const [sUsername, setSUsername] = useState("");
   const [profile, setProfile] = useState<Profile>({ bio: null, timezone: null });
@@ -1063,7 +1064,7 @@ export function App() {
         void syncNests().then(() => syncChannels(token));
         if (keepaliveRef.current) clearInterval(keepaliveRef.current);
         keepaliveRef.current = setInterval(() => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "presence.ping" } satisfies ClientMessage)); }, 25000);
-      } else if (msg.type === "auth.error") { if (/suspend|banned/i.test(msg.reason)) setBanned(true); setError(msg.reason); localStorage.removeItem("sparrow.token"); everConnectedRef.current = false; clearDrafts(); setUser(null); socket.close(); }
+      } else if (msg.type === "auth.error") { if (/suspend|banned/i.test(msg.reason)) setBanned(true); setError(errorText(null, msg.reason)); localStorage.removeItem("sparrow.token"); everConnectedRef.current = false; clearDrafts(); setUser(null); socket.close(); if (!/suspend|banned/i.test(msg.reason)) { setMode("login"); navigate("/login"); } }
       else if (msg.type === "history") {
         if (msg.channelId !== activeRef.current) return;
         const jump = pendingJump.current;
@@ -1218,7 +1219,7 @@ export function App() {
         setAuthStage(result.enrollRequired ? "enroll" : "mfa");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong");
+      setError(errorText(err, "Something went wrong"));
     } finally {
       setBusy(false);
     }
@@ -1229,7 +1230,7 @@ export function App() {
     if (!email.trim()) return;
     setBusy(true);
     try { await forgotPassword(email.trim()); setForgotSent(true); }
-    catch (err) { setError(err instanceof Error ? err.message : "Something went wrong"); }
+    catch (err) { setError(errorText(err, "Something went wrong")); }
     finally { setBusy(false); }
   }
 
@@ -1238,6 +1239,13 @@ export function App() {
     setVerifyMsg("");
     try { await resendVerification(user.email); setVerifyMsg("Verification email sent."); }
     catch { setVerifyMsg("Could not send right now."); }
+  }
+
+  // Loads the page afresh, so nothing of this account is left for the next person.
+  async function signOut() {
+    try { await logout(tokenRef.current); } catch { /* offline: still forget it here */ }
+    localStorage.removeItem("sparrow.token"); localStorage.removeItem("sparrow.nest"); clearDrafts();
+    window.location.assign("/login");
   }
 
   function applyAuth(result: { token: string; user: AuthUser }, reconnect: boolean) {
@@ -1263,7 +1271,7 @@ export function App() {
     try {
       applyAuth(await changeDisplayName(tokenRef.current, sDisplay.trim()), true);
       setSettingsMsg("Display name updated.");
-    } catch (err) { setSettingsErr(err instanceof Error ? err.message : "Could not update"); }
+    } catch (err) { setSettingsErr(errorText(err, "Could not update")); }
   }
 
   async function saveUsername() {
@@ -1271,7 +1279,7 @@ export function App() {
     try {
       applyAuth(await changeUsername(tokenRef.current, sUsername.trim()), false);
       setSettingsMsg("Username updated.");
-    } catch (err) { setSettingsErr(err instanceof Error ? err.message : "Could not update"); }
+    } catch (err) { setSettingsErr(errorText(err, "Could not update")); }
   }
 
   async function saveProfile() {
@@ -1280,7 +1288,7 @@ export function App() {
       const { profile: next } = await updateProfile(tokenRef.current, { bio: sBio.trim() || null, timezone: sTz.trim() || null });
       setProfile(next);
       setSettingsMsg("Profile saved.");
-    } catch (err) { setSettingsErr(err instanceof Error ? err.message : "Could not update"); }
+    } catch (err) { setSettingsErr(errorText(err, "Could not update")); }
   }
 
   async function openUserProfile(id: string) {
@@ -1321,12 +1329,12 @@ export function App() {
     const v = window.prompt(`Mute ${name} for how many minutes?`, "60");
     if (v === null) return;
     try { await muteMember(tokenRef.current, id, Math.max(1, Math.floor(Number(v) || 60))); setToast(`Muted ${name}.`); }
-    catch (e) { setToast(e instanceof Error ? e.message : "Could not mute."); }
+    catch (e) { setToast(errorText(e, "Could not mute.")); }
   }
   async function ctxBan(id: string, name: string) {
     if (!window.confirm(`Ban ${name}? They lose access to this nest, and invites will not let them back in.`)) return;
     try { await banMember(tokenRef.current, id); setToast(`Banned ${name}.`); }
-    catch (e) { setToast(e instanceof Error ? e.message : "Could not ban."); }
+    catch (e) { setToast(errorText(e, "Could not ban.")); }
   }
 
   function joinChannel(id: string) {
@@ -1357,7 +1365,7 @@ export function App() {
       const { avatarUrl } = await setAvatar(tokenRef.current, id);
       setRoster((prev) => prev.map((r) => (r.id === user?.id ? { ...r, avatarUrl } : r)));
       setSettingsMsg(id ? "Profile picture updated." : "Profile picture removed.");
-    } catch (e) { setSettingsErr(e instanceof Error ? e.message : "Could not update your picture"); }
+    } catch (e) { setSettingsErr(errorText(e, "Could not update your picture")); }
   }
 
   function closeAdd() {
@@ -1383,14 +1391,14 @@ export function App() {
       setNewChStaff(false);
       joinChannel(channel.id);
     } catch (err) {
-      setAddError(err instanceof Error ? err.message : "Could not create channel");
+      setAddError(errorText(err, "Could not create channel"));
     }
   }
 
   async function reportMessage(m: ChatMessage) {
     const reason = window.prompt(`Report this message from ${m.authorName}? Tell staff what is wrong:`);
     if (!reason || !reason.trim()) return;
-    try { await reportContent(tokenRef.current, { messageId: m.id, reason: reason.trim() }); setToast("Thanks, staff have been notified."); }
+    try { await reportContent(tokenRef.current, { messageId: m.id, reason: reason.trim() }); setToast("Thanks. Staff have been notified."); }
     catch { setToast("Could not send the report."); }
   }
 
@@ -1474,12 +1482,12 @@ export function App() {
     return <VerifyWall email={user.email}
       onCheck={async () => { try { const { user: fresh } = await getMe(tokenRef.current); if (fresh.emailVerified) { await enterApp(tokenRef.current, fresh); } else { setToast("Not verified yet. Check your inbox and spam."); } } catch { setToast("Could not check right now."); } }}
       onResend={async () => { try { await resendVerification(user.email); setToast("Verification email sent."); } catch { setToast("Could not send right now."); } }}
-      onLogout={() => { localStorage.removeItem("sparrow.token"); setUser(null); everConnectedRef.current = false; navigate("/login"); }} />;
+      onLogout={() => void signOut()} />;
   }
   if (user && user.emailVerified && rulesRequired && !inAviary) {
     return <RulesGate nest={nest?.name ?? "this nest"} rules={rulesText} others={nests.filter((n) => n.id !== nestId && !n.closed)} onGo={(n) => void enterNest(n)}
       onAgree={async () => { try { await acceptRules(tokenRef.current); setRulesRequired(false); } catch { setToast("Could not record that. Try again."); } }}
-      onLogout={() => { localStorage.removeItem("sparrow.token"); setUser(null); everConnectedRef.current = false; navigate("/login"); }} />;
+      onLogout={() => void signOut()} />;
   }
   if (user && !connected && !everConnectedRef.current && !connectSlow) return <LoadingScreen />;
 
@@ -1818,10 +1826,12 @@ export function App() {
             <button className="button block" onClick={saveProfile}>Save profile</button>
             {settingsMsg && <p className="small">{settingsMsg}</p>}
             {settingsErr && <p className="error small">{settingsErr}</p>}
+            <div className="account-row"><button className="ghost" onClick={() => { setShowSettings(false); setShowDevices(true); }}>Your devices</button><button className="ghost" onClick={() => void signOut()}>Sign out</button></div>
             <button className="link center" onClick={() => setShowSettings(false)}>Close</button>
           </div>
         </div>
       )}
+      {showDevices && <Devices token={tokenRef.current} onClose={() => setShowDevices(false)} />}
       {viewProfile && (
         <div className="modal-backdrop" onClick={() => setViewProfile(null)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>

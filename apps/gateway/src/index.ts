@@ -1,7 +1,7 @@
 import { WebSocketServer, WebSocket } from "ws";
-import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
-  db, client, attachments, auditLog, blockedWords, channels, memberships, messageReactions, messages, readStates, users, workspaces,
+  db, client, attachments, auditLog, blockedWords, channels, memberships, messageReactions, messages, readStates, sessions as signIns, users, workspaces,
   groupReactions, loadAccess, loadMessage, loadMessages, threadSummary, type Access
 } from "@sparrow/db";
 import { verifyToken } from "@sparrow/shared/token";
@@ -29,6 +29,7 @@ process.on("uncaughtException", (err) => console.error("[sparrow] uncaughtExcept
 
 interface Session {
   socket: WebSocket;
+  signIn: string; // row in the sessions table
   userId: string;
   displayName: string;
   nests: Map<string, Access>; // by nest id, including ones they are banned from
@@ -149,8 +150,8 @@ async function automaticCheck(session: Session, channel: Channel, content: strin
   if (!rules || hasPerm(permsIn(session, channel), "manage_messages")) return null;
   const key = `${session.userId}:${channel.workspaceId}`;
   const reason = rules.links && hasLink(content) ? "links are not allowed in this nest"
-    : rules.caps && isShouting(content) ? "that is mostly capitals, please write it without shouting"
-    : rules.spam && !editing && guard.isSpam(key, content) ? "that looks like spam, wait a moment before sending more"
+    : rules.caps && isShouting(content) ? "that is mostly capitals. Please write it without shouting"
+    : rules.spam && !editing && guard.isSpam(key, content) ? "that looks like spam. Wait a moment before sending more"
     : null;
   if (!reason || !rules.muteMinutes || !guard.strike(key)) return reason;
   await db.update(memberships).set({ mutedUntil: new Date(Date.now() + rules.muteMinutes * 60_000) }).where(and(eq(memberships.userId, session.userId), eq(memberships.workspaceId, channel.workspaceId)));
@@ -230,7 +231,7 @@ async function handleSend(session: Session, msg: Extract<ClientMessage, { type: 
 
   const channel = await channelById(msg.channelId);
   if (!channel || !canSee(session, channel)) return refuse("that channel is not available");
-  if (!mayPost(session, channel)) return refuse(channel.postRoles ? "only some roles can post in this channel" : "this is an announcement channel, only staff can post");
+  if (!mayPost(session, channel)) return refuse(channel.postRoles ? "only some roles can post in this channel" : "this is an announcement channel. Only staff can post");
   const block = await postingBlock(session, channel.workspaceId);
   if (block) return refuse(block);
   if (isBlocked(content, channel.workspaceId)) return refuse("your message contains a word that is not allowed here");
@@ -251,7 +252,7 @@ async function handleSend(session: Session, msg: Extract<ClientMessage, { type: 
   if (channel.slowModeSeconds > 0 && !hasPerm(permsIn(session, channel), "manage_messages")) {
     const key = `${session.userId}:${channel.id}`;
     const waitMs = channel.slowModeSeconds * 1000 - (Date.now() - (lastSend.get(key) ?? 0));
-    if (waitMs > 0) return refuse(`slow mode is on, wait ${Math.ceil(waitMs / 1000)}s`);
+    if (waitMs > 0) return refuse(`slow mode is on. Wait ${Math.ceil(waitMs / 1000)} more second${waitMs > 1000 ? "s" : ""}`);
     lastSend.set(key, Date.now());
   }
 
@@ -277,7 +278,7 @@ async function handleSend(session: Session, msg: Extract<ClientMessage, { type: 
     });
   } catch (err) {
     console.error("[sparrow] failed to save message", err);
-    return refuse(err instanceof Error && err.message === "attachment unavailable" ? "an attachment is no longer available, please add it again" : "could not send message");
+    return refuse(err instanceof Error && err.message === "attachment unavailable" ? "an attachment is no longer available. Please add it again" : "could not send message");
   }
   await deliver(channel, id, session, pings.ids, nonce);
 }
@@ -374,6 +375,7 @@ export async function onBusEvent(event: BusEvent): Promise<void> {
   switch (event.type) {
     case "roster": return broadcast({ type: "roster.changed" });
     case "settings": return refreshSettings();
+    case "sessions": return dropEnded(event.userId);
     case "message.removed": return toChannel(event.channelId, { type: "message.deleted", channelId: event.channelId, messageId: event.messageId });
     case "thread": {
       const thread = await threadSummary(event.messageId);
@@ -428,21 +430,36 @@ async function leaveHidden(): Promise<void> {
   }
 }
 
+// Close connections whose sign-in was ended or has run out.
+async function dropEnded(only?: string): Promise<void> {
+  const mine = [...sessions.values()].filter((s) => !only || s.userId === only);
+  if (!mine.length) return;
+  const rows = await db.select({ id: signIns.id }).from(signIns).where(and(inArray(signIns.id, [...new Set(mine.map((s) => s.signIn))]), gt(signIns.expiresAt, new Date())));
+  const live = new Set(rows.map((r) => r.id));
+  const ended = mine.filter((s) => !live.has(s.signIn));
+  for (const s of ended) { sessions.delete(s.socket); send(s.socket, { type: "auth.error", reason: "you have been signed out on this device" }); s.socket.close(); }
+  if (ended.length) broadcastPresence();
+}
+
 async function authenticate(socket: WebSocket, token: unknown): Promise<void> {
   const fail = (reason: string) => { send(socket, { type: "auth.error", reason }); socket.close(); };
   const payload = typeof token === "string" ? verifyToken(token, SECRET) : null;
   // A "mfa" token only proves the password was right. It must never open a session.
-  if (!payload || payload.scope) return fail("invalid or expired token");
+  if (!payload || payload.scope || !payload.sid || !UUID.test(payload.sid)) return fail("please sign in again");
+  const [signIn] = await db.select({ id: signIns.id }).from(signIns).where(and(eq(signIns.id, payload.sid), eq(signIns.userId, payload.userId), gt(signIns.expiresAt, new Date())));
+  if (!signIn) return fail("please sign in again");
   const [u] = await db.select().from(users).where(eq(users.id, payload.userId));
   if (!u) return fail("account not found");
   if (u.banned) return fail("this account has been suspended");
   const nests = new Map((await loadAccess({ userIds: [u.id] })).map((n) => [n.workspaceId, n]));
   const status = PRESENCE_STATUSES.includes(u.status as PresenceStatus) ? (u.status as PresenceStatus) : "online";
-  const session: Session = { socket, userId: u.id, displayName: u.displayName, nests, status, customStatus: u.customStatus, idle: false, channelId: null };
+  const session: Session = { socket, signIn: signIn.id, userId: u.id, displayName: u.displayName, nests, status, customStatus: u.customStatus, idle: false, channelId: null };
   if (socket.readyState !== WebSocket.OPEN) return;
   sessions.set(socket, session);
   // Something may have changed while that was loading and this session was not listed yet.
   await refreshAccess(u.id);
+  await dropEnded(u.id);
+  if (!sessions.has(socket)) return;
   send(socket, { type: "auth.ok", userId: u.id, displayName: u.displayName, status, customStatus: u.customStatus });
   broadcastPresence();
   void maybeWelcome(session);
@@ -475,7 +492,7 @@ wss.on("connection", (socket) => {
 });
 
 void refreshSettings();
-setInterval(() => void refreshSettings().then(() => { guard.sweep(); return leaveHidden(); }).catch((err) => console.error("[sparrow] refresh failed", err)), 20_000).unref();
+setInterval(() => void refreshSettings().then(() => { guard.sweep(); return leaveHidden(); }).then(() => dropEnded()).catch((err) => console.error("[sparrow] refresh failed", err)), 20_000).unref();
 if (process.env.SPARROW_NO_LISTEN !== "1") {
   client.listen(BUS_CHANNEL, (payload) => {
     try { void onBusEvent(JSON.parse(payload) as BusEvent).catch((err) => console.error("[sparrow] event failed", err)); }

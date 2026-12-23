@@ -125,6 +125,16 @@ export const messages = pgTable("messages", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 
+// One row per sign-in. Deleting it signs that device out.
+export const sessions = pgTable("sessions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  device: text("device").notNull(), // "Chrome on Windows"
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull()
+});
+
 // Short-lived tokens for email verification and password reset.
 export const emailTokens = pgTable("email_tokens", {
   token: text("token").primaryKey(),

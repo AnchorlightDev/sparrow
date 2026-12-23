@@ -13,6 +13,7 @@ import { UUID, accessOf, appRoleOf, audit, guardTarget, homeNest, loadNest, name
 import { registerAviary } from "./aviary.js";
 import { registerCommunity } from "./community.js";
 import { ensureHomeNest, registerNests } from "./nests.js";
+import { endAllSessions, registerSessions, renewSession, startSession } from "./sessions.js";
 import { registerWarnings } from "./warnings.js";
 import { env } from "./env.js";
 import { hashPassword, verifyPassword } from "./auth.js";
@@ -23,7 +24,6 @@ import { generateSecret, verifyTotp, otpauthURL, sha256, recoveryCode, emailCode
 const app = Fastify({ logger: true });
 await app.register(cors, { origin: true });
 
-const WEEK = 7 * 24 * 60 * 60 * 1000;
 const COOLDOWN = 30 * 24 * 60 * 60 * 1000;
 const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
 const VERIFY_TTL = 24 * 60 * 60 * 1000;
@@ -33,10 +33,6 @@ const EMAIL_CODE_TTL = 10 * 60 * 1000;
 
 function normalize(u: string): string {
   return (u ?? "").trim().toLowerCase();
-}
-
-function issue(user: { id: string; displayName: string }): string {
-  return signToken({ userId: user.id, displayName: user.displayName, exp: Date.now() + WEEK }, env.TOKEN_SECRET);
 }
 
 function publicUser(u: { id: string; email: string; username: string | null; displayName: string; emailVerified?: boolean; appRole?: string }): User {
@@ -76,15 +72,18 @@ async function sendReset(user: { id: string; email: string }): Promise<void> {
 }
 
 
-function signMfaToken(user: { id: string; displayName: string }): string {
-  return signToken({ userId: user.id, displayName: user.displayName, exp: Date.now() + MFA_TTL, scope: "mfa" }, env.TOKEN_SECRET);
+// Ties a half-finished sign-in to the password it used, so a reset cancels it.
+const passwordMark = (user: { passwordHash: string }) => sha256(`${env.TOKEN_SECRET}:${user.passwordHash}`);
+
+function signMfaToken(user: { id: string; displayName: string; passwordHash: string }): string {
+  return signToken({ userId: user.id, displayName: user.displayName, exp: Date.now() + MFA_TTL, scope: "mfa", pw: passwordMark(user) }, env.TOKEN_SECRET);
 }
 
 async function userFromMfa(token: string | undefined) {
   const payload = verifyToken(token ?? "", env.TOKEN_SECRET);
   if (!payload || payload.scope !== "mfa") return null;
   const [u] = await db.select().from(users).where(eq(users.id, payload.userId));
-  return u ?? null;
+  return u && payload.pw === passwordMark(u) ? u : null;
 }
 
 const memberRow = (workspaceId: string, id: string) => and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, id));
@@ -173,14 +172,16 @@ app.post("/auth/reset-password", async (req, reply) => {
   const valid = row && !row.usedAt && row.expiresAt.getTime() > Date.now();
   if (!valid) return reply.code(400).send({ error: "this reset link is invalid or has expired" });
   await db.update(users).set({ passwordHash: hashPassword(password), emailVerified: true }).where(eq(users.id, row.userId));
-  await db.update(emailTokens).set({ usedAt: new Date() }).where(eq(emailTokens.token, token));
+  // Spend every reset link they have, and sign out everyone who was using the account.
+  await db.update(emailTokens).set({ usedAt: new Date() }).where(and(eq(emailTokens.userId, row.userId), eq(emailTokens.type, "reset")));
+  await endAllSessions(row.userId);
   return { ok: true };
 });
 
 app.post("/auth/mfa/setup", async (req, reply) => {
   const { mfaToken } = (req.body ?? {}) as Record<string, string>;
   const user = await userFromMfa(mfaToken);
-  if (!user) return reply.code(401).send({ error: "your session expired, please sign in again" });
+  if (!user) return reply.code(401).send({ error: "your session expired. Please sign in again" });
   if (user.mfaEnabled) return reply.code(400).send({ error: "two-factor is already set up" });
   const secret = generateSecret();
   await db.update(users).set({ mfaSecret: secret }).where(eq(users.id, user.id));
@@ -190,20 +191,20 @@ app.post("/auth/mfa/setup", async (req, reply) => {
 app.post("/auth/mfa/enable", async (req, reply) => {
   const { mfaToken, code } = (req.body ?? {}) as Record<string, string>;
   const user = await userFromMfa(mfaToken);
-  if (!user) return reply.code(401).send({ error: "your session expired, please sign in again" });
+  if (!user) return reply.code(401).send({ error: "your session expired. Please sign in again" });
   if (!user.mfaSecret) return reply.code(400).send({ error: "start setup first" });
-  if (!verifyTotp(user.mfaSecret, code ?? "")) return reply.code(400).send({ error: "that code did not match, check your app and try again" });
+  if (!verifyTotp(user.mfaSecret, code ?? "")) return reply.code(400).send({ error: "that code did not match. Check your app and try again" });
   await db.update(users).set({ mfaEnabled: true, mfaEnrolledAt: new Date() }).where(eq(users.id, user.id));
   await db.delete(mfaRecoveryCodes).where(eq(mfaRecoveryCodes.userId, user.id));
   const codes = Array.from({ length: 10 }, () => recoveryCode());
   await db.insert(mfaRecoveryCodes).values(codes.map((c) => ({ userId: user.id, codeHash: sha256(c) })));
-  return { token: issue(user), user: publicUser(user), recoveryCodes: codes };
+  return { token: await startSession(req, user), user: publicUser(user), recoveryCodes: codes };
 });
 
 app.post("/auth/mfa/email-code", async (req, reply) => {
   const { mfaToken } = (req.body ?? {}) as Record<string, string>;
   const user = await userFromMfa(mfaToken);
-  if (!user) return reply.code(401).send({ error: "your session expired, please sign in again" });
+  if (!user) return reply.code(401).send({ error: "your session expired. Please sign in again" });
   await db.delete(mfaEmailCodes).where(eq(mfaEmailCodes.userId, user.id));
   const code = emailCode();
   await db.insert(mfaEmailCodes).values({ userId: user.id, codeHash: sha256(code), expiresAt: new Date(Date.now() + EMAIL_CODE_TTL) });
@@ -215,7 +216,7 @@ app.post("/auth/mfa/email-code", async (req, reply) => {
 app.post("/auth/mfa/verify", async (req, reply) => {
   const { mfaToken, method, code } = (req.body ?? {}) as Record<string, string>;
   const user = await userFromMfa(mfaToken);
-  if (!user) return reply.code(401).send({ error: "your session expired, please sign in again" });
+  if (!user) return reply.code(401).send({ error: "your session expired. Please sign in again" });
   if (!user.mfaEnabled || !user.mfaSecret) return reply.code(400).send({ error: "two-factor is not set up" });
   const value = (code ?? "").trim();
   let ok = false;
@@ -233,7 +234,7 @@ app.post("/auth/mfa/verify", async (req, reply) => {
     ok = verifyTotp(user.mfaSecret, value);
   }
   if (!ok) return reply.code(400).send({ error: "that code did not match" });
-  return { token: issue(user), user: publicUser(user) };
+  return { token: await startSession(req, user), user: publicUser(user) };
 });
 
 app.get("/me", { preHandler: requireAuth }, async (req, reply) => {
@@ -281,7 +282,7 @@ app.patch("/me/display-name", { preHandler: requireVerified }, async (req, reply
   if (!name) return reply.code(400).send({ error: "display name required" });
   const [updated] = await db.update(users).set({ displayName: name }).where(eq(users.id, user.userId)).returning();
   await publish({ type: "user", userId: user.userId });
-  return { token: issue(updated!), user: publicUser(updated!) };
+  return { token: await renewSession(req, updated!), user: publicUser(updated!) };
 });
 
 app.patch("/me/profile", { preHandler: requireVerified }, async (req, reply) => {
@@ -337,7 +338,7 @@ app.patch("/me/username", { preHandler: requireVerified }, async (req, reply) =>
 
   const [updated] = await db.update(users).set({ username: uname, usernameChangedAt: new Date() }).where(eq(users.id, current.id)).returning();
   await publish({ type: "user", userId: user.userId });
-  return { token: issue(updated!), user: publicUser(updated!) };
+  return { token: await renewSession(req, updated!), user: publicUser(updated!) };
 });
 
 app.post("/reports", { preHandler: requireVerified }, async (req, reply) => {
@@ -610,6 +611,7 @@ registerNests(app);
 registerCommunity(app);
 registerAviary(app);
 registerWarnings(app);
+registerSessions(app);
 
 async function bootstrap() {
   const home = await ensureHomeNest();

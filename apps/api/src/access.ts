@@ -1,7 +1,7 @@
 // Who is asking, which nest they are asking about, and what they may do there.
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { eq } from "drizzle-orm";
-import { db, accessTo, auditLog, users, workspaces, type Access } from "@sparrow/db";
+import { and, eq, gt } from "drizzle-orm";
+import { db, accessTo, auditLog, sessions, users, workspaces, type Access } from "@sparrow/db";
 import { appRank, hasPerm, isStaff, type AppRole } from "@sparrow/shared";
 import { verifyToken, type TokenPayload } from "@sparrow/shared/token";
 import { env } from "./env.js";
@@ -11,6 +11,7 @@ export const HOME_SLUG = "main";
 
 type Req = FastifyRequest & { user: TokenPayload; access?: Access; appRole?: string };
 export const userId = (req: FastifyRequest) => (req as Req).user.userId;
+export const sessionId = (req: FastifyRequest) => (req as Req).user.sid!;
 export const accessOf = (req: FastifyRequest) => (req as Req).access!;
 export const appRoleOf = (req: FastifyRequest) => (req as Req).appRole ?? "member";
 export const params = (req: FastifyRequest) => req.params as Record<string, string>;
@@ -21,10 +22,12 @@ export const cleanText = (v: unknown, max: number) => (typeof v === "string" ? v
 export async function requireAuth(req: FastifyRequest, reply: FastifyReply): Promise<void> {
   const header = req.headers.authorization;
   const payload = header?.startsWith("Bearer ") ? verifyToken(header.slice(7), env.TOKEN_SECRET) : null;
-  if (!payload || payload.scope) { await reply.code(401).send({ error: "unauthorized" }); return; }
-  const [account] = await db.select({ banned: users.banned, appRole: users.appRole }).from(users).where(eq(users.id, payload.userId));
+  if (!payload || payload.scope || !payload.sid || !UUID.test(payload.sid)) { await reply.code(401).send({ error: "unauthorized" }); return; }
+  const [account] = await db.select({ banned: users.banned, appRole: users.appRole, seen: sessions.lastSeenAt }).from(sessions).innerJoin(users, eq(sessions.userId, users.id))
+    .where(and(eq(sessions.id, payload.sid), eq(sessions.userId, payload.userId), gt(sessions.expiresAt, new Date())));
   if (!account) { await reply.code(401).send({ error: "unauthorized" }); return; }
   if (account.banned) { await reply.code(403).send({ error: "this account has been suspended" }); return; }
+  if (Date.now() - account.seen.getTime() > 5 * 60_000) await db.update(sessions).set({ lastSeenAt: new Date() }).where(eq(sessions.id, payload.sid));
   (req as Req).user = payload;
   (req as Req).appRole = account.appRole;
 }
