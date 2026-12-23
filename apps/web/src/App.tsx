@@ -10,7 +10,7 @@ import { forgetToken, untilAnswered } from "./session";
 import { MessageList } from "./MessageList";
 import { CategoryDialog, CreateChannel } from "./Channels";
 import { deviceZone, zoneGroups, zoneLabel } from "./timezones";
-import { AuditLog, AutoModSettings, ChannelSettings, Devices, MemberPanel, PinsPopover, QuickSwitcher, SearchDialog, StatusPicker, ThreadDialog, WarningList, WarningNotice, errorText } from "./Panels";
+import { AuditLog, ChannelSettings, Devices, MemberPanel, Modules, PinsPopover, QuickSwitcher, SearchDialog, StatusPicker, ThreadDialog, WarningList, WarningNotice, errorText } from "./Panels";
 import { Ask, Aviary, type Question } from "./Aviary";
 import { AddNest, InviteDialog, NestRail, NestSettings, NoNest } from "./Nests";
 import { NotificationsDialog } from "./Notifications";
@@ -594,7 +594,7 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
           <button className={tab === "members" ? "active" : ""} onClick={() => setTab("members")}>Members</button>
           {can("manage_roles") && <button className={tab === "roles" ? "active" : ""} onClick={() => setTab("roles")}>Roles</button>}
           {can("view_analytics") && <button className={tab === "stats" ? "active" : ""} onClick={() => setTab("stats")}>Analytics</button>}
-          {can("manage_words") && <button className={tab === "filter" ? "active" : ""} onClick={() => setTab("filter")}>Filter</button>}
+          {can("manage_words") && <button className={tab === "filter" ? "active" : ""} onClick={() => setTab("filter")}>Modules</button>}
           {can("manage_rules") && <button className={tab === "rules" ? "active" : ""} onClick={() => setTab("rules")}>Rules</button>}
           {can("view_audit_log") && <button className={tab === "audit" ? "active" : ""} onClick={() => setTab("audit")}>Audit log</button>}
         </div>
@@ -717,18 +717,17 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
         )}
         {tab === "filter" && (
           <div className="filter-tab">
-            <AutoModSettings token={token} />
-            <h4 className="stats-h">Blocked words</h4>
-            <p className="muted small">Messages containing these words are blocked in this nest. Whole-word, case-insensitive.</p>
+            <Modules token={token}>
             <div className="field"><label htmlFor="sp-new-word">Word to block</label><div className="inline">
               <input id="sp-new-word" className="input" value={newWord} onChange={(e) => setNewWord(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addW()} />
               <button className="button" onClick={addW}>Add</button>
             </div></div>
-            {words.length === 0 ? <p className="muted small">No blocked words yet.</p> : (
+            {words.length === 0 ? <p className="muted small">You have not added any words yet.</p> : (
               <ul className="word-list">
                 {words.map((w) => (<li key={w.id}><span>{w.word}</span><button className="msg-act danger" onClick={() => removeW(w.id)}>Remove</button></li>))}
               </ul>
             )}
+            </Modules>
           </div>
         )}
 
@@ -1483,7 +1482,7 @@ export function App() {
     setSDisplay(user?.displayName ?? "");
     setSUsername(user?.username ?? "");
     setSBio(profile.bio ?? "");
-    setSTz(profile.timezone ?? deviceZone()); // "" means they chose not to show one
+    setSTz(profile.timezone ?? ""); // empty is no time zone, and only they can add one
     setSettingsMsg("");
     setSettingsErr("");
     setShowSettings(true);
@@ -2066,15 +2065,14 @@ export function App() {
               </div>
               <p className="muted small">Changeable once every 30 days. When you change it, your old username is locked for 30 days.</p>
             </label>
-            <label className="field">
-              <span>Time zone, shown on your profile</span>
-              <select className="input" value={sTz} onChange={(e) => setSTz(e.target.value)}>
-                <option value="">Do not show</option>
+            <div className="field">
+              <label className="check-row"><input type="checkbox" checked={!!sTz} onChange={(e) => setSTz(e.target.checked ? deviceZone() : "")} />Show my time zone on my profile</label>
+              {sTz ? <select className="input" aria-label="Time zone" value={sTz} onChange={(e) => setSTz(e.target.value)}>
                 <optgroup label="This device"><option value={deviceZone()}>{zoneLabel(deviceZone())}</option></optgroup>
                 {sTz && sTz !== deviceZone() && !zoneGroups().some((g) => g.zones.some((z) => z.zone === sTz)) && <option value={sTz}>{zoneLabel(sTz)}</option>}
                 {zoneGroups().map((g) => <optgroup key={g.region} label={g.region}>{g.zones.filter((z) => z.zone !== deviceZone()).map((z) => <option key={z.zone} value={z.zone}>{z.label}</option>)}</optgroup>)}
-              </select>
-            </label>
+              </select> : <p className="muted small">{profile.timezone ? "Save your profile to remove it from Sparrow." : "Sparrow does not keep a time zone for you."}</p>}
+            </div>
             <label className="field">
               <span className="field-top">About you<span className="field-count">{sBio.length}/300</span></span>
               <textarea className="input bio-input" value={sBio} onChange={(e) => setSBio(e.target.value)} maxLength={300} rows={3} />

@@ -169,12 +169,30 @@ async function login(who: string) {
 
     it("checks links, shouting and spam in the nests that ask for it, and mutes people who keep going", async () => {
       const set = async (rules: unknown, who = "ada") => { const r = await call("PUT", "/admin/automod", who, rules, id.nest); await gateway.onBusEvent({ type: "settings" }); return r; };
-      expect((await call("GET", "/admin/automod", "ada", undefined, id.nest)).json.automod).toEqual({ links: false, caps: false, spam: false, muteMinutes: 0 });
+      expect((await call("GET", "/admin/automod", "ada", undefined, id.nest)).json.automod).toMatchObject({ words: true, starterWords: true, links: true, linkMode: "listed", caps: false, spam: false, muteMinutes: 0 });
       expect((await set({ links: true }, "bob")).status).toBe(403);
       const bob = await login("bob"), ada = await login("ada");
       await bob.join(id.general);
       const fine = await bob.say(id.general, "look at https://example.com");
       expect(fine.type).toBe("message.new");
+
+      // On from the start: the starter words, and sites that track people.
+      expect((await bob.say(id.general, "just kys")).reason).toMatch(/word that is not allowed/);
+      expect((await bob.say(id.general, "what a l0ad of sh1t")).reason).toMatch(/word that is not allowed/);
+      await set({ linkMode: "listed", swearing: false });
+      expect((await bob.say(id.general, "what a l0ad of sh1t")).type).toBe("message.new");
+      await set({});
+      expect((await call("POST", "/events", "ada", { title: "kys night", startsAt: new Date(Date.now() + 86_400_000).toISOString() }, id.nest)).json.error).toMatch(/word or link that is not allowed/);
+      expect((await bob.say(id.general, "https://grabify.link/abc")).reason).toMatch(/that site/);
+      await set({ linkMode: "listed", words: false, blockedSites: ["https://www.bad.example/x"] });
+      expect((await bob.say(id.general, "just kys")).type).toBe("message.new");
+      expect((await bob.say(id.general, "a badger")).type).toBe("message.new"); // the nest's own word, too
+      expect((await bob.say(id.general, "see bad.example/page")).reason).toMatch(/that site/);
+      await set({ linkMode: "listed", links: false });
+      expect((await bob.say(id.general, "https://grabify.link/def")).type).toBe("message.new");
+      await set({ linkMode: "all", allowedSites: ["good.example"] });
+      expect((await bob.say(id.general, "https://good.example/a")).type).toBe("message.new");
+      expect((await bob.say(id.general, "https://example.com/a")).reason).toMatch(/only links to some sites/);
 
       await set({ links: true, caps: true, spam: true, muteMinutes: 0 });
       expect((await bob.say(id.general, "look at https://example.com/2")).reason).toMatch(/links/);
@@ -526,7 +544,7 @@ async function login(who: string) {
         ["POST", `/aviary/nests/${id.nest}/members/${id.bob}/ban`], ["GET", `/aviary/channels/${id.general}/messages`], ["DELETE", `/aviary/messages/${id.bob}`],
         ["GET", "/aviary/reports"], ["POST", `/aviary/reports/${id.bob}/resolve`], ["GET", "/aviary/people"], ["GET", `/aviary/people/${id.bob}/nests`],
         ["POST", `/aviary/people/${id.bob}/suspend`], ["POST", `/aviary/people/${id.bob}/restore`], ["POST", `/aviary/people/${id.bob}/mute`], ["POST", `/aviary/people/${id.bob}/clear-pictures`], ["POST", `/aviary/people/${id.bob}/premium`], ["POST", `/aviary/people/${id.bob}/role`],
-        ["GET", "/aviary/words"], ["POST", "/aviary/words"], ["DELETE", `/aviary/words/${id.bob}`], ["GET", "/aviary/log"]
+        ["GET", "/aviary/words"], ["POST", "/aviary/words"], ["DELETE", `/aviary/words/${id.bob}`], ["POST", "/aviary/sites"], ["DELETE", "/aviary/sites/bad.example"], ["PUT", "/aviary/built-in"], ["GET", "/aviary/log"]
       ];
       for (const [method, url] of routes) expect((await call(method, url, "ada", method === "GET" ? undefined : {})).status, `${method} ${url}`).toBe(403);
       for (const [method, url] of [["POST", `/aviary/nests/${id.nest}/owner`], ["DELETE", `/aviary/nests/${id.nest}`], ["POST", `/aviary/people/${id.bob}/role`]] as const) {
@@ -693,6 +711,34 @@ async function login(who: string) {
       const ada = await login("ada");
       for (const ch of [id.general, id.homeGeneral]) expect((await ada.say(ch, "a wombat")).reason).toMatch(/not allowed/);
       expect((await call("GET", "/admin/words", "ada", undefined, id.nest)).json.words.map((w: any) => w.word)).toEqual(["badger"]);
+    });
+
+    it("keeps a system list of sites, and can allow built-in entries, for every nest", async () => {
+      const change = async (method: string, path: string, body?: unknown) => { const r = await call(method, `/aviary${path}`, "warden", body); await gateway.onBusEvent({ type: "settings" }); return r; };
+      const list = async () => (await call("GET", "/aviary/words", "warden")).json.list;
+      const ada = await login("ada"); // she owns the nest, so its own link filter does not apply to her
+      expect((await change("POST", "/sites", { site: "nope" })).status).toBe(400);
+      await Promise.all([change("POST", "/sites", { site: "https://www.Awful.example/page" }), change("POST", "/sites", { site: "worse.example" })]);
+      expect((await list()).sites).toEqual(["awful.example", "worse.example"]);
+      const saved = await call("PUT", "/admin/automod", "ada", { linkMode: "listed", links: false, words: false }, id.nest);
+      expect(saved.status).toBe(200);
+      await gateway.onBusEvent({ type: "settings" });
+      for (const ch of [id.general, id.homeGeneral]) expect((await ada.say(ch, "see awful.example/1")).reason).toMatch(/not allowed on Sparrow/);
+      expect((await call("POST", "/events", "ada", { title: "Game night", place: "https://awful.example", startsAt: new Date(Date.now() + 86_400_000).toISOString() }, id.nest)).json.error).toMatch(/not allowed/);
+      await change("DELETE", "/sites/awful.example");
+      expect((await ada.say(id.general, "see awful.example/2")).type).toBe("message.new");
+
+      await call("PUT", "/admin/automod", "ada", { linkMode: "listed" }, id.nest);
+      await gateway.onBusEvent({ type: "settings" });
+      expect((await ada.say(id.general, "bollocks")).reason).toMatch(/not allowed/);
+      expect((await change("PUT", "/built-in", { entry: "bollocks", blocked: false })).status).toBe(200);
+      expect((await ada.say(id.general, "bollocks")).type).toBe("message.new");
+      await change("PUT", "/built-in", { entry: "bollocks", blocked: true });
+      expect((await ada.say(id.general, "bollocks")).reason).toMatch(/not allowed/);
+      expect((await change("PUT", "/built-in", { entry: "teapot", blocked: false })).status).toBe(400);
+      expect((await list()).allowed).toEqual([]);
+      await change("DELETE", "/sites/worse.example");
+      expect((await call("GET", "/aviary/log", "warden")).json.entries.map((e: any) => e.action)).toEqual(expect.arrayContaining(["filter.add", "filter.remove", "filter.allow", "filter.block"]));
     });
 
     it("hands over and deletes nests, keeping the reports", async () => {

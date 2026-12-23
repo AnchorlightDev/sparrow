@@ -14,6 +14,9 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 - A proper report form with reasons to pick from, and you can report a person as well as a message.
 - Sign-in security, in your profile: turn two-factor on, switch between email and an app, move to a new app, or get new recovery codes. It asks for your password, and emails you when something changes.
 - An email when a device you have not used before signs in to your account.
+- Modules, in the staff tools of each nest: switch the word filter, link filter, shouting and spam checks on or off, each with its own settings.
+- The word and link filters are on in every nest unless its staff turn them off. The word filter comes with a list of slurs and a list of swear words, each with its own switch, and catches disguised spellings such as numbers for letters. It all runs on your own server. The link filter blocks sites that secretly record where people are, plus any the nest adds, or every link except to allowed sites.
+- The Aviary's word filter is now the System list: words and sites blocked in every nest, and Sparrow's built-in lists, where any entry can be allowed everywhere.
 - Too many wrong passwords stops more guesses for 15 minutes. Devices you have used before are counted on their own, so a stranger guessing cannot lock you out of them.
 
 ### Changed
@@ -22,6 +25,7 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 - A new look, in forest greens or on warm paper. Your nests and your picture sit in a bar along the top, channels are a list of conversations that shows the latest message in each, and your own messages are on the right.
 - On phones, that list is a screen of its own, and the back button takes you to it.
 - Your profile, status, and light or dark colours are in one menu, behind your picture. Threads, pinned messages and channel settings are in one menu too.
+- Your time zone is only on your profile if you turn it on, and turning it off removes it from Sparrow. Before, saving your profile added the one your device uses.
 - Premium is now called Songbird.
 - Messages can be up to 1,000 words, or 3,000 with Songbird. The limit was 4,000 characters.
 - On phones, a longer message gets the full width of the screen, with the buttons underneath.

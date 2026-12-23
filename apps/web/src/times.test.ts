@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agoOf, timeOf } from "./ui";
+import { agoOf, timeOf } from "./text";
 
 describe("times in the list of conversations", () => {
   it("gets shorter detail the further back it was", () => {

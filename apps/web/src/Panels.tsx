@@ -1,6 +1,6 @@
 import { errorText } from "./text";
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { AUTOMOD_MUTES, type AutoMod, type PresenceEntry, type PresenceStatus } from "@sparrow/shared";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode, useId } from "react";
+import { AUTOMOD_MUTES, MAX_SITES, cleanSite, type AutoMod, type PresenceEntry, type PresenceStatus } from "@sparrow/shared";
 import { adminAudit, endOtherSignIns, endSignIn, listSignIns, getAutoMod, getRoles, saveAutoMod, channelPins, deleteChannel, searchMessages, updateChannel, type AuditEntry, type Channel, type PinnedMessage, type Role, type RosterMember, type SearchResult, type SignIn, type PendingWarning, type Warning } from "./api";
 import { CategoryPicker } from "./Channels";
 import { Avatar, STATUS_LABEL, roleStyle, whenOf } from "./ui";
@@ -249,10 +249,10 @@ export function PinsPopover({ token, channelId, name, onOpen, onClose }: { token
 export const ACTIONS: Record<string, string> = {
   "nest.create": "started", "nest.update": "changed the settings of", "nest.owner": "handed over", "nest.close": "closed", "nest.reopen": "reopened", "nest.delete": "deleted the nest",
   "invite.create": "made an invite link", "invite.cancel": "cancelled an invite link", "member.remove": "removed", "message.delete": "removed a message by", "emoji.remove": "removed", "event.create": "created the event", "event.update": "changed the event", "event.cancel": "cancelled the event", "event.remove": "removed the event", "channel.read": "read",
-  "person.suspend": "suspended", "person.restore": "restored", "person.pictures": "removed the pictures of", "person.premium": "gave Songbird to", "person.unpremium": "ended Songbird for", "person.mute": "muted everywhere", "person.unmute": "unmuted everywhere", "automod.mute": "muted", "automod.update": "changed automatic moderation", "person.warn": "warned", "person.unwarn": "withdrew a warning for", "member.warn": "warned", "member.unwarn": "withdrew a warning for", "person.role": "changed the Aviary role of", "settings.nests": "changed the settings",
+  "person.suspend": "suspended", "person.restore": "restored", "person.pictures": "removed the pictures of", "person.premium": "gave Songbird to", "person.unpremium": "ended Songbird for", "person.mute": "muted everywhere", "person.unmute": "unmuted everywhere", "automod.mute": "muted", "automod.update": "changed the modules", "person.warn": "warned", "person.unwarn": "withdrew a warning for", "member.warn": "warned", "member.unwarn": "withdrew a warning for", "person.role": "changed the Aviary role of", "settings.nests": "changed the settings",
   "category.create": "created the category", "category.update": "changed the category", "category.delete": "deleted the category", "channel.create": "created", "channel.update": "changed", "channel.delete": "deleted", "member.ban": "banned", "member.unban": "unbanned", "member.mute": "muted", "member.unmute": "unmuted",
   "member.role": "changed the role of", "role.create": "created the role", "role.update": "changed the role", "role.delete": "deleted the role",
-  "filter.add": "added to the word filter:", "filter.remove": "removed from the word filter:", "rules.update": "updated the community rules", "report.resolve": "resolved a report"
+  "filter.add": "blocked", "filter.remove": "removed from the blocked list:", "filter.allow": "allowed everywhere:", "filter.block": "blocked again everywhere:", "rules.update": "updated the community rules", "report.resolve": "resolved a report"
 };
 export function AuditLog({ token }: { token: string }) {
   const [rows, setRows] = useState<AuditEntry[] | null>(null);
@@ -264,32 +264,75 @@ export function AuditLog({ token }: { token: string }) {
   return <ul className="audit-list">{rows.map((r) => <li key={r.id}><span><strong>{r.actorName}</strong> {ACTIONS[r.action] ?? r.action} {r.target}{r.detail && <span className="muted"> ({r.detail})</span>}</span><time className="muted small">{whenOf(r.createdAt)}</time></li>)}</ul>;
 }
 
-const CHECKS = [
-  ["links", "Block links", "Messages containing web addresses."],
-  ["caps", "Block shouting", "Messages written mostly in capitals."],
-  ["spam", "Block spam", "More than 5 messages in 5 seconds, or the same message more than 3 times in a minute."]
-] as const;
 const muteLabel = (m: number) => (!m ? "Do not mute" : m < 60 ? `Mute for ${m} minutes` : m === 60 ? "Mute for 1 hour" : `Mute for ${m / 60} hours`);
 
-export function AutoModSettings({ token }: { token: string }) {
+// One module: a switch, what it does, and its settings while it is on.
+function Module({ name, note, on, onChange, children }: { name: string; note: string; on: boolean; onChange: (on: boolean) => void; children?: ReactNode }) {
+  return (
+    <section className="module">
+      <label className="module-head"><span><strong>{name}</strong><span className="muted small">{note}</span></span><input type="checkbox" role="switch" className="switch" checked={on} onChange={(e) => onChange(e.target.checked)} /></label>
+      {on && children && <div className="module-body">{children}</div>}
+    </section>
+  );
+}
+
+function Sites({ label, empty, sites, onChange }: { label: string; empty: string; sites: string[]; onChange: (next: string[]) => Promise<boolean> }) {
+  const [draft, setDraft] = useState("");
+  const [err, setErr] = useState("");
+  const id = useId();
+  async function add() {
+    if (!draft.trim()) return;
+    const site = cleanSite(draft);
+    if (!site) { setErr("Enter a site, such as example.com."); return; }
+    if (sites.length >= MAX_SITES && !sites.includes(site)) { setErr(`You can list up to ${MAX_SITES} sites.`); return; }
+    setErr("");
+    if (await onChange([...new Set([...sites, site])])) setDraft("");
+  }
+  return (
+    <>
+      <div className="field"><label htmlFor={id}>{label}</label><div className="inline">
+        <input id={id} className="input" inputMode="url" autoCapitalize="none" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void add(); }} />
+        <button className="button" onClick={() => void add()}>Add</button>
+      </div></div>
+      {err && <p className="error small">{err}</p>}
+      {sites.length ? <ul className="word-list">{sites.map((s) => <li key={s}><span>{s}</span><button className="msg-act danger" onClick={() => void onChange(sites.filter((x) => x !== s))}>Remove</button></li>)}</ul> : <p className="muted small">{empty}</p>}
+    </>
+  );
+}
+
+// The children are the nest's own blocked words, shown inside the word filter.
+export function Modules({ token, children }: { token: string; children: ReactNode }) {
   const [rules, setRules] = useState<AutoMod | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   useEffect(() => { getAutoMod(token).then(setRules, (e) => setErr(errorText(e, "Could not load this"))); }, [token]);
   if (!rules) return err ? <p className="error small">{err}</p> : <p className="muted small">Loading...</p>;
-  async function change(part: Partial<AutoMod>) {
+  async function change(part: Partial<AutoMod>): Promise<boolean> {
     setBusy(true); setErr("");
-    try { setRules(await saveAutoMod(token, { ...rules!, ...part })); } catch (e) { setErr(errorText(e, "Could not save")); }
-    setBusy(false);
+    try { setRules(await saveAutoMod(token, { ...rules!, ...part })); return true; } catch (e) { setErr(errorText(e, "Could not save")); return false; } finally { setBusy(false); }
   }
+  const all = rules.linkMode === "all";
   return (
-    <fieldset className="choices" disabled={busy}>
-      <legend>Automatic moderation</legend>
-      {CHECKS.map(([key, label, note]) => <label key={key}><input type="checkbox" checked={rules[key]} onChange={(e) => void change({ [key]: e.target.checked })} /><span>{label}<span className="muted small">{note}</span></span></label>)}
-      <label className="field"><span>After 3 blocked messages in 10 minutes</span>
-        <select className="input" value={rules.muteMinutes} disabled={!rules.links && !rules.caps && !rules.spam} onChange={(e) => void change({ muteMinutes: Number(e.target.value) })}>{AUTOMOD_MUTES.map((m) => <option key={m} value={m}>{muteLabel(m)}</option>)}</select></label>
-      <p className="muted small">People who can manage messages are not checked. Changes save straight away.</p>
+    <fieldset className="modules" disabled={busy}>
+      <p className="muted small">Modules check messages as they are sent. Changes save straight away. Apart from the word filter, they skip people who can manage messages. Words and sites on the system list, set by the people who run this Sparrow, are always blocked.</p>
       {err && <p className="error small">{err}</p>}
+      <Module name="Word filter" note="Blocks messages with words you do not allow." on={rules.words} onChange={(words) => void change({ words })}>
+        <label className="module-check"><input type="checkbox" checked={rules.starterWords} onChange={(e) => void change({ starterWords: e.target.checked })} /><span>Block slurs and abuse<span className="muted small">A short list that comes with Sparrow.</span></span></label>
+        <label className="module-check"><input type="checkbox" checked={rules.swearing} onChange={(e) => void change({ swearing: e.target.checked })} /><span>Block swearing<span className="muted small">Another list from Sparrow. Mild words are left alone.</span></span></label>
+        <p className="muted small">Disguised spellings count too, such as numbers for letters, or dots in between.</p>
+        {children}
+      </Module>
+      <Module name="Link filter" note="Blocks links to sites you do not allow." on={rules.links} onChange={(links) => void change({ links })}>
+        <label className="field"><span>Which links to block</span>
+          <select className="input" value={rules.linkMode} onChange={(e) => void change({ linkMode: e.target.value as AutoMod["linkMode"] })}><option value="listed">Only sites on the list</option><option value="all">All links, except allowed sites</option></select></label>
+        {!all && <p className="muted small">Sites known for secretly recording where people are when they open a link are always on the list.</p>}
+        {all ? <Sites key="allowed" label="Site to allow" empty="No sites allowed yet, so every link is blocked." sites={rules.allowedSites} onChange={(allowedSites) => change({ allowedSites })} />
+          : <Sites key="blocked" label="Site to block" empty="You have not added any sites yet." sites={rules.blockedSites} onChange={(blockedSites) => change({ blockedSites })} />}
+      </Module>
+      <Module name="Shouting" note="Blocks messages written mostly in capitals." on={rules.caps} onChange={(caps) => void change({ caps })} />
+      <Module name="Spam" note="Blocks more than 5 messages in 5 seconds, or the same message more than 3 times in a minute." on={rules.spam} onChange={(spam) => void change({ spam })} />
+      <label className="field"><span>After 3 blocked messages in 10 minutes</span>
+        <select className="input" value={rules.muteMinutes} onChange={(e) => void change({ muteMinutes: Number(e.target.value) })}>{AUTOMOD_MUTES.map((m) => <option key={m} value={m}>{muteLabel(m)}</option>)}</select></label>
     </fieldset>
   );
 }

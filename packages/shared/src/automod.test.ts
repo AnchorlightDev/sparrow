@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AUTOMOD_OFF, SpamGuard, cleanAutoMod, hasLink, isShouting } from "./automod";
+import { AUTOMOD_DEFAULT, SYSTEM_LIST_EMPTY, builtInWords, cleanSystemList, mentionsSite, STARTER_WORDS, SpamGuard, cleanAutoMod, cleanSite, hasLink, isShouting, linkProblem } from "./automod";
 
 describe("automatic moderation", () => {
   it("spots links but not ordinary text", () => {
@@ -26,8 +26,43 @@ describe("automatic moderation", () => {
     expect([g.strike("a", 0), g.strike("a", 1), g.strike("a", 2), g.strike("a", 3)]).toEqual([false, false, true, false]);
     expect([g.strike("b", 0), g.strike("b", 1), g.strike("b", 700_000)]).toEqual([false, false, false]);
   });
-  it("treats odd settings as off", () => {
-    for (const v of [null, "", "{bad", [], 5, { links: "yes", muteMinutes: 7 }]) expect(cleanAutoMod(v)).toEqual(AUTOMOD_OFF);
-    expect(cleanAutoMod('{"links":true,"muteMinutes":60}')).toEqual({ ...AUTOMOD_OFF, links: true, muteMinutes: 60 });
+  it("starts with the word and link filters on, and keeps what a nest chose", () => {
+    for (const v of [null, "", "{}", "{bad", [], 5, { links: "yes", muteMinutes: 7 }]) expect(cleanAutoMod(v)).toEqual(AUTOMOD_DEFAULT);
+    const off = { ...AUTOMOD_DEFAULT, words: false, links: false };
+    expect(cleanAutoMod(JSON.stringify(off))).toEqual(off);
+    // Saved before there were modules, when links meant every link.
+    expect(cleanAutoMod('{"links":true,"caps":false,"spam":false,"muteMinutes":60}')).toEqual({ ...AUTOMOD_DEFAULT, linkMode: "all", muteMinutes: 60 });
+    expect(cleanAutoMod('{"links":false,"caps":true,"spam":false,"muteMinutes":0}')).toEqual({ ...AUTOMOD_DEFAULT, caps: true });
+    expect(cleanAutoMod({ blockedSites: ["https://www.Bad.com/x", "bad.com", "nope", 5] }).blockedSites).toEqual(["bad.com"]);
+    expect(cleanAutoMod({ blockedSites: Array.from({ length: 150 }, (_, i) => `s${i}.com`) }).blockedSites).toHaveLength(100);
+  });
+  it("reads a site however it is typed", () => {
+    for (const s of ["example.com", " HTTPS://www.Example.com/a?b ", "example.com."]) expect(cleanSite(s), s).toBe("example.com");
+    for (const s of ["", "example", "two words.com", "ftp://x", null]) expect(cleanSite(s), String(s)).toBeNull();
+  });
+  it("blocks tracking sites and the nest's own list, and nothing else", () => {
+    const rules = { ...AUTOMOD_DEFAULT, blockedSites: ["bad.com"] };
+    for (const t of ["https://grabify.link/ABC", "bad.com", "go to www.BAD.com.", "https://a.bad.com/x", "https://me@bad.com/", "b\u200bad.com/x", "\uff42ad.com/x"]) expect(linkProblem(t, rules), t).toMatch(/not allowed/);
+    for (const t of ["https://example.com", "notbad.com", "https://bad.com.au/", "bad.community", "not bad. come on", "https://discord.gg/abc"]) expect(linkProblem(t, rules), t).toBeNull();
+    expect(linkProblem("https://grabify.link/ABC", { ...rules, links: false })).toBeNull();
+  });
+  it("can block every link except to allowed sites", () => {
+    const rules = { ...AUTOMOD_DEFAULT, linkMode: "all" as const, allowedSites: ["good.com"] };
+    for (const t of ["https://good.com/a", "www.good.com and https://x.good.com", "no links here"]) expect(linkProblem(t, rules), t).toBeNull();
+    for (const t of ["https://other.com", "https://good.com https://other.com", "https://notgood.com", "https://good.com@other.com/", "https://good.com.other.com/"]) expect(linkProblem(t, rules), t).toMatch(/only links to some sites/);
+    expect(linkProblem("https://good.com", { ...rules, allowedSites: [] })).toMatch(/^links are not allowed/);
+  });
+  it("follows the system list", () => {
+    for (const v of [null, undefined, "", "{bad", "null", "[]", "{}"]) expect(cleanSystemList(v)).toEqual(SYSTEM_LIST_EMPTY);
+    const system = cleanSystemList('{"sites":["bad.com",5],"allowed":["bollocks","grabify.link","teapot"]}');
+    expect(system).toEqual({ sites: ["bad.com"], allowed: ["bollocks", "grabify.link"] });
+    expect(builtInWords(AUTOMOD_DEFAULT)).toContain("bollocks");
+    expect(builtInWords(AUTOMOD_DEFAULT, system)).not.toContain("bollocks");
+    expect(linkProblem("https://grabify.link/a", AUTOMOD_DEFAULT, system)).toBeNull();
+    expect([mentionsSite("go to BAD.com/x", system.sites), mentionsSite("notbad.com", system.sites)]).toEqual([true, false]);
+  });
+  it("has a starter list the word filter can use", () => {
+    for (const w of STARTER_WORDS) expect(w).toBe(w.toLowerCase().trim());
+    expect(new Set(STARTER_WORDS).size).toBe(STARTER_WORDS.length);
   });
 });

@@ -51,7 +51,7 @@ Talking and moderating:
 - Channel categories and private or staff-only channels
 - Moderator role between member and admin, with a staff alert when reports come in
 - Ignore a member: hide their messages in your own view
-- Slow mode and a configurable word filter
+- Slow mode
 
 Files, history and profiles:
 
@@ -68,9 +68,9 @@ Nests, the Aviary and Songbird:
 
 - Nests: many communities on one Sparrow, each with its own owner, channels, roles, rules, word filter and audit log
 - Invite links with an expiry and a limit on uses, and a preview card in Discord and other apps
-- The Aviary: overview, reports from every nest, nest and people management, a word filter for everywhere, and a log of everything keepers and wardens do
+- The Aviary: overview, reports from every nest, nest and people management, a system list of blocked words and sites for every nest, and a log of everything keepers and wardens do
 - Remove a member from a nest without banning them
-- Automatic moderation for each nest: block links, shouting and spam, with an optional mute for people who keep going
+- Modules for each nest: a word filter that also catches disguised spellings, and a link filter, both on by default, plus shouting and spam checks, with an optional mute for people who keep going
 - Per-channel permissions: choose which roles can see a channel and which can post in it
 - Songbird membership by the month, paid through Stripe or given by keepers, which unlocks longer messages (3,000 words instead of 1,000), profile banners, owning more than one nest (up to 10), and more emojis and stickers
 - Emojis and stickers that members upload to their nests: 5 of each per person for free, 50 with Songbird

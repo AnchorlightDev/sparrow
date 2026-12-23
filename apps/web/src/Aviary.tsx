@@ -1,7 +1,7 @@
 // The Aviary: look after every nest on this Sparrow from one place.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { ChatMessage } from "@sparrow/shared";
-import { APP_ROLE_LABEL, appRank, stickerLabel } from "@sparrow/shared";
+import type { ChatMessage, SystemList } from "@sparrow/shared";
+import { APP_ROLE_LABEL, STARTER_WORDS, SWEAR_WORDS, TRACKING_SITES, appRank, stickerLabel } from "@sparrow/shared";
 import {
   aviary, fileHref, type AviaryLogEntry, type AviaryNest, type AviaryNestDetail, type AviaryOverview, type AviaryPerson, type AviaryReport, type BlockedWord
 } from "./api";
@@ -11,7 +11,7 @@ import { whenText } from "./Events";
 import { Avatar, IconBack, NestMark, Spark, sizeOf, whenOf } from "./ui";
 
 type Tab = "overview" | "reports" | "nests" | "people" | "words" | "log" | "settings";
-const TABS: [Tab, string][] = [["overview", "Overview"], ["reports", "Reports"], ["nests", "Nests"], ["people", "People"], ["words", "Word filter"], ["log", "Log"], ["settings", "Settings"]];
+const TABS: [Tab, string][] = [["overview", "Overview"], ["reports", "Reports"], ["nests", "Nests"], ["people", "People"], ["words", "System list"], ["log", "Log"], ["settings", "Settings"]];
 
 // One dialog for anything that needs a reason, a number or a second thought.
 export interface Question { title: string; body: ReactNode; label?: string; kind?: "text" | "minutes" | "months"; match?: string; button: string; danger?: boolean; run: (value: string) => Promise<unknown>; done: string; }
@@ -106,7 +106,7 @@ export function Aviary({ token, me, onReports, onMenu, onClose }: { token: strin
         {tab === "reports" && <Reports {...props} />}
         {tab === "nests" && (nestId ? <NestView key={nestId} id={nestId} {...props} back={() => { setNestId(""); }} /> : <Nests {...props} />)}
         {tab === "people" && <People {...props} />}
-        {tab === "words" && <Words {...props} />}
+        {tab === "words" && <SystemLists {...props} />}
         {tab === "log" && <Log {...props} />}
         {tab === "settings" && <Settings {...props} />}
       </div>
@@ -318,19 +318,40 @@ function People({ api, keeper, me, stamp, ask, changed, suspend, warn, openNest 
   );
 }
 
-function Words({ api, stamp, changed }: Shared) {
-  const [words, setWords] = useState<BlockedWord[] | null>(null);
+const BUILT_IN: [string, string, string[]][] = [
+  ["Slurs and abuse", "words", STARTER_WORDS], ["Swearing", "words", SWEAR_WORDS], ["Sites that track people", "sites", TRACKING_SITES]
+];
+
+function SystemLists({ api, stamp, changed }: Shared) {
+  const [data, setData] = useState<{ words: BlockedWord[]; list: SystemList } | null>(null);
   const [word, setWord] = useState("");
+  const [site, setSite] = useState("");
   const [err, setErr] = useState("");
   const fail = (e: unknown) => setErr(errorText(e, "That did not work"));
-  useEffect(() => { api.words().then(setWords, fail); }, [stamp]); // eslint-disable-line react-hooks/exhaustive-deps
-  const add = () => { if (word.trim()) void api.addWord(word).then(() => { setWord(""); changed("Word blocked in every nest."); }, fail); };
+  const run = (work: Promise<unknown>, done: string) => void work.then(() => { setErr(""); changed(done); }, fail);
+  useEffect(() => { api.words().then(setData, fail); }, [stamp]); // eslint-disable-line react-hooks/exhaustive-deps
+  const addWord = () => { if (word.trim()) run(api.addWord(word).then(() => setWord("")), "Word blocked in every nest."); };
+  const addSite = () => { if (site.trim()) run(api.addSite(site).then(() => setSite("")), "Site blocked in every nest."); };
   return (
-    <div className="narrow">
-      <p className="muted">Messages containing these words are blocked in every nest. Each nest can add its own on top.</p>
-      <div className="field"><label htmlFor="sp-aviary-word">Word to block</label><div className="inline"><input id="sp-aviary-word" className="input" value={word} onChange={(e) => setWord(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") add(); }} /><button className="button" onClick={add}>Block</button></div></div>
+    <div className="narrow system-list">
+      <p className="muted">These apply to everyone in every nest, even where a nest has its own filters off. Each nest can add more on top.</p>
       {err && <p className="error small">{err}</p>}
-      {words && (words.length ? <ul className="aviary-list tight">{words.map((w) => <li key={w.id}><span className="grow">{w.word}</span><button className="link small danger" onClick={() => void api.removeWord(w.id).then(() => changed("Word allowed again."), fail)}>Remove</button></li>)}</ul> : <p className="muted">No words blocked everywhere yet.</p>)}
+      <h3>Words</h3>
+      <div className="field"><label htmlFor="sp-aviary-word">Word to block</label><div className="inline"><input id="sp-aviary-word" className="input" value={word} onChange={(e) => setWord(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") addWord(); }} /><button className="button" onClick={addWord}>Block</button></div></div>
+      {data && (data.words.length ? <ul className="aviary-list tight">{data.words.map((w) => <li key={w.id}><span className="grow">{w.word}</span><button className="link small danger" onClick={() => run(api.removeWord(w.id), "Word allowed again.")}>Remove</button></li>)}</ul> : <p className="muted small">No words added yet.</p>)}
+      <h3>Sites</h3>
+      <div className="field"><label htmlFor="sp-aviary-site">Site to block</label><div className="inline"><input id="sp-aviary-site" className="input" inputMode="url" autoCapitalize="none" value={site} onChange={(e) => setSite(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") addSite(); }} /><button className="button" onClick={addSite}>Block</button></div></div>
+      {data && (data.list.sites.length ? <ul className="aviary-list tight">{data.list.sites.map((s) => <li key={s}><span className="grow">{s}</span><button className="link small danger" onClick={() => run(api.removeSite(s), "Site allowed again.")}>Remove</button></li>)}</ul> : <p className="muted small">No sites added yet.</p>)}
+      <h3>Built-in lists</h3>
+      <p className="muted small">These come with Sparrow, and each nest can switch them off. Untick anything that should be allowed everywhere. The first two contain offensive words.</p>
+      {data && BUILT_IN.map(([name, kind, entries]) => {
+        const off = entries.filter((x) => data.list.allowed.includes(x)).length;
+        return (
+          <details key={name}><summary>{name}<span className="muted small">{entries.length - off} {kind} blocked{off ? `, ${off} allowed` : ""}</span></summary>
+            <ul className="built-in">{entries.map((x) => <li key={x}><label><input type="checkbox" checked={!data.list.allowed.includes(x)} onChange={(e) => run(api.setBuiltIn(x, e.target.checked), e.target.checked ? `"${x}" is blocked again.` : `"${x}" is allowed everywhere.`)} />{x}</label></li>)}</ul>
+          </details>
+        );
+      })}
     </div>
   );
 }

@@ -1,8 +1,8 @@
 // Who is asking, which nest they are asking about, and what they may do there.
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { and, eq, gt, isNull, or } from "drizzle-orm";
-import { db, accessTo, auditLog, blockedWords, leftMutes, memberships, sessions, users, workspaces, type Access } from "@sparrow/db";
-import { appRank, containsBlockedWord, hasPerm, isStaff, type AppRole } from "@sparrow/shared";
+import { db, accessTo, appSettings, auditLog, blockedWords, leftMutes, memberships, sessions, users, workspaces, type Access } from "@sparrow/db";
+import { appRank, builtInWords, cleanAutoMod, cleanSystemList, containsBlockedWord, hasPerm, isStaff, mentionsSite, type AppRole } from "@sparrow/shared";
 import { verifyToken, type TokenPayload } from "@sparrow/shared/token";
 import { env } from "./env.js";
 
@@ -140,8 +140,13 @@ export async function dropMember(workspaceId: string, who: string): Promise<void
   });
 }
 
-// Checks words against the nest's own filter and the one for everywhere.
+// Checks words against the nest's own filter, if it is on, and the system list.
 export async function hasBlockedWord(nestId: string, text: string): Promise<boolean> {
-  const words = await db.select({ word: blockedWords.word }).from(blockedWords).where(or(isNull(blockedWords.workspaceId), eq(blockedWords.workspaceId, nestId)));
-  return containsBlockedWord(text, words.map((w) => w.word));
+  const [nest] = await db.select({ automod: workspaces.automod }).from(workspaces).where(eq(workspaces.id, nestId));
+  const rules = cleanAutoMod(nest?.automod);
+  const [stored] = await db.select().from(appSettings).where(eq(appSettings.key, "system_list"));
+  const system = cleanSystemList(stored?.value);
+  if (mentionsSite(text, system.sites)) return true;
+  const words = await db.select({ word: blockedWords.word, nest: blockedWords.workspaceId }).from(blockedWords).where(or(isNull(blockedWords.workspaceId), eq(blockedWords.workspaceId, nestId)));
+  return containsBlockedWord(text, words.filter((w) => rules.words || !w.nest).map((w) => w.word), builtInWords(rules, system));
 }

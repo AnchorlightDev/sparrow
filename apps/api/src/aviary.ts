@@ -8,7 +8,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, accessTo, appSettings, auditLog, blockedWords, channels, loadAccess, loadMessages, memberships, messages, publish, reports, roles, users, workspaces } from "@sparrow/db";
-import { APP_ROLE_LABEL, MAX_BLOCKED_WORD, appRank, type AppRole } from "@sparrow/shared";
+import { APP_ROLE_LABEL, MAX_BLOCKED_WORD, MAX_SYSTEM_SITES, appRank, cleanSite, cleanSystemList, isBuiltIn, type AppRole, type SystemList } from "@sparrow/shared";
 import { stopRenewal } from "./billing.js";
 import { env } from "./env.js";
 import { listEmojis } from "./emojis.js";
@@ -22,6 +22,23 @@ const warden = { preHandler: requireAviary("warden") };
 const keeper = { preHandler: requireAviary("keeper") };
 const like = (v: string) => `%${v.replace(/[\\%_]/g, "\\$&")}%`;
 const pageOf = (req: FastifyRequest) => Math.min(10_000, Math.max(0, Math.floor(Number(query(req).page ?? 0)) || 0));
+
+async function systemList(): Promise<SystemList> {
+  const [row] = await db.select().from(appSettings).where(eq(appSettings.key, "system_list"));
+  return cleanSystemList(row?.value);
+}
+// One change at a time, so two people editing do not undo each other.
+async function changeSystemList(req: FastifyRequest, action: string, entry: string, change: (list: SystemList) => SystemList): Promise<void> {
+  const changed = await db.transaction(async (tx) => {
+    await tx.insert(appSettings).values({ key: "system_list", value: "{}" }).onConflictDoNothing();
+    const [row] = await tx.select().from(appSettings).where(eq(appSettings.key, "system_list")).for("update");
+    const before = cleanSystemList(row?.value), after = change(before);
+    if (JSON.stringify(before) === JSON.stringify(after)) return false;
+    await tx.update(appSettings).set({ value: JSON.stringify(after) }).where(eq(appSettings.key, "system_list"));
+    return true;
+  });
+  if (changed) { await auditAviary(req, action, null, entry); await publish({ type: "settings" }); }
+}
 
 export function registerAviary(app: FastifyInstance): void {
   async function nestFor(req: FastifyRequest, reply: FastifyReply) {
@@ -278,8 +295,8 @@ export function registerAviary(app: FastifyInstance): void {
     return { premiumUntil: u.premiumUntil?.toISOString() ?? null };
   });
 
-  // ---------- word filter for every nest ----------
-  app.get("/aviary/words", warden, async () => ({ words: await db.select({ id: blockedWords.id, word: blockedWords.word }).from(blockedWords).where(isNull(blockedWords.workspaceId)).orderBy(asc(blockedWords.word)) }));
+  // ---------- system list: words and sites for every nest ----------
+  app.get("/aviary/words", warden, async () => ({ list: await systemList(), words: await db.select({ id: blockedWords.id, word: blockedWords.word }).from(blockedWords).where(isNull(blockedWords.workspaceId)).orderBy(asc(blockedWords.word)) }));
   app.post("/aviary/words", warden, async (req, reply) => {
     const word = cleanText(body(req).word, MAX_BLOCKED_WORD)?.toLowerCase();
     if (!word) return reply.code(400).send({ error: "word required" });
@@ -292,6 +309,26 @@ export function registerAviary(app: FastifyInstance): void {
     const id = params(req).id ?? "";
     const [gone] = UUID.test(id) ? await db.delete(blockedWords).where(and(eq(blockedWords.id, id), isNull(blockedWords.workspaceId))).returning() : [];
     if (gone) { await auditAviary(req, "filter.remove", null, gone.word); await publish({ type: "settings" }); }
+    return { ok: true };
+  });
+
+  app.post("/aviary/sites", warden, async (req, reply) => {
+    const site = cleanSite(body(req).site);
+    if (!site) return reply.code(400).send({ error: "enter a site, such as example.com" });
+    if ((await systemList()).sites.length >= MAX_SYSTEM_SITES) return reply.code(400).send({ error: `you can list up to ${MAX_SYSTEM_SITES} sites` });
+    await changeSystemList(req, "filter.add", site, (l) => ({ ...l, sites: [...l.sites.filter((s) => s !== site), site].sort() }));
+    return { ok: true };
+  });
+  app.delete("/aviary/sites/:site", warden, async (req) => {
+    const site = params(req).site ?? "";
+    await changeSystemList(req, "filter.remove", site, (l) => ({ ...l, sites: l.sites.filter((s) => s !== site) }));
+    return { ok: true };
+  });
+  // Allow one of the entries that come with Sparrow, or block it again.
+  app.put("/aviary/built-in", warden, async (req, reply) => {
+    const { entry, blocked } = body(req);
+    if (typeof entry !== "string" || !isBuiltIn(entry) || typeof blocked !== "boolean") return reply.code(400).send({ error: "that is not on a built-in list" });
+    await changeSystemList(req, blocked ? "filter.block" : "filter.allow", entry, (l) => ({ ...l, allowed: [...l.allowed.filter((w) => w !== entry), ...(blocked ? [] : [entry])] }));
     return { ok: true };
   });
 

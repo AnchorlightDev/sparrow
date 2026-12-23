@@ -18,3 +18,14 @@ export function trimLink(url: string): string {
     if (/[.,!?;:'"]/.test(last) || (last === ")" && out.split(")").length > out.split("(").length)) out = out.slice(0, -1); else return out;
   }
 }
+
+export function timeOf(iso: string): string {
+  return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
+// Short enough for a list: the time today, the day this week, then the date.
+export function agoOf(iso: string, now = new Date()): string {
+  const d = new Date(iso), midnight = new Date(now); midnight.setHours(0, 0, 0, 0);
+  if (d >= midnight) return timeOf(iso);
+  if (midnight.getTime() - d.getTime() < 6 * 86_400_000) return d.toLocaleDateString([], { weekday: "short" });
+  return d.toLocaleDateString([], { day: "numeric", month: "short", ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+}

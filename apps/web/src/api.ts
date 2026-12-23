@@ -1,4 +1,4 @@
-import type { Attachment, AutoMod, ChatMessage, EmojiKind, EventAnswer, NestEmoji, NestEvent, NotifyLevel } from "@sparrow/shared";
+import type { Attachment, AutoMod, ChatMessage, EmojiKind, EventAnswer, NestEmoji, NestEvent, NotifyLevel, SystemList } from "@sparrow/shared";
 
 function resolveApi(): string {
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
@@ -386,7 +386,10 @@ export function aviary(token: string) {
     restore: (id: string) => send("POST", `/people/${id}/restore`),
     mute: (id: string, minutes: number) => send("POST", `/people/${id}/mute`, { minutes }),
     setRole: (id: string, role: string) => send("POST", `/people/${id}/role`, { role }),
-    words: async () => (await get<{ words: BlockedWord[] }>("/words")).words,
+    words: () => get<{ words: BlockedWord[]; list: SystemList }>("/words"),
+    addSite: (site: string) => send("POST", "/sites", { site }),
+    removeSite: (site: string) => send("DELETE", `/sites/${encodeURIComponent(site)}`),
+    setBuiltIn: (entry: string, blocked: boolean) => send("PUT", "/built-in", { entry, blocked }),
     addWord: (word: string) => send("POST", "/words", { word }),
     removeWord: (id: string) => send("DELETE", `/words/${id}`),
     log: async (page: number) => { const r = await get<{ entries: AviaryLogEntry[]; more: boolean }>("/log", { page }); return { rows: r.entries, more: r.more }; }

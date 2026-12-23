@@ -6,6 +6,8 @@ import { CustomEmoji } from "./customEmoji";
 import { pipColours } from "./pip";
 import { trimLink } from "./text";
 
+export { agoOf, timeOf } from "./text";
+
 const NEST_COLORS = ["#B5CF72", "#788D49", "#7FB0A5", "#D9A760", "#D98680", "#8A94A6", "#C4B37A", "#9DB96B"];
 
 function colorFor(name: string): string {
@@ -66,19 +68,9 @@ export const roleStyle = (color: string | null | undefined) => (color ? ({ "--ro
 
 export const STATUS_LABEL: Record<string, string> = { online: "Online", idle: "Idle", dnd: "Do not disturb", invisible: "Invisible", offline: "Offline" };
 
-export function timeOf(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-}
 
 export function dayOf(iso: string): string {
   return new Date(iso).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-}
-// Short enough for a list: the time today, the day this week, then the date.
-export function agoOf(iso: string, now = new Date()): string {
-  const d = new Date(iso), midnight = new Date(now); midnight.setHours(0, 0, 0, 0);
-  if (d >= midnight) return timeOf(iso);
-  if (midnight.getTime() - d.getTime() < 6 * 86_400_000) return d.toLocaleDateString([], { weekday: "short" });
-  return d.toLocaleDateString([], { day: "numeric", month: "short", ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
 }
 export function whenOf(iso: string): string {
   return new Date(iso).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });

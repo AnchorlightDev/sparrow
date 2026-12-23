@@ -2,14 +2,14 @@ import { createServer } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import { and, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
-  db, client, attachments, auditLog, blockedWords, channels, eventReplies, events, memberships, messageReactions, messages, nestEmojis, polls, pollVotes, readStates, reports, sessions as signIns, users, workspaces,
+  db, client, appSettings, attachments, auditLog, blockedWords, channels, eventReplies, events, memberships, messageReactions, messages, nestEmojis, polls, pollVotes, readStates, reports, sessions as signIns, users, workspaces,
   groupReactions, loadAccess, loadMessage, loadMessages, loadPoll, notifyPeople, peopleToNotify, threadSummary, type Access
 } from "@sparrow/db";
 import { tokenSecret, verifyToken } from "@sparrow/shared/token";
-import type { AutoMod, BusEvent, ClientMessage, PresenceEntry, PresenceStatus, ServerMessage } from "@sparrow/shared";
+import type { AutoMod, BusEvent, ClientMessage, PresenceEntry, PresenceStatus, ServerMessage, SystemList } from "@sparrow/shared";
 import {
   BUS_CHANNEL, MAX_ATTACHMENTS, MAX_POLL_QUESTION, isAviaryStaff, isPremium, messageTooLong, PRESENCE_STATUSES,
-  SpamGuard, canPostIn, canViewChannel, cleanAutoMod, cleanPoll, containsBlockedWord, customEmojiName, hasLink, hasPerm, isEmoji, isShouting, joinMessage, parseMentions, stickerLabel
+  AUTOMOD_DEFAULT, SYSTEM_LIST_EMPTY, SpamGuard, builtInWords, canPostIn, canViewChannel, cleanAutoMod, cleanPoll, cleanSystemList, containsBlockedWord, customEmojiName, hasPerm, isEmoji, isShouting, joinMessage, linkProblem, mentionsSite, parseMentions, stickerLabel
 } from "@sparrow/shared";
 
 // Realtime gateway: verify the signed token from the API, track presence and
@@ -48,6 +48,7 @@ const lastSend = new Map<string, number>();
 
 // ---------- cached settings ----------
 let blockedEverywhere: string[] = [];
+let system: SystemList = SYSTEM_LIST_EMPTY;
 let blockedIn = new Map<string, string[]>();
 let automod = new Map<string, AutoMod>();
 const guard = new SpamGuard();
@@ -55,10 +56,12 @@ let rulesUpdatedAt = new Map<string, number>(); // nests with rules, and when th
 
 async function refreshSettings(): Promise<void> {
   try {
-    const [words, nests] = await Promise.all([
+    const [words, nests, [stored]] = await Promise.all([
       db.select({ word: blockedWords.word, nest: blockedWords.workspaceId }).from(blockedWords),
-      db.select({ id: workspaces.id, rules: workspaces.rules, automod: workspaces.automod, at: workspaces.rulesUpdatedAt }).from(workspaces)
+      db.select({ id: workspaces.id, rules: workspaces.rules, automod: workspaces.automod, at: workspaces.rulesUpdatedAt }).from(workspaces),
+      db.select().from(appSettings).where(eq(appSettings.key, "system_list"))
     ]);
+    system = cleanSystemList(stored?.value);
     blockedEverywhere = words.filter((w) => !w.nest).map((w) => w.word);
     blockedIn = new Map(nests.map((n) => [n.id, words.filter((w) => w.nest === n.id).map((w) => w.word)]));
     automod = new Map(nests.map((n) => [n.id, cleanAutoMod(n.automod)]));
@@ -75,7 +78,12 @@ async function refreshAccess(only?: string): Promise<void> {
   for (const s of sessions.values()) if (ids.includes(s.userId)) s.nests = new Map(rows.filter((r) => r.userId === s.userId).map((r) => [r.workspaceId, r]));
 }
 
-const isBlocked = (text: string, nest: string) => containsBlockedWord(text, [...blockedEverywhere, ...(blockedIn.get(nest) ?? [])]);
+const rulesFor = (nest: string) => automod.get(nest) ?? AUTOMOD_DEFAULT;
+// Words blocked everywhere count even where the nest has its own filter off.
+function isBlocked(text: string, nest: string): boolean {
+  const rules = rulesFor(nest);
+  return containsBlockedWord(text, [...blockedEverywhere, ...(rules.words ? blockedIn.get(nest) ?? [] : [])], builtInWords(rules, system));
+}
 
 // ---------- access ----------
 const inNest = (s: Session, nest: string) => !!s.nests.get(nest)?.active;
@@ -156,16 +164,18 @@ async function postingBlock(session: Session, nest: string): Promise<string | nu
   return null;
 }
 
-// The nest's own automatic checks. Returns why the message is refused, or null.
-// People who manage messages are trusted to know what they are doing.
+// The nest's modules. Returns why the message is refused, or null. Blocked words
+// are for everyone. For the rest, people who manage messages are trusted.
 async function automaticCheck(session: Session, channel: Channel, content: string, editing = false): Promise<string | null> {
-  const rules = automod.get(channel.workspaceId);
-  if (!rules || hasPerm(permsIn(session, channel), "manage_messages")) return null;
+  const rules = rulesFor(channel.workspaceId);
+  const word = isBlocked(content, channel.workspaceId) ? "your message contains a word that is not allowed here"
+    : mentionsSite(content, system.sites) ? "links to that site are not allowed on Sparrow" : null;
+  if (hasPerm(permsIn(session, channel), "manage_messages")) return word;
   const key = `${session.userId}:${channel.workspaceId}`;
-  const reason = rules.links && hasLink(content) ? "links are not allowed in this nest"
-    : rules.caps && isShouting(content) ? "that is mostly capitals. Please write it without shouting"
+  const reason = word ?? linkProblem(content, rules, system) ?? (
+    rules.caps && isShouting(content) ? "that is mostly capitals. Please write it without shouting"
     : rules.spam && !editing && guard.isSpam(key, content) ? "that looks like spam. Wait a moment before sending more"
-    : null;
+    : null);
   if (!reason || !rules.muteMinutes || !guard.strike(key)) return reason;
   await db.update(memberships).set({ mutedUntil: new Date(Date.now() + rules.muteMinutes * 60_000) }).where(and(eq(memberships.userId, session.userId), eq(memberships.workspaceId, channel.workspaceId)));
   const [u] = await db.select({ username: users.username }).from(users).where(eq(users.id, session.userId));
@@ -266,7 +276,6 @@ async function handleSend(session: Session, msg: Extract<ClientMessage, { type: 
   if (!mayPost(session, channel)) return refuse(channel.postRoles ? "only some roles can post in this channel" : "this is an announcement channel. Only staff can post");
   const block = await postingBlock(session, channel.workspaceId);
   if (block) return refuse(block);
-  if (isBlocked(words, channel.workspaceId)) return refuse("your message contains a word that is not allowed here");
 
   const [sticker] = stickerId ? await db.select({ id: nestEmojis.id, name: nestEmojis.name }).from(nestEmojis)
     .where(and(eq(nestEmojis.id, stickerId), eq(nestEmojis.workspaceId, channel.workspaceId), eq(nestEmojis.kind, "sticker"))) : [];
@@ -366,7 +375,7 @@ async function handle(session: Session, msg: ClientMessage): Promise<void> {
     case "presence.set": {
       if (!PRESENCE_STATUSES.includes(msg.status)) return;
       const customStatus = typeof msg.customStatus === "string" ? msg.customStatus.trim().slice(0, 80) || null : null;
-      if (customStatus && containsBlockedWord(customStatus, blockedEverywhere)) return refuse("your status contains a word that is not allowed here");
+      if (customStatus && (containsBlockedWord(customStatus, blockedEverywhere) || mentionsSite(customStatus, system.sites))) return refuse("your status contains a word that is not allowed here");
       await db.update(users).set({ status: msg.status, customStatus }).where(eq(users.id, session.userId));
       for (const s of sessions.values()) if (s.userId === session.userId) { s.status = msg.status; s.customStatus = customStatus; send(s.socket, { type: "me.changed" }); }
       return broadcastPresence();
@@ -388,7 +397,6 @@ async function handle(session: Session, msg: ClientMessage): Promise<void> {
       if (!mayPost(session, found.channel)) return refuse("you can no longer post in this channel");
       const block = await postingBlock(session, found.channel.workspaceId);
       if (block) return refuse(block);
-      if (isBlocked(content, found.channel.workspaceId)) return refuse("your message contains a word that is not allowed here");
       const caught = await automaticCheck(session, found.channel, content, true);
       if (caught) return refuse(caught);
       if (await loadPoll(found.message.id)) return refuse("a poll cannot be edited once it is sent"); // or votes could be made to mean something else

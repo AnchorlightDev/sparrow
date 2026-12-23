@@ -341,7 +341,8 @@ app.patch("/me/profile", { preHandler: requireVerified }, async (req, reply) => 
   const clean = (v: unknown, max: number): string | null => (typeof v === "string" ? (v.trim().slice(0, max) || null) : null);
   const set: { bio?: string | null; timezone?: string | null } = {};
   if ("bio" in body) set.bio = clean(body.bio, 300);
-  // An empty time zone is kept as a choice not to show one, so the app stops suggesting the device's.
+  // An empty time zone removes it. It is not saved as null, as older copies of the
+  // app fill that in from the device.
   if ("timezone" in body) set.timezone = body.timezone === "" ? "" : clean(body.timezone, 60);
   if (Object.keys(set).length === 0) return reply.code(400).send({ error: "nothing to update" });
   const [u] = await db.update(users).set(set).where(eq(users.id, user.userId)).returning();
@@ -651,7 +652,8 @@ app.get("/admin/automod", { preHandler: requirePermission("manage_words") }, asy
 app.put("/admin/automod", { preHandler: requirePermission("manage_words") }, async (req) => {
   const automod = cleanAutoMod(req.body);
   await db.update(workspaces).set({ automod: JSON.stringify(automod) }).where(eq(workspaces.id, accessOf(req).workspaceId));
-  const on = (["links", "caps", "spam"] as const).filter((k) => automod[k]);
+  const names = { words: "word filter", links: "link filter", caps: "shouting", spam: "spam" };
+  const on = (Object.keys(names) as (keyof typeof names)[]).filter((k) => automod[k]).map((k) => names[k]);
   await audit(req, "automod.update", null, on.length ? `${on.join(", ")}${automod.muteMinutes ? `, mute ${automod.muteMinutes} minutes` : ""}` : "all off");
   await publish({ type: "settings" });
   return { automod };

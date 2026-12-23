@@ -304,6 +304,16 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 .slow-tag { font-size: 11px; background: rgba(251, 191, 36, 0.16); color: #b7791f; padding: 2px 8px; border-radius: 999px; }
 [data-theme="dark"] .slow-tag { color: #fcd34d; }
 .filter-tab { display: flex; flex-direction: column; gap: 10px; }
+.modules { display: flex; flex-direction: column; gap: 12px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.module { border: 1px solid var(--sp-ui-border); border-radius: 14px; }
+.module-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; cursor: pointer; }
+.module-head .small, .module-check .small { display: block; margin-top: 3px; }
+.module-body { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px 16px; border-top: 1px solid var(--sp-ui-border); }
+.module-body > p, .module-body .field { margin: 0; }
+.module-check { display: flex; align-items: flex-start; gap: 12px; cursor: pointer; }
+.module-check input { margin-top: 3px; accent-color: var(--sp-ui-primary); }
+.switch { appearance: none; flex: none; width: 44px; height: 26px; margin: 0; border: 1px solid var(--sp-ui-text-muted); border-radius: 13px; cursor: pointer; background: radial-gradient(circle at 12px 50%, var(--sp-ui-text-muted) 8px, transparent 9px); }
+.switch:checked { border-color: var(--sp-ui-primary); background: radial-gradient(circle at 30px 50%, var(--sp-ui-on-primary) 8px, transparent 9px), var(--sp-ui-primary); }
 .word-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
 .word-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border: 1px solid var(--sp-ui-border); border-radius: 10px; }
 
@@ -710,6 +720,13 @@ button.ws-name:hover { background: var(--sp-ui-selected); }
 .aviary-body > * { max-width: 1060px; }
 .aviary-body h3 { margin: 28px 0 10px; font-size: 15px; }
 .aviary-body .narrow { max-width: 560px; }
+.system-list h3 { margin: 28px 0 8px; font-size: 16px; }
+.system-list details { border: 1px solid var(--sp-ui-border); border-radius: 14px; margin-top: 12px; }
+.system-list summary { padding: 14px 16px; font-weight: 600; cursor: pointer; }
+.system-list summary .small { display: block; margin-top: 3px; font-weight: 400; }
+.built-in { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; list-style: none; margin: 0; padding: 4px 16px 16px; }
+.built-in label { display: flex; align-items: center; gap: 10px; min-height: 36px; overflow-wrap: anywhere; cursor: pointer; }
+.built-in input { flex: none; accent-color: var(--sp-ui-primary); }
 .aviary-note { margin: 0 0 18px; padding: 10px 14px; border-radius: 10px; background: var(--sp-ui-selected); color: var(--sp-ui-selected-text); font-size: 14px; }
 .aviary-note.bad { background: none; border: 1px solid var(--sp-ui-danger); color: var(--sp-ui-danger); }
 .aviary-tools { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }

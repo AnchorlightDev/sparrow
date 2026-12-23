@@ -53,7 +53,7 @@ export function registerEvents(app: FastifyInstance): void {
   async function words(req: FastifyRequest) {
     const b = body(req), title = cleanText(b.title, 100), description = cleanText(b.description, 1000), place = cleanText(b.place, 200);
     if (!title) return "an event needs a name";
-    if (await hasBlockedWord(accessOf(req).workspaceId, [title, description, place].join("\n"))) return "that contains a word that is not allowed here";
+    if (await hasBlockedWord(accessOf(req).workspaceId, [title, description, place].join("\n"))) return "that contains a word or link that is not allowed here";
     return { title, description, place };
   }
 
