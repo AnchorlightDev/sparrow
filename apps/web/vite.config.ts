@@ -41,8 +41,8 @@ export default defineConfig({
         name: "Sparrow",
         short_name: "Sparrow",
         description: "Every voice matters.",
-        theme_color: "#18191B",
-        background_color: "#18191B",
+        theme_color: "#111814",
+        background_color: "#111814",
         display: "standalone",
         start_url: "/",
         icons: [

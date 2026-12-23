@@ -19,7 +19,9 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 ### Changed
 
 - Reading a channel on one device keeps your other devices quiet about it, except for mentions.
-- A new look: nests in a row above the channels, messages in bubbles, your own in green, and the conversation on its own card.
+- A new look, in forest greens or on warm paper. Your nests and your picture sit in a bar along the top, channels are a list of conversations that shows the latest message in each, and your own messages are on the right.
+- On phones, that list is a screen of its own, and the back button takes you to it.
+- Your profile, status, and light or dark colours are in one menu, behind your picture. Threads, pinned messages and channel settings are in one menu too.
 - Premium is now called Songbird.
 - Messages can be up to 1,000 words, or 3,000 with Songbird. The limit was 4,000 characters.
 - On phones, a longer message gets the full width of the screen, with the buttons underneath.

@@ -12,7 +12,7 @@
   font-weight: 300 700;
   src: url("/fonts/space-grotesk-latin-wght-normal.woff2") format("woff2");
 }
-/* Sparrow brand v3.0 "Signal" - olive/signal-green on warm charcoal. No remote fonts or telemetry. */
+/* Sparrow brand v3.0 "Signal" - signal green on deep forest. No remote fonts or telemetry. */
 :root {
   --sp-signal: #B5CF72;
   --sp-olive: #788D49;
@@ -31,32 +31,33 @@
   --sp-space: 4px;
 }
 :root, [data-theme="dark"] {
-  --sp-ui-bg: #18191B;
-  --sp-ui-surface: #202124;
-  --sp-ui-surface-raised: #2B2D31;
-  --sp-ui-sidebar: #141517;
-  --sp-ui-border: #3C3E40;
-  --sp-ui-text: #EDEDE6;
-  --sp-ui-text-muted: #A6A8A4;
+  --sp-ui-bg: #18211C;
+  --sp-ui-surface: #233029;
+  --sp-ui-surface-raised: #2C3A32;
+  --sp-ui-sidebar: #111814;
+  --sp-ui-border: #3A4A41;
+  --sp-ui-text: #EEF1E8;
+  --sp-ui-text-muted: #A5B2A8;
   --sp-ui-primary: #B5CF72;
-  --sp-ui-on-primary: #18191B;
+  --sp-ui-on-primary: #16201A;
   --sp-ui-link: #B5CF72;
   --sp-ui-focus: #B5CF72;
-  --sp-ui-selected: #343D24;
-  --sp-ui-selected-text: #B5CF72;
+  --sp-ui-selected: #35472B;
+  --sp-ui-selected-text: #CBE092;
   --sp-ui-success: #B5CF72;
   --sp-ui-warning: #E3B341;
   --sp-ui-danger: #D98680;
+  --sp-ui-mine: #3C5230;
   color-scheme: dark;
 }
 [data-theme="light"] {
-  --sp-ui-bg: #F7F7F2;
-  --sp-ui-surface: #FFFFFF;
-  --sp-ui-surface-raised: #E5E8DE;
-  --sp-ui-sidebar: #EDEFE7;
-  --sp-ui-border: #D9DCD3;
-  --sp-ui-text: #18191B;
-  --sp-ui-text-muted: #565B53;
+  --sp-ui-bg: #FBF9F2;
+  --sp-ui-surface: #F0EDE0;
+  --sp-ui-surface-raised: #FFFFFF;
+  --sp-ui-sidebar: #E9E5D6;
+  --sp-ui-border: #D6D1BF;
+  --sp-ui-text: #1B241E;
+  --sp-ui-text-muted: #555F55;
   --sp-ui-primary: #50652D;
   --sp-ui-on-primary: #FFFFFF;
   --sp-ui-link: #50652D;
@@ -66,5 +67,6 @@
   --sp-ui-success: #50652D;
   --sp-ui-warning: #8A6D1E;
   --sp-ui-danger: #A53836;
+  --sp-ui-mine: #D5E4B4;
   color-scheme: light;
 }

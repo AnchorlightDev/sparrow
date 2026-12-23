@@ -8,7 +8,7 @@ import {
 import { ACTIONS, Modal, WarningList, errorText } from "./Panels";
 import { StickerView } from "./customEmoji";
 import { whenText } from "./Events";
-import { Avatar, NestMark, Spark, sizeOf, whenOf } from "./ui";
+import { Avatar, IconBack, NestMark, Spark, sizeOf, whenOf } from "./ui";
 
 type Tab = "overview" | "reports" | "nests" | "people" | "words" | "log" | "settings";
 const TABS: [Tab, string][] = [["overview", "Overview"], ["reports", "Reports"], ["nests", "Nests"], ["people", "People"], ["words", "Word filter"], ["log", "Log"], ["settings", "Settings"]];
@@ -93,7 +93,7 @@ export function Aviary({ token, me, onReports, onMenu, onClose }: { token: strin
   return (
     <main className="main aviary">
       <header className="aviary-head">
-        <button className="nav-toggle" aria-label="Menu" onClick={onMenu}>&#9776;</button>
+        <button className="nav-toggle" aria-label="Your nests and channels" onClick={onMenu}><IconBack /></button>
         <div><h2>The Aviary</h2><p className="muted small">Every nest on this Sparrow. You are a {APP_ROLE_LABEL[keeper ? "keeper" : "warden"].toLowerCase()}.</p></div>
         <button className="ghost" onClick={onClose}>Back to my nests</button>
       </header>

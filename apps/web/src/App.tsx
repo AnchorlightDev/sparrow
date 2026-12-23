@@ -22,7 +22,7 @@ import { EmojiManager } from "./NestEmojis";
 import { EventsDialog, whenText } from "./Events";
 import { PollDialog, newPoll, type PollForm } from "./Polls";
 import { cropPicture } from "./upload";
-import { Avatar, IconCalendar, IconChevron, IconFeather, IconGear, IconLock, IconMegaphone, IconMoon, IconMore, IconPeople, IconPin, IconPlus, IconSearch, IconShield, IconSun, IconThread, Spark } from "./ui";
+import { agoOf, Avatar, IconBack, IconCalendar, IconChevron, IconFeather, IconLock, IconMegaphone, IconMore, IconPeople, IconPlus, IconSearch, IconShield, IconThread, Spark } from "./ui";
 import { TERMS, PRIVACY, type LegalDoc } from "./legal";
 
 function resolveGateway(): string {
@@ -309,6 +309,7 @@ function BannedScreen({ onBack }: { onBack: () => void }) {
   );
 }
 
+const PHONE = "(max-width: 760px)";
 const LOADING_QUIPS = [
   "Not one sparrow falls without the Father knowing. (Matthew 10:29)",
   "You are worth more than many sparrows. (Matthew 10:31)",
@@ -872,6 +873,8 @@ export function App() {
   const [composerKey, setComposerKey] = useState(0);
   const [status, setStatus] = useState<{ status: PresenceStatus; custom: string | null }>({ status: "online", custom: null });
   const [showStatus, setShowStatus] = useState(false);
+  const [meMenu, setMeMenu] = useState(false);
+  const [chatMenu, setChatMenu] = useState(false);
   const [showMembers, setShowMembers] = useState(() => window.innerWidth > 1100);
   const [showSwitch, setShowSwitch] = useState(false);
   const [showThreads, setShowThreads] = useState(false);
@@ -1154,10 +1157,18 @@ export function App() {
     return () => clearTimeout(t);
   }, [toast]);
   useEffect(() => {
-    const onPop = () => setPath(window.location.pathname);
+    const onPop = () => {
+      setPath(window.location.pathname);
+      // On a phone, going back from a conversation leads to the list of them.
+      if (window.location.pathname === "/" && !window.history.state?.chat && window.matchMedia(PHONE).matches) setNavOpen(true);
+    };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
+  useEffect(() => {
+    if (connected && !navOpen && path === "/" && !window.history.state?.chat && window.matchMedia(PHONE).matches) window.history.pushState({ chat: true }, "", "/");
+  }, [connected, navOpen, path]);
+  const goHome = () => { if (window.history.state?.chat) window.history.back(); else setNavOpen(true); };
   useEffect(() => { if (connected) setBooting(false); }, [connected]);
   useEffect(() => {
     if (!connected || !nestsReady) return;
@@ -1247,6 +1258,7 @@ export function App() {
       }
       else if (msg.type === "message.new") {
         const m = msg.message;
+        patchChannel(m.channelId, () => ({ last: { id: m.id, authorId: m.authorId, authorName: m.authorName, text: (m.content || stickerLabel(m.sticker?.name) || m.attachments?.[0]?.filename || "").slice(0, 120), system: m.system, at: m.createdAt } }));
         if (msg.nonce) { sending.current.delete(msg.nonce); sendingPolls.current.delete(msg.nonce); }
         if (m.channelId !== activeRef.current) return;
         setTyping((t) => { if (!t[m.authorId]) return t; const n = { ...t }; delete n[m.authorId]; return n; });
@@ -1262,6 +1274,8 @@ export function App() {
       }
       else if (msg.type === "presence.update") setOnline(msg.online);
       else if (msg.type === "message.deleted") {
+        // What shows under the channel's name is gone too, so ask what comes before it.
+        if (live.current.channels.some((c) => c.last?.id === msg.messageId)) void syncChannels(tokenRef.current);
         if (msg.channelId !== activeRef.current) return;
         missed.current = missed.current.filter((m) => m.id !== msg.messageId);
         setMessages((prev) => prev.filter((m) => m.id !== msg.messageId).map((m) => (m.replyTo?.id === msg.messageId ? { ...m, replyTo: { ...m.replyTo, content: "", deleted: true } } : m)));
@@ -1284,7 +1298,7 @@ export function App() {
         alertUser(`New report in ${msg.nestName}`, "Tap to see it.", `reports-${msg.nestId}`, { nestId: msg.nestId, reports: true });
       }
       else if (msg.type === "me.changed") { void refreshMe(); void loadWarnings(); }
-      else if (msg.type === "message.edited") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, content: msg.content, editedAt: msg.editedAt } : m))); }
+      else if (msg.type === "message.edited") { patchChannel(msg.channelId, (c) => (c.last?.id === msg.messageId ? { last: { ...c.last, text: msg.content.slice(0, 120) } } : {})); if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, content: msg.content, editedAt: msg.editedAt } : m))); }
       else if (msg.type === "message.reactions") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, reactions: msg.reactions } : m))); }
       else if (msg.type === "message.poll") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, poll: msg.poll } : m))); }
       else if (msg.type === "message.pinned") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, pinned: msg.pinned } : m))); }
@@ -1293,7 +1307,7 @@ export function App() {
         if (worthAlert(msg)) alertUser(msg.system ? `New member: ${msg.authorName}` : `${msg.authorName} in ${live.current.nests.find((n) => n.id === msg.nestId)?.name ?? "another nest"}`, msg.preview, msg.channelId, { nestId: msg.nestId, channelId: msg.channelId });
       }
       else if (msg.type === "channel.activity") {
-        patchChannel(msg.channelId, (c) => ({ unread: (c.unread ?? 0) + 1, mentions: (c.mentions ?? 0) + (msg.mention ? 1 : 0) }));
+        patchChannel(msg.channelId, (c) => ({ unread: (c.unread ?? 0) + 1, mentions: (c.mentions ?? 0) + (msg.mention ? 1 : 0), last: { id: msg.messageId, authorId: msg.authorId, authorName: msg.authorName, text: msg.preview, system: msg.system, at: msg.at } }));
         if (worthAlert(msg)) alertUser(msg.system ? `New member: ${msg.authorName}` : `${msg.authorName} in #${live.current.channels.find((c) => c.id === msg.channelId)?.name ?? "a channel"}`, msg.preview, msg.channelId, { nestId: msg.nestId, channelId: msg.channelId });
       }
       else if (msg.type === "typing") { if (msg.channelId === activeRef.current) { const uid = msg.userId, dn = msg.displayName; setTyping((t) => ({ ...t, [uid]: dn })); clearTimeout(typingTimers.current[uid]); typingTimers.current[uid] = setTimeout(() => setTyping((t) => { const n = { ...t }; delete n[uid]; return n; }), 4000); } }
@@ -1653,7 +1667,7 @@ export function App() {
   const activeName = channels.find((c) => c.id === active)?.name ?? "general";
   const activeChannel = channels.find((c) => c.id === active);
   const parent = activeChannel?.parentId ? channels.find((c) => c.id === activeChannel.parentId) : undefined;
-  const channelTitle = parent ? activeName : `#${activeName}`;
+  const elsewhere = channels.some((c) => c.id !== active && !!c.unread) || nests.some((n) => n.id !== nestId && !!n.unread);
   const threads = channels.filter((c) => c.kind === "thread" && c.parentId === active);
   const isAnnouncement = activeChannel?.kind === "announcement";
   const canPost = !!user?.emailVerified && !!activeChannel?.canPost;
@@ -1790,7 +1804,27 @@ export function App() {
       {!connected && <div className="reconnect-bar">Reconnecting to Sparrow...</div>}
       <NestRail nests={rail} active={nestId} open={navOpen} aviary={aviaryStaff ? aviaryReports : null} aviaryOpen={inAviary}
         onPick={(id) => { if (inAviary) navigate("/"); const n = nests.find((x) => x.id === id); if (n && id !== nestId) void enterNest(n); else if (inAviary) setNavOpen(false); }}
-        onAdd={() => { setNavOpen(false); setAddNest({ code: "" }); }} onAviary={() => { setNavOpen(false); navigate("/aviary"); }} />
+        onAdd={() => { setAddNest({ code: "" }); }} onAviary={() => { setNavOpen(false); navigate("/aviary"); }}>
+        <div className="me">
+          <button className="me-button" title="You" aria-label="You: profile, status and theme" aria-haspopup="menu" aria-expanded={meMenu} onClick={() => setMeMenu((v) => !v)}>
+            <Avatar id={user?.id ?? ""} url={byId.get(user?.id ?? "")?.avatarUrl} size={36} status={status.status} />
+          </button>
+          {meMenu && <>
+            <div className="pop-backdrop" onClick={() => setMeMenu(false)} />
+            <div className="nest-menu right me-menu" role="menu">
+              <div className="me-info"><strong>{me}</strong><span className="muted small">{status.custom ?? (user?.username ? `@${user.username}` : "Local account")}</span></div>
+              <button role="menuitem" className="ctx-item" onClick={() => { setMeMenu(false); openSettings(); }}>Profile</button>
+              <button role="menuitem" className="ctx-item" onClick={() => { setMeMenu(false); setShowStatus(true); }}>Set your status</button>
+              <button role="menuitem" className="ctx-item" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? "Use light colours" : "Use dark colours"}</button>
+              <div className="app-foot">
+                <button className="link" onClick={() => navigate("/terms")}>Terms</button> · <button className="link" onClick={() => navigate("/privacy")}>Privacy</button>
+                <div>Beta {APP_VERSION} · © {new Date().getFullYear()} Anchorlight</div>
+              </div>
+            </div>
+          </>}
+          {showStatus && <StatusPicker status={status.status} custom={status.custom} onSave={saveStatus} onClose={() => setShowStatus(false)} />}
+        </div>
+      </NestRail>
       <aside className={navOpen ? "sidebar open" : "sidebar"}>
         <div className="sidebar-head">
           {nest ? (
@@ -1815,9 +1849,9 @@ export function App() {
             {isStaff && <button className="ghost icon has-badge" title="Staff tools" onClick={() => setShowAdmin(true)}><IconShield />{reportCount > 0 && <span className="report-badge">{reportCount}</span>}</button>}
           </div>
         </div>
-        {nest && !nest.closed && <button className="channel" onClick={() => { setNavOpen(false); setNestDialog("events"); }}><span className="ch-name with-icon"><IconCalendar /> Events</span>{!!events?.some((e) => !e.cancelled) && <span className="muted small">{events.filter((e) => !e.cancelled).length} coming up</span>}</button>}
+        {nest && !nest.closed && <button className="channel events-row" onClick={() => setNestDialog("events")}><span className="ch-name with-icon"><IconCalendar /> Events</span>{!!events?.some((e) => !e.cancelled) && <span className="muted small">{events.filter((e) => !e.cancelled).length} coming up</span>}</button>}
         {nest && !nest.closed && <div className="section-label">
-          <span>Channels</span>
+          <span>Conversations</span>
           {can("manage_channels") && <div className="pin-anchor">
             <button className="add-ch" title="Create" aria-label="Create a channel or category" aria-haspopup="menu" aria-expanded={addMenu} onClick={() => setAddMenu((v) => !v)}><IconPlus /></button>
             {addMenu && <>
@@ -1830,11 +1864,24 @@ export function App() {
           </div>}
         </div>}
         {(() => {
+          const lastLine = (c: Channel) => {
+            if (!c.last) return c.topic ?? "Nothing here yet";
+            if (ignored.includes(c.last.authorId)) return "Message hidden";
+            return c.last.system ? c.last.text : `${c.last.authorId === user?.id ? "You" : c.last.authorName}: ${c.last.text}`;
+          };
           const row = (c: Channel) => (
             <button key={c.id} className={`channel${c.id === active && !inAviary ? " active" : ""}${c.unread ? " unread" : ""}${c.kind === "thread" ? " thread" : ""}`} onClick={() => { if (inAviary) navigate("/"); setNavOpen(false); joinChannel(c.id); }}>
-              <span className="ch-name">{c.kind === "thread" ? <IconThread /> : c.kind === "announcement" ? <IconMegaphone /> : <IconFeather />}<span>{c.name}</span></span>
+              <span className="ch-tile">{c.kind === "thread" ? <IconThread /> : c.kind === "announcement" ? <IconMegaphone /> : <IconFeather />}</span>
+              <span className="ch-text">
+                <span className="ch-name"><span>{c.name}</span></span>
+                {c.kind !== "thread" && <span className="ch-last">{lastLine(c)}</span>}
+              </span>
+              <span className="ch-side">
+              {c.last && c.kind !== "thread" && <time className="ch-when">{agoOf(c.last.at)}</time>}
+              <span className="ch-marks">
               {!!c.visibility && c.visibility !== "public" && c.kind !== "thread" && <span className="ch-lock" title={c.visibility === "staff" ? "Staff only" : "Only some roles"} aria-label={c.visibility === "staff" ? "Staff only" : "Only some roles"}><IconLock /></span>}
-              {c.mentions ? <span className="badge" title={`${c.mentions} mentions`}>{c.mentions > 99 ? "99+" : c.mentions}</span> : null}
+              {c.mentions ? <span className="badge" title={`${c.mentions} mentions`}>{c.mentions > 99 ? "99+" : c.mentions}</span> : c.unread ? <span className="ch-new" title="Unread messages" /> : null}
+              </span></span>
             </button>
           );
           // Quiet threads stay out of the way; the thread button lists them all.
@@ -1877,55 +1924,45 @@ export function App() {
             <button className="link small" onClick={() => { if (tokenRef.current) void syncNests().then(() => syncChannels(tokenRef.current)); }}>Retry</button>
           </div>
         )}
-        <div className="me">
-          <button className="avatar-btn" title="Set your status" aria-label="Set your status" onClick={() => setShowStatus(true)}><Avatar id={user?.id ?? ""} url={byId.get(user?.id ?? "")?.avatarUrl} size={32} status={status.status} /></button>
-          <div className="me-info">
-            <span className="me-name">{me}</span>
-            <span className="me-sub">{status.custom ?? (user?.username ? `@${user.username}` : "Local account")}</span>
-          </div>
-          <button className="ghost icon" title={theme === "dark" ? "Light mode" : "Dark mode"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <IconSun /> : <IconMoon />}</button>
-          <button className="ghost me-edit" title="Profile" onClick={openSettings}>Edit</button>
-          {showStatus && <StatusPicker status={status.status} custom={status.custom} onSave={saveStatus} onClose={() => setShowStatus(false)} />}
-        </div>
-        <div className="app-foot">
-          <button className="link" onClick={() => navigate("/terms")}>Terms</button> · <button className="link" onClick={() => navigate("/privacy")}>Privacy</button>
-          <div><span className="beta-badge">Beta</span> {APP_VERSION} · © {new Date().getFullYear()} Anchorlight</div>
-        </div>
       </aside>
-      {navOpen && <div className="nav-backdrop" onClick={() => setNavOpen(false)} />}
       {inAviary && user ? <Aviary token={tokenRef.current} me={{ id: user.id, appRole: user.appRole ?? "member" }} onReports={setAviaryReports} onMenu={() => setNavOpen(true)} onClose={() => navigate("/")} />
         : nestsReady && (!nest || nest.closed) ? <NoNest nest={nest} onAdd={() => setAddNest({ code: "" })} onMenu={() => setNavOpen(true)} /> : <main className="main">
         <header className="channel-head">
           <div className="channel-head-left">
-            <button className="nav-toggle" aria-label="Menu" onClick={() => setNavOpen(true)}>&#9776;</button>
-            {parent && <button className="link crumb" onClick={() => joinChannel(parent.id)}><IconFeather />{parent.name}</button>}
-            <span className="channel-title">{parent ? <IconThread /> : isAnnouncement ? <IconMegaphone /> : <IconFeather />}<span>{activeName}</span></span>
-            {activeChannel?.topic && <span className="channel-topic" title={activeChannel.topic}>{activeChannel.topic}</span>}
+            <button className="nav-toggle" aria-label="All conversations" onClick={goHome}><IconBack />{elsewhere && <span className="ch-new" />}</button>
+            <span className="ch-tile">{parent ? <IconThread /> : isAnnouncement ? <IconMegaphone /> : <IconFeather />}</span>
+            <span className="channel-title">
+              <span className="channel-name">{activeName}</span>
+              {parent ? <button className="link crumb" onClick={() => joinChannel(parent.id)}>Thread in {parent.name}</button>
+                : <span className="channel-topic" title={activeChannel?.topic ?? undefined}>{activeChannel?.topic ?? (roster.length === 1 ? "1 member" : `${roster.length} members`)}</span>}
+            </span>
           </div>
           <div className="channel-head-right">
             {isAnnouncement && <span className="slow-tag">announcement</span>}
             {!!activeChannel?.slowMode && <span className="slow-tag">slow {activeChannel.slowMode}s</span>}
             {parent && activeChannel?.parentMessageId && <button className="ghost" onClick={() => openMessage(parent.id, activeChannel.parentMessageId!)}>View original</button>}
-            {!parent && (
-              <div className="pin-anchor">
-                <button className="ghost icon" title="Threads" aria-label="Threads" onClick={() => setShowThreads((v) => !v)}><IconThread /></button>
-                {showThreads && (
-                  <>
-                    <div className="pop-backdrop" onClick={() => setShowThreads(false)} />
-                    <div className="pin-pop">
-                      <div className="pin-pop-head">Threads in {channelTitle}</div>
-                      {threads.length ? <ul className="switch-list">{threads.map((t) => <li key={t.id}><button onClick={() => joinChannel(t.id)}><span>{t.name}</span>{!!t.unread && <span className="muted small">{t.unread} new</span>}</button></li>)}</ul>
-                        : <p className="muted small">No threads yet. Start one from any message to keep a side conversation together.</p>}
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
             <div className="pin-anchor">
-              <button className="ghost icon" title="Pinned messages" aria-label="Pinned messages" onClick={() => setShowPins((v) => !v)}><IconPin /></button>
-              {showPins && <PinsPopover token={tokenRef.current} channelId={active} name={channelTitle} onOpen={(id) => openMessage(active, id)} onClose={() => setShowPins(false)} />}
+              <button className="ghost icon" title="More" aria-label="Threads, pinned messages and settings" aria-haspopup="menu" aria-expanded={chatMenu} onClick={() => setChatMenu((v) => !v)}><IconMore /></button>
+              {chatMenu && <>
+                <div className="pop-backdrop" onClick={() => setChatMenu(false)} />
+                <div className="nest-menu right" role="menu">
+                  {!parent && <button role="menuitem" className="ctx-item" onClick={() => { setChatMenu(false); setShowThreads(true); }}>Threads{threads.length ? ` (${threads.length})` : ""}</button>}
+                  <button role="menuitem" className="ctx-item" onClick={() => { setChatMenu(false); setShowPins(true); }}>Pinned messages</button>
+                  {can("manage_channels") && activeChannel && <button role="menuitem" className="ctx-item" onClick={() => { setChatMenu(false); setManage(activeChannel); }}>{parent ? "Thread settings" : "Channel settings"}</button>}
+                </div>
+              </>}
+              {showThreads && (
+                <>
+                  <div className="pop-backdrop" onClick={() => setShowThreads(false)} />
+                  <div className="pin-pop">
+                    <div className="pin-pop-head">Threads in {activeName}</div>
+                    {threads.length ? <ul className="switch-list">{threads.map((t) => <li key={t.id}><button onClick={() => joinChannel(t.id)}><span>{t.name}</span>{!!t.unread && <span className="muted small">{t.unread} new</span>}</button></li>)}</ul>
+                      : <p className="muted small">No threads yet. Start one from any message to keep a side conversation together.</p>}
+                  </div>
+                </>
+              )}
+              {showPins && <PinsPopover token={tokenRef.current} channelId={active} name={activeName} onOpen={(id) => openMessage(active, id)} onClose={() => setShowPins(false)} />}
             </div>
-            {can("manage_channels") && activeChannel && <button className="ghost icon" title="Channel settings" aria-label="Channel settings" onClick={() => setManage(activeChannel)}><IconGear /></button>}
             <button className={showMembers ? "ghost icon on" : "ghost icon"} title="The flock: who is in this nest" aria-label="Members" aria-pressed={showMembers} onClick={() => setShowMembers((v) => !v)}><IconPeople /></button>
           </div>
         </header>
@@ -1941,7 +1978,7 @@ export function App() {
           look={(id) => ({ color: byId.get(id)?.roleColor ?? null, avatarUrl: byId.get(id)?.avatarUrl ?? null, name: byId.get(id)?.displayName ?? null })}
           onVote={(m, options) => wsSend({ type: "poll.vote", channelId: m.channelId, messageId: m.id, options })} onEndPoll={(m) => { if (window.confirm("End this poll now? Nobody can vote after that.")) wsSend({ type: "poll.end", channelId: m.channelId, messageId: m.id }); }}
           hasMore={more.older} hasNewer={more.newer} dividerId={divider} target={target} atBottom={atBottom} editingId={editingId} canThread={canThread}
-          intro={parent ? `This is the start of the thread "${activeName}".` : `This is the start of #${activeName}.`}
+          intro={parent ? `This is the start of the thread "${activeName}".` : `This is the start of ${activeName}.`}
           onOlder={() => void loadPage("before")} onNewer={() => void loadPage("after")} onBottom={markRead} onPresent={toPresent} onJump={(id) => void showAround(active, id)}
           onEditStart={(m) => setEditingId(m.id)} onEditDone={finishEdit} onReact={react} onReply={replyTo} onThread={openThread}
           onReport={(m) => setReporting({ messageId: m.id, name: m.authorName, text: m.content })} onDelete={deleteMsg} onUnignore={toggleIgnore} onMenu={openMessageCtx} onUserMenu={openUserCtx} onProfile={(id) => void openUserProfile(id)} />
@@ -1953,7 +1990,7 @@ export function App() {
           </div>
         )}
         {active && <Composer key={`${active}:${composerKey}`} channelId={active} token={tokenRef.current} roster={roster} mayPingAll={can("mention_everyone")} songbird={songbird} disabled={!canPost}
-          label={canPost ? `Message ${channelTitle}` : !user?.emailVerified ? "Verify your email to start chatting" : isAnnouncement ? "Only some people can post announcements" : "Your role cannot post in this channel"}
+          label={canPost ? `Message ${activeName}` : !user?.emailVerified ? "Verify your email to start chatting" : isAnnouncement ? "Only some people can post announcements" : "Your role cannot post in this channel"}
           onSend={sendMessage} onSticker={sendSticker} onPoll={() => setPollDraft({ channelId: active, form: newPoll() })} onTyping={typingNow} onProblem={setToast}
           onEditLast={() => { const last = [...messages].reverse().find((m) => m.authorId === user?.id && !m.system && !m.sticker && !m.poll); if (last) setEditingId(last.id); }} />}
         </NestEmojis.Provider>

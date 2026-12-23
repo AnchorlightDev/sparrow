@@ -1,5 +1,5 @@
 import { MAX_NEST_NAME } from "@sparrow/shared";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   cancelInvite, createInvite, createNest, deleteNest, getInvite, joinByInvite, leaveNest, listInvites, listNests, transferNest, updateNest,
   type Invite, type InvitePreview, type Nest, type Profile, type RosterMember
@@ -7,24 +7,25 @@ import {
 import { Modal, errorText } from "./Panels";
 import { inviteCode } from "./text";
 import { PremiumBox } from "./Premium";
-import { IconBirdhouse, NestMark, whenOf } from "./ui";
+import { IconBack, IconBirdhouse, NestMark, whenOf } from "./ui";
 
 const linkFor = (code: string) => `${window.location.origin}/join/${code}`;
 const badge = (n: number) => (n > 99 ? "99+" : String(n));
 
-// ---------- the strip of nests down the left ----------
-export function NestRail({ nests, active, open, aviary, aviaryOpen, onPick, onAdd, onAviary }: {
-  nests: Nest[]; active: string; open: boolean; aviary: number | null; aviaryOpen: boolean; onPick: (id: string) => void; onAdd: () => void; onAviary: () => void;
+// ---------- the bar along the top: your nests, then you ----------
+export function NestRail({ nests, active, open, aviary, aviaryOpen, onPick, onAdd, onAviary, children }: {
+  nests: Nest[]; active: string; open: boolean; aviary: number | null; aviaryOpen: boolean; onPick: (id: string) => void; onAdd: () => void; onAviary: () => void; children: ReactNode;
 }) {
   return (
     <nav className={open ? "rail open" : "rail"} aria-label="Your nests">
+      <span className="rail-logo" aria-hidden="true" />
       <div className="rail-list">
         {nests.map((n) => {
           const on = n.id === active && !aviaryOpen;
           return (
             <button key={n.id} className={`rail-ws${on ? " active" : ""}${n.closed ? " closed" : ""}`} title={n.closed ? `${n.name} (closed)` : n.name}
               aria-label={`${n.name}${n.mentions ? `, ${n.mentions} mentions` : n.unread ? ", unread messages" : ""}`} aria-current={on || undefined} onClick={() => onPick(n.id)}>
-              <NestMark name={n.name} />
+              <NestMark name={n.name} size={32} /><span className="rail-name">{n.name}</span>
               {n.mentions ? <span className="rail-badge">{badge(n.mentions)}</span> : n.unread && !on ? <span className="rail-dot" /> : null}
             </button>
           );
@@ -36,6 +37,7 @@ export function NestRail({ nests, active, open, aviary, aviaryOpen, onPick, onAd
           <IconBirdhouse />{aviary > 0 && <span className="rail-badge">{badge(aviary)}</span>}
         </button>
       )}
+      {children}
     </nav>
   );
 }
@@ -200,7 +202,7 @@ export function NestSettings({ token, nest, roster, myId, canEdit, onDone, onGon
 export function NoNest({ nest, onAdd, onMenu }: { nest: Nest | null; onAdd: () => void; onMenu: () => void }) {
   return (
     <main className="main no-nest">
-      <button className="nav-toggle" aria-label="Menu" onClick={onMenu}>&#9776;</button>
+      <button className="nav-toggle" aria-label="Your nests and channels" onClick={onMenu}><IconBack /></button>
       <div>
         <img src={`/sparrow/pip/svg/${nest ? "pip-sleepy" : "pip-curious"}.svg`} alt="" width={128} height={128} />
         {nest ? (

@@ -80,7 +80,14 @@ export function registerCommunity(app: FastifyInstance): void {
       left join read_states rs on rs.channel_id = c.id and rs.user_id = mb.user_id
       left join channel_notify cn on cn.channel_id = c.id and cn.user_id = mb.user_id where c.workspace_id = ${workspaceId}`)) as unknown as { id: string; notify: string | null; unread: number; mentions: number }[];
     const by = new Map(counts.map((c) => [c.id, c]));
-    return { channels: rows.map((r) => ({ ...publicChannel(r, accessOf(req), by.get(r.id)?.unread, by.get(r.id)?.mentions), notify: by.get(r.id)?.notify ?? null })), categories: await categoriesFor(accessOf(req), workspaceId, all, rows) };
+    // The newest message in each, for the line under its name.
+    const newest = (await db.execute(sql`
+      select c.id as channel_id, m.id, m.author_id, u.display_name, left(m.content, 120) as content, m.sticker_name, m.system, m.created_at,
+        (select a.filename from attachments a where a.message_id = m.id order by a.position limit 1) as filename
+      from channels c join lateral (select * from messages m where m.channel_id = c.id and m.deleted_at is null order by m.created_at desc, m.id desc limit 1) m on true
+      join users u on u.id = m.author_id where c.workspace_id = ${workspaceId}`)) as unknown as { channel_id: string; id: string; author_id: string; display_name: string; content: string; sticker_name: string | null; system: boolean; created_at: string | Date; filename: string | null }[];
+    const last = new Map(newest.map((m) => [m.channel_id, { id: m.id, authorId: m.author_id, authorName: m.display_name, text: m.content || stickerLabel(m.sticker_name) || m.filename || "", system: m.system, at: new Date(m.created_at).toISOString() }]));
+    return { channels: rows.map((r) => ({ ...publicChannel(r, accessOf(req), by.get(r.id)?.unread, by.get(r.id)?.mentions), notify: by.get(r.id)?.notify ?? null, last: last.get(r.id) ?? null })), categories: await categoriesFor(accessOf(req), workspaceId, all, rows) };
   });
 
   app.post("/channels", { preHandler: requirePermission("manage_channels") }, async (req, reply) => {

@@ -17,7 +17,8 @@ export interface AuthUser { id: string; email: string; username: string | null; 
 export interface AuthResult { token: string; user: AuthUser; }
 export interface AuthChallenge { mfaRequired?: boolean; enrollRequired?: boolean; laterLeft?: number; mfaToken?: string; token?: string; user?: AuthUser; methods?: string[]; }
 export interface EnableResult { token: string; user: AuthUser; recoveryCodes: string[]; }
-export interface Channel { notify?: NotifyLevel | null; id: string; name: string; kind: string; slowMode?: number; category?: string | null; visibility?: string; topic?: string | null; position?: number; parentId?: string | null; parentMessageId?: string | null; unread?: number; mentions?: number; canPost?: boolean; viewRoles?: string[] | null; postRoles?: string[] | null; }
+export interface LastMessage { id: string; authorId: string; authorName: string; text: string; system?: boolean; at: string; }
+export interface Channel { last?: LastMessage | null; notify?: NotifyLevel | null; id: string; name: string; kind: string; slowMode?: number; category?: string | null; visibility?: string; topic?: string | null; position?: number; parentId?: string | null; parentMessageId?: string | null; unread?: number; mentions?: number; canPost?: boolean; viewRoles?: string[] | null; postRoles?: string[] | null; }
 
 // A random key this browser makes up once, so Sparrow can tell a device you have
 // used before from a new one. Only sent when signing in, and it outlasts signing out.

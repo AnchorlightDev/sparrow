@@ -97,7 +97,7 @@ export type ServerMessage =
   | { type: "message.pinned"; channelId: string; messageId: string; pinned: boolean }
   | { type: "message.deleted"; channelId: string; messageId: string }
   | { type: "message.thread"; channelId: string; messageId: string; thread: ThreadSummary }
-  | { type: "channel.activity"; nestId: string; channelId: string; mention: boolean; notify?: boolean; system?: boolean; authorId: string; authorName: string; preview: string }
+  | { type: "channel.activity"; nestId: string; channelId: string; mention: boolean; notify?: boolean; system?: boolean; authorId: string; authorName: string; preview: string; messageId: string; at: string }
   | { type: "channel.acked"; channelId: string }
   | { type: "channels.changed" }
   | { type: "nests.changed" } // joined, left, removed, renamed or closed

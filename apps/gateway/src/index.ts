@@ -93,6 +93,12 @@ function toChannel(channelId: string, msg: ServerMessage, except?: WebSocket) {
   for (const s of sessions.values()) if (s.channelId === channelId && s.socket !== except) send(s.socket, msg);
 }
 
+// Everyone who can see a channel, not only those looking at it, because the list
+// of channels shows the latest message in each.
+function toViewers(channel: Channel, msg: ServerMessage) {
+  for (const s of sessions.values()) if (canSee(s, channel)) send(s.socket, msg);
+}
+
 // Reading a channel on one device keeps the others quiet about it. A phone that
 // drops off without saying so stops counting after two missed check-ins.
 const isReading = (userId: string, channelId: string) => [...sessions.values()].some((s) => s.userId === userId && s.channelId === channelId && s.focused && !s.idle && Date.now() - s.heard < 60_000);
@@ -197,7 +203,7 @@ async function deliver(channel: Channel, messageId: string, author: Session, men
     const notify = wanted.has(s.userId);
     const reply = s.socket === author.socket && nonce ? { nonce } : null; // the sender always hears back, wherever they are looking
     if (s.channelId === channel.id || reply) send(s.socket, { type: "message.new", message, ...reply, ...(notify ? { notify } : {}) });
-    else if (s.userId !== author.userId) send(s.socket, { type: "channel.activity", nestId: channel.workspaceId, channelId: channel.id, mention: mentioned.has(s.userId), notify, ...(message.system ? { system: true } : {}), authorId: author.userId, authorName: message.authorName, preview });
+    else if (s.userId !== author.userId) send(s.socket, { type: "channel.activity", nestId: channel.workspaceId, channelId: channel.id, mention: mentioned.has(s.userId), notify, ...(message.system ? { system: true } : {}), authorId: author.userId, authorName: message.authorName, preview, messageId: message.id, at: message.createdAt });
   }
   // Not waited for: a slow push service must not hold up the chat.
   void notifyPeople([...wanted].filter((id) => mentioned.has(id) || !isReading(id, channel.id)), { title: message.system ? `New member: ${message.authorName}` : `${message.authorName} in #${channel.name}`, body: preview || "Sent a file", tag: channel.id, nestId: channel.workspaceId, channelId: channel.id }, { authorId: author.userId });
@@ -370,7 +376,7 @@ async function handle(session: Session, msg: ClientMessage): Promise<void> {
       if (!found) return;
       if (found.message.authorId !== session.userId && !hasPerm(permsIn(session, found.channel), "manage_messages")) return refuse("you can only delete your own messages");
       await db.update(messages).set({ deletedAt: new Date() }).where(eq(messages.id, found.message.id));
-      return toChannel(found.channel.id, { type: "message.deleted", channelId: found.channel.id, messageId: found.message.id });
+      return toViewers(found.channel, { type: "message.deleted", channelId: found.channel.id, messageId: found.message.id });
     }
     case "message.edit": {
       const content = typeof msg.content === "string" ? msg.content.trim() : "";
@@ -388,7 +394,7 @@ async function handle(session: Session, msg: ClientMessage): Promise<void> {
       if (await loadPoll(found.message.id)) return refuse("a poll cannot be edited once it is sent"); // or votes could be made to mean something else
       const editedAt = new Date();
       await db.update(messages).set({ content, editedAt }).where(eq(messages.id, found.message.id));
-      return toChannel(found.channel.id, { type: "message.edited", channelId: found.channel.id, messageId: found.message.id, content, editedAt: editedAt.toISOString() });
+      return toViewers(found.channel, { type: "message.edited", channelId: found.channel.id, messageId: found.message.id, content, editedAt: editedAt.toISOString() });
     }
     case "poll.vote": {
       const found = await visibleMessage(session, msg.messageId);
@@ -479,7 +485,10 @@ export async function onBusEvent(event: BusEvent): Promise<void> {
     }
     case "report": return tellStaff(event.reportId);
     case "sessions": return dropEnded(event.userId);
-    case "message.removed": return toChannel(event.channelId, { type: "message.deleted", channelId: event.channelId, messageId: event.messageId });
+    case "message.removed": {
+      const channel = await channelById(event.channelId);
+      return channel ? toViewers(channel, { type: "message.deleted", channelId: channel.id, messageId: event.messageId }) : undefined;
+    }
     case "thread": {
       const thread = await threadSummary(event.messageId);
       if (thread) toChannel(event.channelId, { type: "message.thread", channelId: event.channelId, messageId: event.messageId, thread });

@@ -257,6 +257,28 @@ const unread = async (who: string, channelId: string) => (await call("GET", "/ch
     });
   });
 
+  it("shows the latest message in each channel, and keeps it right when that is edited or deleted", async () => {
+    const ada = await login("ada"), bob = await login("bob"), mod = await login("mod");
+    await ada.join(id.random); await bob.join(id.general); await mod.join(id.staff);
+    const first = (await ada.say(id.random, "the first one")).message, second = (await ada.say(id.random, "the second one")).message;
+    expect(await bob.wait((x) => x.type === "channel.activity" && x.messageId === second.id)).toMatchObject({ preview: "the second one", at: second.createdAt });
+    expect((await unread("bob", id.random)).last).toEqual({ id: second.id, authorId: id.ada, authorName: second.authorName, text: "the second one", system: false, at: second.createdAt });
+    // Bob is looking at another channel, and still hears that it changed.
+    ada.send({ type: "message.edit", channelId: id.random, messageId: second.id, content: "second thoughts" });
+    expect(await bob.wait((x) => x.type === "message.edited" && x.messageId === second.id)).toMatchObject({ content: "second thoughts" });
+    ada.send({ type: "message.delete", channelId: id.random, messageId: second.id });
+    await bob.wait((x) => x.type === "message.deleted" && x.messageId === second.id);
+    expect((await unread("bob", id.random)).last.id).toBe(first.id);
+    // But not about a channel he cannot see.
+    const hidden = (await mod.say(id.staff, "just for staff")).message;
+    mod.send({ type: "message.edit", channelId: id.staff, messageId: hidden.id, content: "still just for staff" });
+    mod.send({ type: "message.delete", channelId: id.staff, messageId: hidden.id });
+    await mod.wait((x) => x.type === "message.deleted" && x.messageId === hidden.id);
+    await ada.say(id.general, "a marker");
+    await bob.wait((x) => x.type === "message.new" && x.message.content === "a marker");
+    expect(bob.seen.some((x) => x.channelId === id.staff)).toBe(false);
+    expect(await unread("bob", id.staff)).toBeUndefined();
+  });
   it("counts unread and mentions, and clears them when read", async () => {
     const ada = await login("ada"), bob = await login("bob");
     await ada.join(id.random); await bob.join(id.general);
