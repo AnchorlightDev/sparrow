@@ -335,6 +335,13 @@ async function login(who: string) {
     it("honours limits, cancelling and expiry", async () => {
       const one = (await call("POST", "/admin/invites", "ada", { maxUses: 1 }, id.nest)).json.code;
       expect((await call("GET", `/invites/${one}`, "cat")).json.nest).toMatchObject({ name: "Ada's nest", joined: false });
+      // Chat apps read a card for the link without signing in. A nest's own words cannot become markup.
+      const card = async (code: string) => (await api.app.inject({ method: "GET", url: `/invites/${encodeURIComponent(code)}/preview` })).body;
+      expect(await card(one)).toContain('<meta property="og:title" content="Join Ada&#39;s nest on Sparrow">');
+      await m.db.update(m.workspaces).set({ description: '"><script>alert(1)</script>' }).where(eq(m.workspaces.id, id.nest));
+      expect(await card(one)).toContain('content="&#34;&#62;&#60;script&#62;');
+      for (const bad of ["nope", '"><script>']) { const page = await card(bad); expect(page).toContain("expired or was cancelled"); expect(page).not.toContain("<script"); }
+      await m.db.update(m.workspaces).set({ description: null }).where(eq(m.workspaces.id, id.nest));
       expect((await call("POST", `/invites/${one}/join`, "cat", {})).status).toBe(200);
       expect((await call("POST", `/invites/${one}/join`, "warden", {})).status).toBe(404);
       const two = (await call("POST", "/admin/invites", "ada", {}, id.nest)).json.code;

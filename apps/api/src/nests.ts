@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { db, accessTo, appSettings, channels, invites, loadAccess, memberships, publish, roles, users, workspaces } from "@sparrow/db";
 import { MAX_NEST_NAME, canViewChannel, hasPerm, isAviaryStaff } from "@sparrow/shared";
 import { isPremium, HOME_SLUG, UUID, accessOf, appRoleOf, audit, auditAviary, body, cleanText, enterNest, homeNest, params, requireAuth, requirePermission, requireVerified, userId } from "./access.js";
+import { invitePreview } from "./preview.js";
 
 const FREE_NESTS = 1, MAX_OWNED = 10; // the second is for Premium
 const DAY = 24 * 60 * 60 * 1000;
@@ -224,6 +225,12 @@ export function registerNests(app: FastifyInstance): void {
     const [row] = await db.select({ nest: workspaces }).from(invites).innerJoin(workspaces, eq(invites.workspaceId, workspaces.id)).where(and(eq(invites.code, code ?? ""), usable, isNull(workspaces.closedAt)));
     return row?.nest ?? null;
   }
+
+  // Open to anyone holding the link, as chat apps read it without an account. Only the nest's name and description.
+  app.get("/invites/:code/preview", async (req, reply) => {
+    const code = params(req).code ?? "";
+    return reply.type("text/html; charset=utf-8").header("x-content-type-options", "nosniff").send(invitePreview(code, await openInvite(code)));
+  });
 
   app.get("/invites/:code", { preHandler: requireAuth }, async (req, reply) => {
     const ws = await openInvite(params(req).code);
