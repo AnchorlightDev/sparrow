@@ -43,7 +43,7 @@ export function MemberPanel({ roster, online, onProfile, onMenu, onClose }: {
               const p = here.get(m.id);
               return (
                 <button key={m.id} className="member-row" onClick={() => onProfile(m.id)} onContextMenu={(e) => onMenu(e, m.id, m.displayName)}>
-                  <Avatar name={m.displayName} url={m.avatarUrl} size={32} status={p?.status ?? "offline"} />
+                  <Avatar id={m.id} url={m.avatarUrl} size={32} status={p?.status ?? "offline"} />
                   <span className="member-text">
                     <span className="member-name" style={roleStyle(m.roleColor)}>{m.displayName}</span>
                     {p?.customStatus && <span className="member-status">{p.customStatus}</span>}
@@ -247,7 +247,7 @@ export function PinsPopover({ token, channelId, name, onOpen, onClose }: { token
 
 export const ACTIONS: Record<string, string> = {
   "nest.create": "started", "nest.update": "changed the settings of", "nest.owner": "handed over", "nest.close": "closed", "nest.reopen": "reopened", "nest.delete": "deleted the nest",
-  "invite.create": "made an invite link", "invite.cancel": "cancelled an invite link", "member.remove": "removed", "message.delete": "removed a message by", "channel.read": "read",
+  "invite.create": "made an invite link", "invite.cancel": "cancelled an invite link", "member.remove": "removed", "message.delete": "removed a message by", "emoji.remove": "removed", "channel.read": "read",
   "person.suspend": "suspended", "person.restore": "restored", "person.pictures": "removed the pictures of", "person.premium": "gave Premium to", "person.unpremium": "ended Premium for", "person.mute": "muted everywhere", "person.unmute": "unmuted everywhere", "automod.mute": "muted", "automod.update": "changed automatic moderation", "person.warn": "warned", "person.unwarn": "withdrew a warning for", "member.warn": "warned", "member.unwarn": "withdrew a warning for", "person.role": "changed the Aviary role of", "settings.nests": "changed the settings",
   "channel.create": "created", "channel.update": "changed", "channel.delete": "deleted", "member.ban": "banned", "member.unban": "unbanned", "member.mute": "muted", "member.unmute": "unmuted",
   "member.role": "changed the role of", "role.create": "created the role", "role.update": "changed the role", "role.delete": "deleted the role",

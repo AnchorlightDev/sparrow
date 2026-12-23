@@ -1,14 +1,14 @@
 import { WebSocketServer, WebSocket } from "ws";
 import { and, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
-  db, client, attachments, auditLog, blockedWords, channels, memberships, messageReactions, messages, readStates, sessions as signIns, users, workspaces,
+  db, client, attachments, auditLog, blockedWords, channels, memberships, messageReactions, messages, nestEmojis, readStates, sessions as signIns, users, workspaces,
   groupReactions, loadAccess, loadMessage, loadMessages, threadSummary, type Access
 } from "@sparrow/db";
 import { verifyToken } from "@sparrow/shared/token";
 import type { AutoMod, BusEvent, ClientMessage, PresenceEntry, PresenceStatus, ServerMessage } from "@sparrow/shared";
 import {
   BUS_CHANNEL, MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, PRESENCE_STATUSES,
-  SpamGuard, canPostIn, canViewChannel, cleanAutoMod, containsBlockedWord, hasLink, hasPerm, isShouting, joinMessage, parseMentions
+  SpamGuard, canPostIn, canViewChannel, cleanAutoMod, containsBlockedWord, customEmojiName, hasLink, hasPerm, isShouting, joinMessage, parseMentions, stickerLabel
 } from "@sparrow/shared";
 
 // Realtime gateway: verify the signed token from the API, track presence and
@@ -183,7 +183,7 @@ async function maybeWelcome(session: Session): Promise<void> {
 async function deliver(channel: Channel, messageId: string, author: Session, mentioned: Set<string>, nonce?: string): Promise<void> {
   const message = await loadMessage(messageId, SECRET);
   if (!message) return;
-  const preview = (message.content || message.attachments?.[0]?.filename || "").slice(0, 120);
+  const preview = (message.content || stickerLabel(message.sticker?.name) || message.attachments?.[0]?.filename || "").slice(0, 120);
   for (const s of sessions.values()) {
     if (!canSee(s, channel)) continue;
     const reply = s.socket === author.socket && nonce ? { nonce } : null; // the sender always hears back, wherever they are looking
@@ -225,7 +225,8 @@ async function handleSend(session: Session, msg: Extract<ClientMessage, { type: 
 
   const content = typeof msg.content === "string" ? msg.content.trim() : "";
   const fileIds = [...new Set(Array.isArray(msg.attachmentIds) ? msg.attachmentIds.filter((x) => typeof x === "string" && UUID.test(x)) : [])];
-  if (!content && !fileIds.length) return refuse("write something first");
+  const stickerId = typeof msg.stickerId === "string" && UUID.test(msg.stickerId) ? msg.stickerId : null;
+  if (!content && !fileIds.length && !stickerId) return refuse("write something first");
   if (content.length > MAX_MESSAGE_LENGTH) return refuse(`messages can be up to ${MAX_MESSAGE_LENGTH} characters`);
   if (fileIds.length > MAX_ATTACHMENTS) return refuse(`you can attach up to ${MAX_ATTACHMENTS} files`);
 
@@ -236,7 +237,11 @@ async function handleSend(session: Session, msg: Extract<ClientMessage, { type: 
   if (block) return refuse(block);
   if (isBlocked(content, channel.workspaceId)) return refuse("your message contains a word that is not allowed here");
 
-  const caught = await automaticCheck(session, channel, content);
+  const [sticker] = stickerId ? await db.select({ id: nestEmojis.id, name: nestEmojis.name }).from(nestEmojis)
+    .where(and(eq(nestEmojis.id, stickerId), eq(nestEmojis.workspaceId, channel.workspaceId), eq(nestEmojis.kind, "sticker"))) : [];
+  if (stickerId && !sticker) return refuse("that sticker is no longer available");
+
+  const caught = await automaticCheck(session, channel, content || stickerLabel(sticker?.name));
   if (caught) return refuse(caught);
 
   let replyAuthor: string | null = null;
@@ -260,7 +265,7 @@ async function handleSend(session: Session, msg: Extract<ClientMessage, { type: 
   let id: string;
   try {
     id = await db.transaction(async (tx) => {
-      const [row] = await tx.insert(messages).values({ channelId: channel.id, authorId: session.userId, content, replyToId, pingsAll: pings.pingsAll }).returning({ id: messages.id });
+      const [row] = await tx.insert(messages).values({ channelId: channel.id, authorId: session.userId, content, replyToId, pingsAll: pings.pingsAll, stickerId: sticker?.id, stickerName: sticker?.name }).returning({ id: messages.id });
       if (fileIds.length) {
         const claimed = await tx.update(attachments).set({ messageId: row!.id, position: sql`array_position(string_to_array(${fileIds.join(",")}, ',')::uuid[], ${attachments.id})` })
           .where(and(inArray(attachments.id, fileIds), eq(attachments.uploaderId, session.userId), eq(attachments.kind, "file"), isNull(attachments.messageId)))
@@ -354,13 +359,18 @@ async function handle(session: Session, msg: ClientMessage): Promise<void> {
     }
     case "message.react": {
       const emoji = typeof msg.emoji === "string" ? msg.emoji.trim() : "";
-      if (!emoji || emoji.length > 16) return;
+      const custom = customEmojiName(emoji);
+      if (!emoji || (!custom && emoji.length > 16)) return;
       const found = await visibleMessage(session, msg.messageId);
       if (!found) return;
       const block = await postingBlock(session, found.channel.workspaceId);
       if (block) return refuse(block);
       const mine = and(eq(messageReactions.messageId, found.message.id), eq(messageReactions.userId, session.userId), eq(messageReactions.emoji, emoji));
       const removed = await db.delete(messageReactions).where(mine).returning({ id: messageReactions.id });
+      if (!removed.length && custom) {
+        const [known] = await db.select({ id: nestEmojis.id }).from(nestEmojis).where(and(eq(nestEmojis.workspaceId, found.channel.workspaceId), eq(nestEmojis.kind, "emoji"), eq(nestEmojis.name, custom)));
+        if (!known) return refuse("that emoji is no longer available");
+      }
       if (!removed.length) await db.insert(messageReactions).values({ messageId: found.message.id, userId: session.userId, emoji }).onConflictDoNothing();
       const rows = await db.select().from(messageReactions).where(eq(messageReactions.messageId, found.message.id)).orderBy(messageReactions.createdAt);
       return toChannel(found.channel.id, { type: "message.reactions", channelId: found.channel.id, messageId: found.message.id, reactions: groupReactions(rows) });
@@ -375,6 +385,7 @@ export async function onBusEvent(event: BusEvent): Promise<void> {
   switch (event.type) {
     case "roster": return broadcast({ type: "roster.changed" });
     case "settings": return refreshSettings();
+    case "emojis": return toNest(event.nestId, { type: "emojis.changed" });
     case "sessions": return dropEnded(event.userId);
     case "message.removed": return toChannel(event.channelId, { type: "message.deleted", channelId: event.channelId, messageId: event.messageId });
     case "thread": {

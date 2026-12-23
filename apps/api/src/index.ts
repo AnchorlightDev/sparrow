@@ -8,10 +8,12 @@ import {
 } from "@sparrow/db";
 import { signToken, verifyToken, fileUrl } from "@sparrow/shared/token";
 import type { User } from "@sparrow/shared";
-import { hasPerm, canViewChannel, cleanAutoMod, cleanPermissions, isAviaryStaff, roleKey, RESERVED_USERNAMES } from "@sparrow/shared";
-import { UUID, accessOf, appRoleOf, audit, guardTarget, homeNest, loadNest, nameOf, requireAnyStaff, requireAuth, requireMember, requirePermission, requireVerified, userId, isPremium } from "./access.js";
+import { hasPerm, canViewChannel, cleanAutoMod, cleanPermissions, isAviaryStaff, roleKey, stickerLabel, RESERVED_USERNAMES } from "@sparrow/shared";
+import { UUID, accessOf, appRoleOf, audit, guardTarget, homeNest, loadNest, nameOf, requireAnyStaff, requireAuth, requireMember, requirePermission, requireVerified, userId, isPremium, premiumEnds } from "./access.js";
 import { registerAviary } from "./aviary.js";
+import { registerBilling } from "./billing.js";
 import { registerCommunity } from "./community.js";
+import { registerEmojis } from "./emojis.js";
 import { ensureHomeNest, registerNests } from "./nests.js";
 import { endAllSessions, registerSessions, renewSession, startSession } from "./sessions.js";
 import { registerWarnings } from "./warnings.js";
@@ -248,7 +250,7 @@ app.get("/me", { preHandler: requireAuth }, async (req, reply) => {
   const accepted = !!(access?.rulesAcceptedAt && ws?.rulesUpdatedAt && access.rulesAcceptedAt.getTime() >= ws.rulesUpdatedAt.getTime());
   const [rdef] = access ? await db.select({ label: roles.label, color: roles.color }).from(roles).where(and(eq(roles.workspaceId, access.workspaceId), eq(roles.name, access.role))) : [];
   return {
-    user: publicUser(row), usernameChangeableAt: nextChangeAt > Date.now() ? new Date(nextChangeAt).toISOString() : null, profile: { bio: row.bio ?? null, timezone: row.timezone ?? null, bannerUrl: row.bannerId ? fileUrl(row.bannerId, env.TOKEN_SECRET) : null, premiumUntil: isPremium(row) ? row.premiumUntil!.toISOString() : null },
+    user: publicUser(row), usernameChangeableAt: nextChangeAt > Date.now() ? new Date(nextChangeAt).toISOString() : null, profile: { bio: row.bio ?? null, timezone: row.timezone ?? null, bannerUrl: row.bannerId ? fileUrl(row.bannerId, env.TOKEN_SECRET) : null, premiumUntil: premiumEnds(row)?.toISOString() ?? null, subscription: row.paidStatus && row.paidUntil ? { status: row.paidStatus, until: row.paidUntil.toISOString() } : null },
     rules: ws?.rules ?? null, rulesRequired: !!ws?.rules?.trim() && !accepted,
     permissions: access?.perms ?? [], rank: access?.rank ?? 0, roleLabel: rdef?.label ?? access?.role ?? "", roleColor: rdef?.color ?? null
   };
@@ -348,10 +350,10 @@ app.post("/reports", { preHandler: requireVerified }, async (req, reply) => {
   let reported: string | null = reportedUserId ?? null, snapshot: string | null = null, workspaceId: string | null = null;
   if (messageId) {
     // Only messages the reporter can see, so a report cannot probe staff channels or other nests.
-    const [m] = await db.select({ authorId: messages.authorId, content: messages.content, visibility: channels.visibility, viewRoles: channels.viewRoles, workspaceId: channels.workspaceId }).from(messages).innerJoin(channels, eq(messages.channelId, channels.id)).where(eq(messages.id, messageId));
+    const [m] = await db.select({ authorId: messages.authorId, content: messages.content, stickerName: messages.stickerName, visibility: channels.visibility, viewRoles: channels.viewRoles, workspaceId: channels.workspaceId }).from(messages).innerJoin(channels, eq(messages.channelId, channels.id)).where(eq(messages.id, messageId));
     const access = m && await accessTo(userId(req), m.workspaceId);
     if (!m || !access?.active || !canViewChannel(access, m)) return reply.code(404).send({ error: "that message is no longer there" });
-    reported = m.authorId; snapshot = m.content; workspaceId = m.workspaceId;
+    reported = m.authorId; snapshot = m.content || stickerLabel(m.stickerName); workspaceId = m.workspaceId;
   } else {
     const access = await loadNest(req);
     if (!access?.active || (reported && !(await accessTo(reported, access.workspaceId)))) return reply.code(404).send({ error: "that person is not in this nest" });
@@ -373,8 +375,8 @@ app.get("/admin/reports", { preHandler: requirePermission("view_reports") }, asy
       reportedName = u ? (u.username ?? u.displayName) : null;
     }
     if (r.messageId) {
-      const [m] = await db.select({ content: messages.content, channelId: messages.channelId, deletedAt: messages.deletedAt }).from(messages).where(eq(messages.id, r.messageId));
-      if (m) { content = m.deletedAt ? "(deleted)" : m.content; channelId = m.channelId; }
+      const [m] = await db.select({ content: messages.content, stickerName: messages.stickerName, channelId: messages.channelId, deletedAt: messages.deletedAt }).from(messages).where(eq(messages.id, r.messageId));
+      if (m) { content = m.deletedAt ? "(deleted)" : m.content || stickerLabel(m.stickerName); channelId = m.channelId; }
     }
     out.push({ id: r.id, reason: r.reason, createdAt: r.createdAt.toISOString(), reportedUserId: r.reportedUserId, reportedName, reporterName, messageId: r.messageId, messageContent: content, channelId });
   }
@@ -609,9 +611,11 @@ app.get("/admin/stats", { preHandler: requirePermission("view_analytics") }, asy
 
 registerNests(app);
 registerCommunity(app);
+registerEmojis(app);
 registerAviary(app);
 registerWarnings(app);
 registerSessions(app);
+registerBilling(app);
 
 async function bootstrap() {
   const home = await ensureHomeNest();

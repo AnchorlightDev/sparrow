@@ -68,14 +68,15 @@ A living list. Order within each group is rough, not a commitment. Deferred item
 - Remove a member from a nest without banning them
 - Automatic moderation for each nest: block links, shouting and spam, with an optional mute for people who keep going
 - Per-channel permissions: choose which roles can see a channel and which can post in it
-- Premium membership by the month, given by keepers for now, which unlocks profile banners
+- Premium membership by the month, paid through Stripe or given by keepers, which unlocks profile banners, owning more than one nest (up to 10), and more emojis and stickers
+- Emojis and stickers that members upload to their nests: 5 of each per person for free, 50 with Premium
+- Pip as the default profile picture, in a colour of your own
 - A way for keepers and wardens to remove someone's pictures
 - Your devices: see where you are signed in, sign out one or all of the others, and have a password reset sign out everything
 - Warnings: staff give a reason, the member has to say they have read it, and staff can see the history or withdraw it
 
 ### Building next
 
-- Paying for Premium in the app
 - Web push notifications while Sparrow is closed, with per-channel preferences
 
 ### Community and events
@@ -202,6 +203,17 @@ docker compose exec api pnpm --filter @sparrow/db push
 Routing (in infra/Caddyfile): `/` serves the web client, `/api/*` goes to the API
 (prefix stripped), and `/ws` is the gateway WebSocket. To change the domain, edit
 infra/Caddyfile and the VITE_* build args in docker-compose.prod.yml.
+
+## Selling Premium
+
+Optional. Without it, keepers can still give people Premium in the Aviary.
+
+1. In Stripe, make a product with a fixed monthly price. Copy the price ID (`price_...`) to `STRIPE_PRICE_ID`. The price people see comes from Stripe.
+2. Add a webhook endpoint at your `API_URL` followed by `/stripe/webhook`, sending `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid` and `invoice.payment_failed`. Copy its signing secret to `STRIPE_WEBHOOK_SECRET`.
+3. Turn on the customer portal in Stripe and allow cancelling, so people can change card and cancel themselves.
+4. Put your secret key in `STRIPE_SECRET_KEY`. Try everything with Stripe's test keys first.
+
+Changing the price in Stripe only affects new subscribers. If a payment fails, people keep Premium for 7 days while Stripe tries again. Suspending someone stops their subscription from renewing. Refunds are made in Stripe.
 
 ## Expose it on sparrowapp.au with a Cloudflare Tunnel (dev from your own machine)
 

@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
-import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, type Attachment, type ChatMessage } from "@sparrow/shared";
-import { discardUpload, type RosterMember } from "./api";
+import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, type Attachment, type ChatMessage, type NestEmoji } from "@sparrow/shared";
+import { NestEmojis } from "./customEmoji";
+import { discardUpload, fileHref, type RosterMember } from "./api";
 import { EmojiPicker, findEmoji } from "./emoji";
 import { errorText } from "./text";
 import { prepareAndUpload } from "./upload";
@@ -20,12 +21,13 @@ export function draftFor(channelId: string): Draft {
 export function clearDrafts(): void { drafts.clear(); }
 const isEmpty = (d: Draft) => !d.text.trim() && !d.uploads.length;
 
-export function Composer({ channelId, placeholder, disabled, token, roster, mayPingAll, onSend, onTyping, onEditLast, onProblem }: {
+export function Composer({ channelId, placeholder, disabled, token, roster, mayPingAll, onSend, onSticker, onTyping, onEditLast, onProblem }: {
   channelId: string; placeholder: string; disabled: boolean; token: string; roster: RosterMember[]; mayPingAll: boolean;
-  onSend: (draft: Draft) => boolean; onTyping: () => void; onEditLast: () => void; onProblem: (text: string) => void;
+  onSend: (draft: Draft) => boolean; onSticker: (s: NestEmoji, draft: Draft) => boolean; onTyping: () => void; onEditLast: () => void; onProblem: (text: string) => void;
 }) {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const d = draftFor(channelId);
+  const added = useContext(NestEmojis).items;
   const box = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const [caret, setCaret] = useState(d.text.length);
@@ -51,14 +53,16 @@ export function Composer({ channelId, placeholder, disabled, token, roster, mayP
   const colon = /(?:^|\s):([a-z0-9_]{2,})$/i.exec(typed);
   const word = (at?.[1] ?? colon?.[1] ?? "").toLowerCase();
   const start = caret - word.length - 1;
-  let options: { key: string; label: string; hint: string; value: string; member?: RosterMember }[] = [];
+  let options: { key: string; label: string; hint: string; value: string; member?: RosterMember; picture?: string }[] = [];
   if (at && hidden !== caret) {
     options = roster.filter((m) => m.username && (m.username.includes(word) || m.displayName.toLowerCase().includes(word)))
       .sort((a, b) => Number(b.username!.startsWith(word)) - Number(a.username!.startsWith(word))).slice(0, 7)
       .map((m) => ({ key: m.id, label: m.displayName, hint: `@${m.username}`, value: `@${m.username} `, member: m }));
     if (mayPingAll) for (const [n, hint] of [["everyone", "Notify every member"], ["here", "Notify everyone who is online"]] as const) if (n.startsWith(word)) options.push({ key: n, label: `@${n}`, hint, value: `@${n} ` });
   } else if (colon && hidden !== caret) {
-    options = findEmoji(word, 8).map((e) => ({ key: e.char, label: e.char, hint: `:${e.names[0]}:`, value: `${e.char} ` }));
+    const own = (added ?? []).filter((e) => e.kind === "emoji" && e.name.includes(word)).sort((a, b) => Number(b.name.startsWith(word)) - Number(a.name.startsWith(word))).slice(0, 5);
+    options = [...own.map((e) => ({ key: e.id, label: "", hint: `:${e.name}:`, value: `:${e.name}: `, picture: e.url })),
+      ...findEmoji(word, 8 - own.length).map((e) => ({ key: e.char, label: e.char, hint: `:${e.names[0]}:`, value: `${e.char} ` }))];
   }
   const choose = (i: number) => { const o = options[i]; if (o) insert(o.value, start, caret); };
 
@@ -117,7 +121,7 @@ export function Composer({ channelId, placeholder, disabled, token, roster, mayP
         <ul className="suggest" role="listbox">
           {options.map((o, i) => (
             <li key={o.key} role="option" aria-selected={i === pick} className={i === pick ? "active" : ""} onMouseDown={(e) => { e.preventDefault(); choose(i); }} onMouseEnter={() => setPick(i)}>
-              {o.member && <Avatar name={o.member.displayName} url={o.member.avatarUrl} size={22} />}<span>{o.label}</span><span className="muted small">{o.hint}</span>
+              {o.member && <Avatar id={o.member.id} url={o.member.avatarUrl} size={22} />}{o.picture && <img className="custom-emoji" src={fileHref(o.picture)} alt="" />}<span>{o.label}</span><span className="muted small">{o.hint}</span>
             </li>
           ))}
         </ul>
@@ -152,7 +156,8 @@ export function Composer({ channelId, placeholder, disabled, token, roster, mayP
         <button className="composer-btn" title="Emoji" aria-label="Emoji" disabled={disabled} onClick={() => setEmoji(true)}><IconSmile /></button>
         <button className="button" onClick={submit} disabled={disabled || over > 0}>Send</button>
       </div>
-      {emoji && <EmojiPicker className="above" onClose={() => setEmoji(false)} onPick={(c) => { setEmoji(false); insert(c); }} />}
+      {emoji && <EmojiPicker className="above" onClose={() => setEmoji(false)} onPick={(c) => { setEmoji(false); insert(c); }}
+        onSticker={(s) => { setEmoji(false); if (onSticker(s, d)) { Object.assign(d, { reply: null, replyPing: true }); redraw(); } }} />}
     </div>
   );
 }

@@ -2,10 +2,10 @@
 // whether it arrives live, in history, or from scrolling back.
 import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { Attachment, BusEvent, ChatMessage, ReactionCount, ThreadSummary } from "@sparrow/shared";
-import { BUS_CHANNEL } from "@sparrow/shared";
+import { BUS_CHANNEL, stickerLabel } from "@sparrow/shared";
 import { fileUrl } from "@sparrow/shared/token";
 import { db } from "./index.js";
-import { attachments, channels, memberships, messageReactions, messages, roles, users, workspaces } from "./schema.js";
+import { attachments, channels, memberships, messageReactions, messages, nestEmojis, roles, users, workspaces } from "./schema.js";
 
 export const PAGE_SIZE = 50;
 
@@ -59,12 +59,13 @@ export function toAttachment(a: AttachmentRow, secret: string): Attachment {
 const messageColumns = {
   id: messages.id, channelId: messages.channelId, authorId: messages.authorId, content: messages.content,
   createdAt: messages.createdAt, editedAt: messages.editedAt, pinnedAt: messages.pinnedAt, system: messages.system,
-  replyToId: messages.replyToId, pingsAll: messages.pingsAll, authorName: users.displayName
+  replyToId: messages.replyToId, pingsAll: messages.pingsAll, authorName: users.displayName,
+  stickerId: messages.stickerId, stickerName: messages.stickerName, stickerFile: nestEmojis.fileId
 };
 
 function selectMessages(where: SQL | undefined, newestFirst: boolean, limit: number) {
   const dir = newestFirst ? desc : asc;
-  return db.select(messageColumns).from(messages).innerJoin(users, eq(messages.authorId, users.id))
+  return db.select(messageColumns).from(messages).innerJoin(users, eq(messages.authorId, users.id)).leftJoin(nestEmojis, eq(messages.stickerId, nestEmojis.id))
     .where(and(isNull(messages.deletedAt), where)).orderBy(dir(messages.createdAt), dir(messages.id)).limit(limit);
 }
 type Row = Awaited<ReturnType<typeof selectMessages>>[number];
@@ -94,7 +95,7 @@ async function hydrate(rows: Row[], secret: string): Promise<ChatMessage[]> {
     db.select().from(messageReactions).where(inArray(messageReactions.messageId, ids)).orderBy(asc(messageReactions.createdAt)),
     db.select().from(attachments).where(inArray(attachments.messageId, ids)).orderBy(asc(attachments.position), asc(attachments.createdAt)),
     replyIds.length
-      ? db.select({ id: messages.id, authorId: messages.authorId, content: messages.content, deletedAt: messages.deletedAt, authorName: users.displayName })
+      ? db.select({ id: messages.id, authorId: messages.authorId, content: messages.content, stickerName: messages.stickerName, deletedAt: messages.deletedAt, authorName: users.displayName })
         .from(messages).innerJoin(users, eq(messages.authorId, users.id)).where(inArray(messages.id, replyIds))
       : Promise.resolve([]),
     threadsFor(ids)
@@ -108,10 +109,11 @@ async function hydrate(rows: Row[], secret: string): Promise<ChatMessage[]> {
       pinned: !!r.pinnedAt, system: r.system, pingsAll: r.pingsAll,
       reactions: groupReactions(reacts.filter((x) => x.messageId === r.id)),
       attachments: files.filter((f) => f.messageId === r.id).map((f) => toAttachment(f, secret)),
+      sticker: r.stickerId ? { id: r.stickerId, name: r.stickerName ?? "", url: r.stickerFile ? fileUrl(r.stickerFile, secret) : null } : null,
       thread: threads.get(r.id) ?? null,
       replyTo: r.replyToId ? {
         id: r.replyToId, authorId: parent?.authorId ?? "", authorName: parent?.authorName ?? "",
-        content: parent && !parent.deletedAt ? parent.content.slice(0, 160) : "", deleted: !parent || !!parent.deletedAt
+        content: parent && !parent.deletedAt ? (parent.content || stickerLabel(parent.stickerName)).slice(0, 160) : "", deleted: !parent || !!parent.deletedAt
       } : null
     };
   });

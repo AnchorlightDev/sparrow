@@ -10,6 +10,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: "manage_invites", label: "Manage invites", desc: "Create and cancel invite links." },
   { key: "manage_roles", label: "Manage roles", desc: "Create, edit, delete and assign roles." },
   { key: "manage_channels", label: "Manage channels", desc: "Create, rename, configure and delete channels." },
+  { key: "manage_emojis", label: "Manage emojis and stickers", desc: "Remove emojis and stickers that anyone has added." },
   { key: "manage_messages", label: "Manage messages", desc: "Delete and pin anyone's messages." },
   { key: "mute_members", label: "Warn and mute members", desc: "Give warnings, and temporarily mute members." },
   { key: "ban_members", label: "Ban members", desc: "Remove, ban and unban members." },

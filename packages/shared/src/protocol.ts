@@ -25,6 +25,8 @@ export interface ReplyPreview {
   deleted: boolean;
 }
 
+export interface MessageSticker { id: string; name: string; url: string | null; } // no url once it was removed
+
 export interface ThreadSummary { id: string; name: string; count: number; }
 
 export interface ChatMessage {
@@ -40,6 +42,7 @@ export interface ChatMessage {
   system?: boolean;
   replyTo?: ReplyPreview | null;
   attachments?: Attachment[];
+  sticker?: MessageSticker | null;
   thread?: ThreadSummary | null;
   pingsAll?: boolean; // an @everyone or @here that really notified people
 }
@@ -56,7 +59,7 @@ export type ClientMessage =
   | { type: "auth"; token: string }
   | { type: "channel.join"; channelId: string }
   | { type: "channel.ack"; channelId: string; messageId: string }
-  | { type: "message.send"; channelId: string; content: string; nonce?: string; replyToId?: string; replyPing?: boolean; attachmentIds?: string[] }
+  | { type: "message.send"; channelId: string; content: string; nonce?: string; replyToId?: string; replyPing?: boolean; attachmentIds?: string[]; stickerId?: string }
   | { type: "message.edit"; channelId: string; messageId: string; content: string }
   | { type: "message.react"; channelId: string; messageId: string; emoji: string }
   | { type: "message.pin"; channelId: string; messageId: string; pinned: boolean }
@@ -82,6 +85,7 @@ export type ServerMessage =
   | { type: "channels.changed" }
   | { type: "nests.changed" } // joined, left, removed, renamed or closed
   | { type: "roster.changed" }
+  | { type: "emojis.changed" }
   | { type: "me.changed" }
   | { type: "typing"; channelId: string; userId: string; displayName: string }
   | { type: "presence.update"; online: PresenceEntry[] }
@@ -97,6 +101,7 @@ export type BusEvent =
   | { type: "user"; userId: string }
   | { type: "sessions"; userId: string } // some of their sign-ins were ended
   | { type: "roles"; nestId: string }
+  | { type: "emojis"; nestId: string }
   | { type: "thread"; channelId: string; messageId: string };
 export const BUS_CHANNEL = "sparrow_events";
 

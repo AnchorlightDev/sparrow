@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import {
-  cancelInvite, createInvite, createNest, deleteNest, getInvite, joinByInvite, leaveNest, listInvites, transferNest, updateNest,
-  type Invite, type InvitePreview, type Nest, type RosterMember
+  cancelInvite, createInvite, createNest, deleteNest, getInvite, joinByInvite, leaveNest, listInvites, listNests, transferNest, updateNest,
+  type Invite, type InvitePreview, type Nest, type Profile, type RosterMember
 } from "./api";
 import { Modal, errorText } from "./Panels";
+import { PremiumBox } from "./Premium";
 import { IconBirdhouse, NestMark, whenOf } from "./ui";
 
 // Accept a whole link or just the code at the end of it.
@@ -42,11 +43,13 @@ export function NestRail({ nests, active, open, aviary, aviaryOpen, onPick, onAd
 }
 
 // ---------- join or start ----------
-export function AddNest({ token, code: startCode, canCreate, onDone, onClose }: { token: string; code: string; canCreate: boolean; onDone: (nestId: string) => void; onClose: () => void }) {
+export function AddNest({ token, code: startCode, canCreate, profile, onDone, onClose }: { token: string; code: string; canCreate: boolean; profile: Profile; onDone: (nestId: string) => void; onClose: () => void }) {
   const [text, setText] = useState(startCode);
   const [found, setFound] = useState<InvitePreview | null>(null);
   const [name, setName] = useState("");
   const [starting, setStarting] = useState(false);
+  const [needsPremium, setNeedsPremium] = useState(false);
+  useEffect(() => { listNests(token).then((r) => setNeedsPremium(r.needsPremium), () => {}); }, [token]);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const code = inviteCode(text);
@@ -70,10 +73,19 @@ export function AddNest({ token, code: startCode, canCreate, onDone, onClose }: 
       </Modal>
     );
   }
+  if (starting && needsPremium) {
+    return (
+      <Modal title="Start another nest" onClose={onClose}>
+        <p>You already have your free nest. With Premium you can own up to 10.</p>
+        <PremiumBox token={token} profile={profile} />
+        <button className="link center" onClick={() => setStarting(false)}>Back</button>
+      </Modal>
+    );
+  }
   if (starting) {
     return (
       <Modal title="Start a nest" onClose={onClose}>
-        <p className="muted small">A nest is a place of its own, with its own channels, members and rules. You will be its owner.</p>
+        <p className="muted small">A nest is a place of its own, with its own channels, members and rules. You will be its owner. Everyone can have one for free.</p>
         <label className="field"><span>Name</span>
           <input className="input" autoFocus maxLength={60} value={name} placeholder="Sunday builders" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && name.trim()) void run(async () => onDone((await createNest(token, name)).id)); }} /></label>
         {err && <p className="error small">{err}</p>}

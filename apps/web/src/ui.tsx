@@ -2,13 +2,15 @@ import { type CSSProperties, type ReactNode } from "react";
 import type { ChatMessage } from "@sparrow/shared";
 import { parseMentions } from "@sparrow/shared";
 import { fileHref } from "./api";
+import { CustomEmoji } from "./customEmoji";
+import { pipColours } from "./pip";
 
-const AVATAR_COLORS = ["#B5CF72", "#788D49", "#7FB0A5", "#D9A760", "#D98680", "#8A94A6", "#C4B37A", "#9DB96B"];
+const NEST_COLORS = ["#B5CF72", "#788D49", "#7FB0A5", "#D9A760", "#D98680", "#8A94A6", "#C4B37A", "#9DB96B"];
 
 function colorFor(name: string): string {
   let hash = 0;
   for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
-  return AVATAR_COLORS[hash % AVATAR_COLORS.length]!;
+  return NEST_COLORS[hash % NEST_COLORS.length]!;
 }
 
 function initials(name: string): string {
@@ -16,12 +18,23 @@ function initials(name: string): string {
   return (parts[0]?.[0] ?? "?").toUpperCase() + (parts[1]?.[0]?.toUpperCase() ?? "");
 }
 
-export function Avatar({ name, url, size = 40, status }: { name: string; url?: string | null; size?: number; status?: string }) {
+// The same drawing as public/sparrow/pip/svg/pip-idle-static.svg.
+const PIP = "M 0.00 0.00 L 538 181 C 582 144 608 121 647 125 C 696 124 720 142 742 173 Q 773 184 800 198 C 749 214 714 238 695 281 C 652 393 580 475 460 518 C 407 536 365 542 320 553 C 253 571 179 610 130 640 C 186 573 249 490 325 416 C 273.00 403.00 224.00 372.00 190.00 330.00 L 273.00 330.00 C 223.00 316.00 181.00 305.00 161.00 291.00 C 137.00 266.00 110.00 231.00 88.00 187.00 L 315.00 244.00 C 238.00 207.00 155.00 166.00 100.00 146.00 C 63.00 113.00 29.00 57.00 0.00 0.00 Z";
+function PipAvatar({ id, size }: { id: string; size: number }) {
+  const { bird, back } = pipColours(id);
+  return (
+    <svg className="avatar" viewBox="-180 -290 1200 1200" width={size} height={size} style={{ background: back }} aria-hidden="true">
+      <path fill={bird} d={PIP} /><circle cx="668" cy="172" r="17" fill={back} />
+    </svg>
+  );
+}
+
+export function Avatar({ id, url, size = 40, status }: { id: string; url?: string | null; size?: number; status?: string }) {
   return (
     <span className="avatar-wrap" style={{ width: size, height: size }}>
       {url
         ? <img className="avatar" src={fileHref(url)} alt="" width={size} height={size} />
-        : <span className="avatar" style={{ width: size, height: size, background: colorFor(name), fontSize: size * 0.4 }}>{initials(name)}</span>}
+        : <PipAvatar id={id} size={size} />}
       {status && <span className={`status-dot ${status}`} title={STATUS_LABEL[status]} />}
     </span>
   );
@@ -82,6 +95,7 @@ export function inlineRender(text: string, myUsername: string | null, offset = 0
     ["em", /\*([^*\n]+?)\*/],
     ["emu", /(?<![a-zA-Z0-9])_([^_\n]+?)_(?![a-zA-Z0-9])/],
     ["link", /(https?:\/\/[^\s]+)/],
+    ["emoji", /:((?=[0-9_]*[a-z])[a-z0-9_]{2,32}):/],
     ["mention", /(?<![a-zA-Z0-9_@.])@([a-zA-Z0-9_]{3,20})(?![a-zA-Z0-9_])/]
   ];
   let best: { type: string; m: RegExpExecArray } | null = null;
@@ -99,6 +113,7 @@ export function inlineRender(text: string, myUsername: string | null, offset = 0
   else if (type === "bold") el = <strong>{inlineRender(m[1]!, myUsername, abs + 2, depth + 1)}</strong>;
   else if (type === "strike") el = <s>{inlineRender(m[1]!, myUsername, abs + 2, depth + 1)}</s>;
   else if (type === "em" || type === "emu") el = <em>{inlineRender(m[1]!, myUsername, abs + 1, depth + 1)}</em>;
+  else if (type === "emoji") el = <CustomEmoji name={m[1]!} />;
   else if (type === "link") el = <a className="msg-link" href={m[1]} target="_blank" rel="noopener noreferrer">{m[1]}</a>;
   else {
     const mine = !!myUsername && m[1]!.toLowerCase() === myUsername.toLowerCase();

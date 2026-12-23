@@ -4,16 +4,16 @@ import { and, asc, desc, eq, gt, isNull, lt, or, sql, inArray } from "drizzle-or
 import { randomBytes } from "node:crypto";
 import { db, accessTo, appSettings, channels, invites, loadAccess, memberships, publish, roles, users, workspaces } from "@sparrow/db";
 import { canViewChannel, hasPerm, isAviaryStaff } from "@sparrow/shared";
-import { HOME_SLUG, UUID, accessOf, appRoleOf, audit, auditAviary, body, cleanText, enterNest, homeNest, params, requireAuth, requirePermission, requireVerified, userId } from "./access.js";
+import { isPremium, HOME_SLUG, UUID, accessOf, appRoleOf, audit, auditAviary, body, cleanText, enterNest, homeNest, params, requireAuth, requirePermission, requireVerified, userId } from "./access.js";
 
-const MAX_OWNED = 10;
+const FREE_NESTS = 1, MAX_OWNED = 10; // the second is for Premium
 const DAY = 24 * 60 * 60 * 1000;
 type Nest = typeof workspaces.$inferSelect;
 
 export type NestCreation = "staff" | "everyone";
 export async function nestCreation(): Promise<NestCreation> {
   const [row] = await db.select().from(appSettings).where(eq(appSettings.key, "nest_creation"));
-  return row?.value === "everyone" ? "everyone" : "staff";
+  return row?.value === "staff" ? "staff" : "everyone";
 }
 
 const SYSTEM_ROLES = [
@@ -46,6 +46,17 @@ export async function deleteNest(ws: Nest): Promise<void> {
     await tx.delete(workspaces).where(eq(workspaces.id, ws.id));
   });
   await publish({ type: "nest", nestId: ws.id });
+}
+
+type Reader = Pick<typeof db, "select">;
+// Why someone cannot own another nest, or null if they can. The home nest does
+// not count, and Aviary staff have no limit. People whose Premium ends keep the
+// nests they have.
+async function nestLimit(who: string, from: Reader = db): Promise<"premium" | "full" | null> {
+  const [u] = await from.select().from(users).where(eq(users.id, who));
+  if (!u || isAviaryStaff(u.appRole)) return null;
+  const owned = (await from.select({ slug: workspaces.slug }).from(workspaces).where(eq(workspaces.ownerId, who))).filter((w) => w.slug !== HOME_SLUG).length;
+  return isPremium(u) ? (owned >= MAX_OWNED ? "full" : null) : owned >= FREE_NESTS ? "premium" : null;
 }
 
 // Hand a nest to one of its members. The previous owner stays on as an admin.
@@ -89,9 +100,10 @@ export function registerNests(app: FastifyInstance): void {
       left join read_states rs on rs.channel_id = c.id and rs.user_id = mb.user_id
       where mb.user_id = ${me}`)) as unknown as { nest: string; id: string; mentions: number; unread: boolean }[];
     const creation = await nestCreation();
+    const limit = await nestLimit(me);
     const open = new Set((access.size ? await db.select().from(channels).where(inArray(channels.workspaceId, [...access.keys()])) : []).filter((c) => canViewChannel(access.get(c.workspaceId)!, c)).map((c) => c.id));
     return {
-      canCreate: creation === "everyone" || isAviaryStaff(appRoleOf(req)),
+      canCreate: creation === "everyone" || isAviaryStaff(appRoleOf(req)), needsPremium: limit === "premium",
       nests: rows.filter((r) => access.has(r.workspaces.id)).map(({ workspaces: w }) => {
         const a = access.get(w.id)!;
         const seen = activity.filter((x) => x.nest === w.id && open.has(x.id));
@@ -112,16 +124,21 @@ export function registerNests(app: FastifyInstance): void {
       if (await nestCreation() !== "everyone") return reply.code(403).send({ error: "only Aviary staff can start new nests at the moment" });
       const [author] = await db.select({ mutedUntil: users.mutedUntil }).from(users).where(eq(users.id, me));
       if (author?.mutedUntil && author.mutedUntil.getTime() > Date.now()) return reply.code(403).send({ error: "you are currently muted" });
-      const owned = await db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.ownerId, me));
-      if (owned.length >= MAX_OWNED) return reply.code(429).send({ error: `you can own up to ${MAX_OWNED} nests` });
     }
-    const [ws] = await db.insert(workspaces).values({ name, description: cleanText(body(req).description, 300), slug: randomBytes(9).toString("hex"), ownerId: me }).returning();
-    await furnish(ws!.id);
-    await db.insert(memberships).values({ workspaceId: ws!.id, userId: me, role: "admin", welcomedAt: new Date() });
-    await enterNest(req, ws!.id);
+    // Counted and added while holding their account, so two quick requests cannot both be the first.
+    const made = await db.transaction(async (tx) => {
+      await tx.select({ id: users.id }).from(users).where(eq(users.id, me)).for("update");
+      const limit = await nestLimit(me, tx);
+      return limit ? { limit } : { ws: (await tx.insert(workspaces).values({ name, description: cleanText(body(req).description, 300), slug: randomBytes(9).toString("hex"), ownerId: me }).returning())[0]! };
+    });
+    if ("limit" in made) return reply.code(403).send({ error: made.limit === "premium" ? "you already have your free nest. Starting more needs Premium" : `you can own up to ${MAX_OWNED} nests` });
+    const ws = made.ws;
+    await furnish(ws.id);
+    await db.insert(memberships).values({ workspaceId: ws.id, userId: me, role: "admin", welcomedAt: new Date() });
+    await enterNest(req, ws.id);
     await audit(req, "nest.create", name);
-    await publish({ type: "nest", nestId: ws!.id });
-    return { nest: { id: ws!.id, name } };
+    await publish({ type: "nest", nestId: ws.id });
+    return { nest: { id: ws.id, name } };
   });
 
   app.patch("/nests/:id", { preHandler: requireAuth }, async (req, reply) => {
@@ -171,6 +188,8 @@ export function registerNests(app: FastifyInstance): void {
     if (!ws) return reply;
     if (!accessOf(req).owner) return reply.code(403).send({ error: "only the owner can hand over a nest" });
     const to = String(body(req).userId ?? "");
+    // Otherwise people could collect free nests by passing them around. Keepers can still do it from the Aviary.
+    if (UUID.test(to) && await nestLimit(to)) return reply.code(400).send({ error: "they cannot own another nest without Premium, or already own the most allowed" });
     const problem = UUID.test(to) ? await giveNest(ws, to) : "choose who to hand it to";
     if (problem) return reply.code(400).send({ error: problem });
     await audit(req, "nest.owner", ws.name);

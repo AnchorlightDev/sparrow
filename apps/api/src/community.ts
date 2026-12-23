@@ -6,10 +6,10 @@ import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { alias } from "drizzle-orm/pg-core";
 import {
-  db, attachments, auditLog, channels, memberships, messages, roles, users,
+  db, attachments, auditLog, channels, memberships, messages, nestEmojis, roles, users,
   loadMessages, publish, toAttachment
 } from "@sparrow/db";
-import { canPostIn, canViewChannel, hasPerm, isSearchable, parseSearch, MAX_UPLOAD_BYTES, type Viewer } from "@sparrow/shared";
+import { canPostIn, canViewChannel, hasPerm, isSearchable, parseSearch, stickerLabel, MAX_UPLOAD_BYTES, type Viewer } from "@sparrow/shared";
 import { fileUrl, verifyFileUrl } from "@sparrow/shared/token";
 import { UUID, accessOf, audit, auditAviary, aviarySubject, body, cleanText, enterNest, isPremium, nameOf, params, query, requireAuth, requireAviary, requireMember, requirePermission, requireVerified, userId } from "./access.js";
 import { env } from "./env.js";
@@ -28,6 +28,14 @@ const publicChannel = (c: Channel, who: Viewer, unread = 0, mentions = 0) => ({
 });
 
 const cleanChannelName = (v: unknown) => String(v ?? "").trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+
+const onDisk = (id: string) => path.join(env.UPLOAD_DIR, id);
+
+export async function removeFiles(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  await db.delete(attachments).where(inArray(attachments.id, ids));
+  await Promise.all(ids.map((id) => rm(onDisk(id), { force: true })));
+}
 
 export function registerCommunity(app: FastifyInstance): void {
   // Find a channel this person may see, and check one permission in the nest it
@@ -188,10 +196,10 @@ export function registerCommunity(app: FastifyInstance): void {
   app.get("/channels/:id/pins", { preHandler: requireAuth }, async (req, reply) => {
     const found = await visibleChannel(req, reply);
     if (!found) return reply;
-    const rows = await db.select({ id: messages.id, content: messages.content, createdAt: messages.createdAt, authorName: users.displayName })
+    const rows = await db.select({ id: messages.id, content: messages.content, stickerName: messages.stickerName, createdAt: messages.createdAt, authorName: users.displayName })
       .from(messages).innerJoin(users, eq(messages.authorId, users.id))
       .where(and(eq(messages.channelId, found.channel.id), isNotNull(messages.pinnedAt), isNull(messages.deletedAt))).orderBy(desc(messages.pinnedAt));
-    return { pins: rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })) };
+    return { pins: rows.map(({ stickerName, ...r }) => ({ ...r, content: r.content || stickerLabel(stickerName), createdAt: r.createdAt.toISOString() })) };
   });
 
   app.get("/search", { preHandler: [requireVerified, requireMember] }, async (req) => {
@@ -203,7 +211,7 @@ export function registerCommunity(app: FastifyInstance): void {
     const like = (v: string) => `%${v.replace(/[\\%_]/g, "\\$&")}%`;
     const file = (image: boolean) => sql`exists (select 1 from attachments a where a.message_id = ${messages.id}${image ? sql` and a.mime like 'image/%'` : sql``})`;
     const parent = alias(channels, "parent");
-    const rows = await db.select({ id: messages.id, channelId: messages.channelId, channelName: channels.name, authorName: users.displayName, content: messages.content, createdAt: messages.createdAt })
+    const rows = await db.select({ id: messages.id, channelId: messages.channelId, channelName: channels.name, authorName: users.displayName, content: messages.content, stickerName: messages.stickerName, createdAt: messages.createdAt })
       .from(messages).innerJoin(users, eq(messages.authorId, users.id)).innerJoin(channels, eq(messages.channelId, channels.id)).leftJoin(parent, eq(channels.parentId, parent.id))
       .where(and(
         inArray(messages.channelId, open), isNull(messages.deletedAt), eq(messages.system, false),
@@ -216,18 +224,10 @@ export function registerCommunity(app: FastifyInstance): void {
         q.has.includes("file") ? file(false) : undefined,
         q.has.includes("image") ? file(true) : undefined
       )).orderBy(desc(messages.createdAt)).limit(50);
-    return { results: rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })) };
+    return { results: rows.map(({ stickerName, ...r }) => ({ ...r, content: r.content || stickerLabel(stickerName), createdAt: r.createdAt.toISOString() })) };
   });
 
   // ---------- files ----------
-  const onDisk = (id: string) => path.join(env.UPLOAD_DIR, id);
-
-  async function removeFiles(ids: string[]): Promise<void> {
-    if (!ids.length) return;
-    await db.delete(attachments).where(inArray(attachments.id, ids));
-    await Promise.all(ids.map((id) => rm(onDisk(id), { force: true })));
-  }
-
   app.addContentTypeParser("application/octet-stream", { parseAs: "buffer", bodyLimit: MAX_UPLOAD_BYTES }, (_req, payload, done) => done(null, payload));
 
   app.post("/uploads", { preHandler: requireVerified, bodyLimit: MAX_UPLOAD_BYTES }, async (req, reply) => {
@@ -292,7 +292,7 @@ export function registerCommunity(app: FastifyInstance): void {
       const me = userId(req);
       const id = body(req).attachmentId;
       let next: string | null = null;
-      const [before] = await db.select({ id: users[column], premiumUntil: users.premiumUntil }).from(users).where(eq(users.id, me));
+      const [before] = await db.select({ id: users[column], premiumUntil: users.premiumUntil, paidUntil: users.paidUntil }).from(users).where(eq(users.id, me));
       if (id !== null) {
         // Anyone can take a banner off, but putting one up needs Premium.
         if (kind === "banner" && !isPremium(before!)) return reply.code(403).send({ error: "banners are part of Premium" });
@@ -326,7 +326,9 @@ export function registerCommunity(app: FastifyInstance): void {
       and(isNull(attachments.messageId), lt(attachments.createdAt, new Date(Date.now() - DAY))),
       lt(messages.deletedAt, new Date(Date.now() - DAY))
     )));
-    await removeFiles(old.map((o) => o.id));
+    // Emojis and stickers whose nest was deleted.
+    const lost = await db.select({ id: attachments.id }).from(attachments).leftJoin(nestEmojis, eq(nestEmojis.fileId, attachments.id)).where(and(inArray(attachments.kind, ["emoji", "sticker"]), isNull(nestEmojis.id)));
+    await removeFiles([...old, ...lost].map((o) => o.id));
   }
   const timer = setInterval(() => void sweep().catch((err) => app.log.error(err)), 60 * 60 * 1000);
   timer.unref();

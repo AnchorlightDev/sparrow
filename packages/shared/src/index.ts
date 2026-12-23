@@ -5,3 +5,4 @@ export * from "./join";
 export * from "./permissions";
 export * from "./mentions";
 export * from "./search";
+export * from "./emoji";

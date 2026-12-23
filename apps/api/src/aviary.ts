@@ -9,9 +9,11 @@ import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "d
 import { alias } from "drizzle-orm/pg-core";
 import { db, accessTo, appSettings, auditLog, blockedWords, channels, loadAccess, loadMessages, memberships, messages, publish, reports, roles, users, workspaces } from "@sparrow/db";
 import { APP_ROLE_LABEL, appRank, type AppRole } from "@sparrow/shared";
+import { stopRenewal } from "./billing.js";
 import { env } from "./env.js";
+import { listEmojis } from "./emojis.js";
 import { fileUrl } from "@sparrow/shared/token";
-import { HOME_SLUG, UUID, appRoleOf, isPremium, auditAviary, aviarySubject as subject, body, cleanText, nameOf, params, query, requireAviary, userId } from "./access.js";
+import { HOME_SLUG, UUID, appRoleOf, premiumEnds, auditAviary, aviarySubject as subject, body, cleanText, nameOf, params, query, requireAviary, userId } from "./access.js";
 import { deleteNest, findNest, giveNest, nestCreation } from "./nests.js";
 
 const PAGE = 50;
@@ -76,13 +78,13 @@ export function registerAviary(app: FastifyInstance): void {
       // The table is spelled out: a one-table query would print a bare "id", which here means the message's own.
       messages: sql<number>`(select count(*) from messages m where m.channel_id = channels.id and m.deleted_at is null)::int` })
       .from(channels).where(eq(channels.workspaceId, ws.id)).orderBy(asc(channels.position), asc(channels.createdAt));
-    const people = await db.select({ id: users.id, displayName: users.displayName, username: users.username, appRole: users.appRole, suspended: users.banned,
+    const people = await db.select({ id: users.id, displayName: users.displayName, username: users.username, appRole: users.appRole, suspended: users.banned, avatarId: users.avatarId,
       role: memberships.role, roleLabel: roles.label, banned: memberships.banned, mutedUntil: memberships.mutedUntil, joinedAt: memberships.joinedAt })
       .from(memberships).innerJoin(users, eq(memberships.userId, users.id)).leftJoin(roles, and(eq(roles.workspaceId, memberships.workspaceId), eq(roles.name, memberships.role)))
       .where(eq(memberships.workspaceId, ws.id)).orderBy(desc(sql`coalesce(${roles.rank}, 0)`), asc(users.displayName)).limit(500);
     return {
-      nest: nestOut(row!), channels: chans,
-      members: people.map((p) => ({ ...p, roleLabel: p.id === ws.ownerId ? "Owner" : p.roleLabel ?? p.role, mutedUntil: p.mutedUntil?.toISOString() ?? null, joinedAt: p.joinedAt.toISOString() }))
+      nest: nestOut(row!), channels: chans, emojis: await listEmojis(ws.id, userId(req)),
+      members: people.map(({ avatarId, ...p }) => ({ ...p, avatarUrl: avatarId ? fileUrl(avatarId, env.TOKEN_SECRET) : null, roleLabel: p.id === ws.ownerId ? "Owner" : p.roleLabel ?? p.role, mutedUntil: p.mutedUntil?.toISOString() ?? null, joinedAt: p.joinedAt.toISOString() }))
     };
   });
 
@@ -200,7 +202,7 @@ export function registerAviary(app: FastifyInstance): void {
     const q = query(req).q?.trim(), show = query(req).show;
     const isKeeper = appRoleOf(req) === "keeper";
     const rows = await db.select({
-      id: users.id, displayName: users.displayName, username: users.username, email: users.email, appRole: users.appRole, suspended: users.banned, mutedUntil: users.mutedUntil, createdAt: users.createdAt, avatarId: users.avatarId, bannerId: users.bannerId, premiumUntil: users.premiumUntil,
+      id: users.id, displayName: users.displayName, username: users.username, email: users.email, appRole: users.appRole, suspended: users.banned, mutedUntil: users.mutedUntil, createdAt: users.createdAt, avatarId: users.avatarId, bannerId: users.bannerId, premiumUntil: users.premiumUntil, paidUntil: users.paidUntil, paidStatus: users.paidStatus,
       nests: sql<number>`(select count(*) from memberships mb where mb.user_id = users.id and not mb.banned)::int`,
       reports: sql<number>`(select count(*) from reports r where r.reported_user_id = users.id)::int`,
       warnings: sql<number>`(select count(*) from warnings w where w.user_id = users.id)::int`
@@ -209,7 +211,7 @@ export function registerAviary(app: FastifyInstance): void {
       show === "suspended" ? eq(users.banned, true) : show === "staff" ? inArray(users.appRole, ["warden", "keeper"]) : undefined
     )).orderBy(desc(users.createdAt), asc(users.id)).limit(PAGE + 1).offset(pageOf(req) * PAGE);
     // Email addresses are only for keepers.
-    return { more: rows.length > PAGE, people: rows.slice(0, PAGE).map(({ avatarId, bannerId, ...r }) => ({ ...r, avatarUrl: avatarId ? fileUrl(avatarId, env.TOKEN_SECRET) : null, bannerUrl: bannerId ? fileUrl(bannerId, env.TOKEN_SECRET) : null, email: isKeeper ? r.email : null, mutedUntil: r.mutedUntil?.toISOString() ?? null, premiumUntil: isPremium(r) ? r.premiumUntil!.toISOString() : null, createdAt: r.createdAt.toISOString() })) };
+    return { more: rows.length > PAGE, people: rows.slice(0, PAGE).map(({ avatarId, bannerId, paidUntil, paidStatus, ...r }) => ({ ...r, avatarUrl: avatarId ? fileUrl(avatarId, env.TOKEN_SECRET) : null, bannerUrl: bannerId ? fileUrl(bannerId, env.TOKEN_SECRET) : null, email: isKeeper ? r.email : null, mutedUntil: r.mutedUntil?.toISOString() ?? null, premiumUntil: premiumEnds({ premiumUntil: r.premiumUntil, paidUntil })?.toISOString() ?? null, given: !!premiumEnds({ premiumUntil: r.premiumUntil, paidUntil: null }), subscribed: !!paidStatus, createdAt: r.createdAt.toISOString() })) };
   });
 
   app.get("/aviary/people/:id/nests", warden, async (req) => {
@@ -226,7 +228,8 @@ export function registerAviary(app: FastifyInstance): void {
     const reason = cleanText(body(req).reason, 300);
     if (!reason) return reply.code(400).send({ error: "give a reason for the Aviary log" });
     await db.update(users).set({ banned: true }).where(eq(users.id, u.id));
-    await auditAviary(req, "person.suspend", null, await nameOf(u.id), reason);
+    const stopped = await stopRenewal(u).then(() => true, (e) => { req.log.error(e); return false; });
+    await auditAviary(req, "person.suspend", null, await nameOf(u.id), stopped ? reason : `${reason}. Their Premium payments could not be stopped, cancel them in Stripe`);
     await publish({ type: "user", userId: u.id });
     return { ok: true };
   });

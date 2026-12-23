@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, timestamp, boolean, integer, primaryKey, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { pgTable, uuid, text, timestamp, boolean, integer, primaryKey, unique, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -21,7 +21,10 @@ export const users = pgTable("users", {
   timezone: text("timezone"),
   avatarId: uuid("avatar_id"),                       // attachments.id, kind "avatar"
   bannerId: uuid("banner_id"),                       // attachments.id, kind "banner"
-  premiumUntil: timestamp("premium_until", { withTimezone: true }), // paid up to here, null = never or ended
+  premiumUntil: timestamp("premium_until", { withTimezone: true }), // given by a keeper, up to here
+  stripeCustomerId: text("stripe_customer_id"),
+  paidUntil: timestamp("paid_until", { withTimezone: true }), // copied from Stripe
+  paidStatus: text("paid_status"),                   // "renewing" | "ending" | "failed", null = not subscribed
   status: text("status").notNull().default("online"), // "online" | "idle" | "dnd" | "invisible"
   customStatus: text("custom_status"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
@@ -124,6 +127,9 @@ export const messages = pgTable("messages", {
   system: boolean("system").notNull().default(false),
   replyToId: uuid("reply_to_id"),
   pingsAll: boolean("pings_all").notNull().default(false),
+  // The name stays with the message, so it still makes sense once the sticker is removed.
+  stickerId: uuid("sticker_id"),
+  stickerName: text("sticker_name"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 
@@ -212,7 +218,7 @@ export const attachments = pgTable("attachments", {
   id: uuid("id").primaryKey().defaultRandom(),
   uploaderId: uuid("uploader_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   messageId: uuid("message_id").references(() => messages.id, { onDelete: "set null" }),
-  kind: text("kind").notNull().default("file"),       // "file" | "avatar" | "banner"
+  kind: text("kind").notNull().default("file"),       // "file" | "avatar" | "banner" | "emoji" | "sticker"
   filename: text("filename").notNull(),
   mime: text("mime").notNull(),
   size: integer("size").notNull(),
@@ -221,6 +227,17 @@ export const attachments = pgTable("attachments", {
   position: integer("position").notNull().default(0), // order within its message
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
+
+// Emojis and stickers members have uploaded to a nest.
+export const nestEmojis = pgTable("nest_emojis", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(), // "emoji" | "sticker"
+  name: text("name").notNull(),
+  fileId: uuid("file_id").notNull().references(() => attachments.id, { onDelete: "cascade" }),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+}, (t) => ({ uniq: unique().on(t.workspaceId, t.kind, t.name) }));
 
 export const readStates = pgTable("read_states", {
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),

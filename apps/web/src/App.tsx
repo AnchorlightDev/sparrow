@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import type { ClientMessage, ServerMessage, ChatMessage, PresenceEntry, PresenceStatus } from "@sparrow/shared";
-import { hasPerm, isAviaryStaff, isStaff as permIsStaff, PERMISSIONS } from "@sparrow/shared";
-import { register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createChannel, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import type { ClientMessage, NestEmoji, ServerMessage, ChatMessage, PresenceEntry, PresenceStatus } from "@sparrow/shared";
+import { hasPerm, isAviaryStaff, isStaff as permIsStaff, PERMISSIONS, stickerLabel } from "@sparrow/shared";
+import { listEmojis, type EmojiList, register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createChannel, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, refreshPremium, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
 import { Composer, clearDrafts, draftFor, type Draft } from "./Composer";
 import { MessageList } from "./MessageList";
 import { AuditLog, AutoModSettings, ChannelSettings, Devices, MemberPanel, PinsPopover, QuickSwitcher, SearchDialog, StatusPicker, ThreadDialog, WarningList, WarningNotice, errorText } from "./Panels";
 import { Ask, Aviary, type Question } from "./Aviary";
 import { AddNest, InviteDialog, NestRail, NestSettings, NoNest } from "./Nests";
+import { PremiumBox } from "./Premium";
+import { NestEmojis } from "./customEmoji";
+import { EmojiManager } from "./NestEmojis";
 import { cropPicture } from "./upload";
 import { Avatar, IconGear, IconMoon, IconPeople, IconPin, IconSearch, IconShield, IconSun, IconThread, Spark, mentionsMe } from "./ui";
 import QRCode from "qrcode";
@@ -715,7 +718,9 @@ export function App() {
   const [nestId, setNestId] = useState("");
   const [nestMenu, setNestMenu] = useState(false);
   const [addNest, setAddNest] = useState<{ code: string } | null>(null);
-  const [nestDialog, setNestDialog] = useState<"invite" | "settings" | null>(null);
+  const [nestDialog, setNestDialog] = useState<"invite" | "settings" | "emojis" | null>(null);
+  const [emojis, setEmojis] = useState<EmojiList | null>(null);
+  const emojiContext = useMemo(() => ({ items: emojis?.items ?? null, onManage: () => setNestDialog("emojis") }), [emojis]);
   const [aviaryReports, setAviaryReports] = useState(0);
   const [me, setMe] = useState("");
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -754,6 +759,7 @@ export function App() {
 
   const [showSettings, setShowSettings] = useState(false);
   const [showDevices, setShowDevices] = useState(false);
+  const [backFromPaying, setBackFromPaying] = useState(false);
   const [sDisplay, setSDisplay] = useState("");
   const [sUsername, setSUsername] = useState("");
   const [profile, setProfile] = useState<Profile>({ bio: null, timezone: null });
@@ -891,9 +897,15 @@ export function App() {
     if (rosterTimer.current) clearTimeout(rosterTimer.current);
     rosterTimer.current = setTimeout(() => void loadRoster(), 300);
   }
+  async function loadEmojis() {
+    const at = nestRef.current.id;
+    if (!at) return;
+    try { const list = await listEmojis(tokenRef.current); if (nestRef.current.id === at) setEmojis(list); } catch { /* the next change catches up */ }
+  }
   async function loadRoster() {
     const at = nestRef.current.id;
     if (!at) return;
+    void loadEmojis();
     try { const list = await listMembers(tokenRef.current); if (nestRef.current.id === at) setRoster(list); } catch { /* the next change catches up */ }
   }
   async function loadWarnings() { try { setWarnings(await myWarnings(tokenRef.current)); } catch { /* the next event or reload catches up */ } }
@@ -924,7 +936,7 @@ export function App() {
     activeRef.current = ""; setActive("");
     clearView();
     live.current.channels = [];
-    setChannels([]); setChannelsError(false); setRoster([]); setPerms([]); setRulesRequired(false); setRulesText(null);
+    setChannels([]); setChannelsError(false); setRoster([]); setEmojis(null); setPerms([]); setRulesRequired(false); setRulesText(null);
     setShowPins(false); setShowThreads(false); setShowAdmin(false); setManage(null); setNestMenu(false); setNestDialog(null);
     if (next && !next.closed) await Promise.all([refreshMe(), syncChannels(tokenRef.current)]);
   }
@@ -980,7 +992,8 @@ export function App() {
     const params = new URLSearchParams(window.location.search);
     if (params.get("verified") === "1") setNotice("Your email is verified. You can log in now.");
     else if (params.get("verify") === "failed") setNotice("That verification link is invalid or has expired. Log in and resend it.");
-    if (params.has("verified") || params.has("verify")) window.history.replaceState({}, "", "/");
+    if (params.get("premium") === "paid") setBackFromPaying(true);
+    if (params.has("premium") || params.has("verified") || params.has("verify")) window.history.replaceState({}, "", "/");
     // An invite link has to survive signing up, which can finish in another tab.
     const invited = /^\/join\/([\w-]+)/.exec(window.location.pathname)?.[1];
     if (invited) {
@@ -1013,6 +1026,18 @@ export function App() {
     const code = localStorage.getItem("sparrow.invite");
     if (code) { localStorage.removeItem("sparrow.invite"); setAddNest({ code }); }
   }, [connected, nestsReady]);
+  useEffect(() => {
+    if (!connected || !backFromPaying) return;
+    setBackFromPaying(false);
+    void (async () => {
+      try {
+        await refreshPremium(tokenRef.current);
+        const { profile: mine } = await getMe(tokenRef.current);
+        setProfile(mine);
+        setToast(mine.subscription ? "Thank you. You have Premium." : "Your payment is still going through. Check your profile in a few minutes.");
+      } catch { setToast("Could not check your payment. Look at your profile in a few minutes."); }
+    })();
+  }, [connected, backFromPaying]);
   const aviaryStaff = isAviaryStaff(user?.appRole);
   useEffect(() => {
     if (!connected || !aviaryStaff) return;
@@ -1087,7 +1112,7 @@ export function App() {
         if (mine) { if (msg.nonce) atBottom.current = true; setDivider(null); }
         else if (unseen || !atBottom.current) {
           setDivider((d) => (d && live.current.messages.some((x) => x.id === d) && lastAck.current !== live.current.messages.at(-1)?.id ? d : m.id));
-          if (unseen && !live.current.ignored.includes(m.authorId) && mentionsMe(m, live.current.user)) alertUser(m.authorName, m.content || "Sent a file", m.channelId);
+          if (unseen && !live.current.ignored.includes(m.authorId) && mentionsMe(m, live.current.user)) alertUser(m.authorName, m.content || stickerLabel(m.sticker?.name) || "Sent a file", m.channelId);
         }
         setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
       }
@@ -1102,6 +1127,7 @@ export function App() {
       else if (msg.type === "nests.changed") void syncNests();
       else if (msg.type === "channels.changed") void syncChannels(tokenRef.current);
       else if (msg.type === "roster.changed") refreshRoster();
+      else if (msg.type === "emojis.changed") void loadEmojis();
       else if (msg.type === "me.changed") { void refreshMe(); void loadWarnings(); }
       else if (msg.type === "message.edited") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, content: msg.content, editedAt: msg.editedAt } : m))); }
       else if (msg.type === "message.reactions") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, reactions: msg.reactions } : m))); }
@@ -1437,6 +1463,11 @@ export function App() {
     if (ok) sending.current.set(nonce, { channelId, draft: d }); else setToast("You are offline. Your message is still in the box.");
     return ok;
   }
+  function sendSticker(s: NestEmoji, d: Draft): boolean {
+    const ok = wsSend({ type: "message.send", channelId: activeRef.current, content: "", nonce: Math.random().toString(36).slice(2), stickerId: s.id, ...(d.reply ? { replyToId: d.reply.id, replyPing: d.replyPing } : {}) });
+    if (!ok) setToast("You are offline. Try again in a moment.");
+    return ok;
+  }
   // The server refused a message: hand the words back rather than losing them.
   function restoreDraft(nonce: string) {
     const failed = sending.current.get(nonce);
@@ -1599,6 +1630,7 @@ export function App() {
                   <div className="pop-backdrop" onClick={() => setNestMenu(false)} />
                   <div className="nest-menu" role="menu">
                     {can("manage_invites") && <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setNestDialog("invite"); }}>Invite people</button>}
+                    <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setNestDialog("emojis"); }}>Emojis and stickers</button>
                     {isStaff && <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setShowAdmin(true); }}>Staff tools</button>}
                     <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setNestDialog("settings"); }}>{nest.owner || can("manage_nest") ? "Nest settings" : "Leave nest"}</button>
                   </div>
@@ -1654,7 +1686,7 @@ export function App() {
           </div>
         )}
         <div className="me">
-          <button className="avatar-btn" title="Set your status" aria-label="Set your status" onClick={() => setShowStatus(true)}><Avatar name={me} url={byId.get(user?.id ?? "")?.avatarUrl} size={32} status={status.status} /></button>
+          <button className="avatar-btn" title="Set your status" aria-label="Set your status" onClick={() => setShowStatus(true)}><Avatar id={user?.id ?? ""} url={byId.get(user?.id ?? "")?.avatarUrl} size={32} status={status.status} /></button>
           <div className="me-info">
             <span className="me-name">{me}</span>
             <span className="me-sub">{status.custom ?? (user?.username ? `@${user.username}` : "Local account")}</span>
@@ -1712,6 +1744,7 @@ export function App() {
             {verifyMsg && <span className="muted">{verifyMsg}</span>}
           </div>
         )}
+        <NestEmojis.Provider value={emojiContext}>
         <MessageList messages={messages} me={user ? { id: user.id, username: user.username } : null} canManage={can("manage_messages")} ignored={ignored}
           look={(id) => ({ color: byId.get(id)?.roleColor ?? null, avatarUrl: byId.get(id)?.avatarUrl ?? null })}
           hasMore={more.older} hasNewer={more.newer} dividerId={divider} target={target} atBottom={atBottom} editingId={editingId} canThread={canThread}
@@ -1728,8 +1761,9 @@ export function App() {
         )}
         {active && <Composer key={`${active}:${composerKey}`} channelId={active} token={tokenRef.current} roster={roster} mayPingAll={can("mention_everyone")} disabled={!canPost}
           placeholder={canPost ? `Message ${channelTitle}` : !user?.emailVerified ? "Verify your email to start chatting" : isAnnouncement ? "Only some people can post announcements" : "Your role cannot post in this channel"}
-          onSend={sendMessage} onTyping={typingNow} onProblem={setToast}
-          onEditLast={() => { const last = [...messages].reverse().find((m) => m.authorId === user?.id && !m.system); if (last) setEditingId(last.id); }} />}
+          onSend={sendMessage} onSticker={sendSticker} onTyping={typingNow} onProblem={setToast}
+          onEditLast={() => { const last = [...messages].reverse().find((m) => m.authorId === user?.id && !m.system && !m.sticker); if (last) setEditingId(last.id); }} />}
+        </NestEmojis.Provider>
       </main>}
       {withMembers && <MemberPanel roster={roster} online={online} onProfile={(id) => void openUserProfile(id)} onMenu={openUserCtx} onClose={() => setShowMembers(false)} />}
 
@@ -1746,9 +1780,10 @@ export function App() {
       {showAdmin && user && <AdminPanel token={tokenRef.current} perms={perms} owner={!!nest?.owner} onClose={() => setShowAdmin(false)} />}
       {asking && <Ask q={asking} onDone={(text) => { setAsking(null); setToast(text); }} onClose={() => setAsking(null)} />}
       {warnings[0] && <WarningNotice key={warnings[0].id} warning={warnings[0]} onRead={async () => { const { id } = warnings[0]!; await acknowledgeWarning(tokenRef.current, id); setWarnings((w) => w.filter((x) => x.id !== id)); }} />}
-      {addNest && <AddNest token={tokenRef.current} code={addNest.code} canCreate={canStartNest} onClose={() => setAddNest(null)}
+      {addNest && <AddNest token={tokenRef.current} code={addNest.code} canCreate={canStartNest} profile={profile} onClose={() => setAddNest(null)}
         onDone={(id) => { setAddNest(null); if (inAviary) navigate("/"); void syncNests(id); }} />}
       {nestDialog === "invite" && nest && <InviteDialog token={tokenRef.current} nest={nest} onClose={() => setNestDialog(null)} />}
+      {nestDialog === "emojis" && nest && emojis && <EmojiManager token={tokenRef.current} nestName={nest.name} list={emojis} canManage={can("manage_emojis")} profile={profile} onChanged={loadEmojis} onClose={() => setNestDialog(null)} />}
       {nestDialog === "settings" && nest && <NestSettings token={tokenRef.current} nest={nest} roster={roster} myId={user?.id ?? ""} canEdit={can("manage_nest")} onDone={(text) => { setToast(text); void syncNests(); }}
         onGone={(text) => { nestRef.current = { id: "", closed: false }; void syncNests().then(() => setToast(text)); }} onClose={() => setNestDialog(null)} />}
       {showSearch && <SearchDialog token={tokenRef.current} onOpen={openMessage} onClose={() => setShowSearch(false)} />}
@@ -1798,7 +1833,7 @@ export function App() {
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <h3 className="modal-title">Profile</h3>
             <div className="avatar-edit">
-              <Avatar name={me} url={byId.get(user?.id ?? "")?.avatarUrl} size={64} />
+              <Avatar id={user?.id ?? ""} url={byId.get(user?.id ?? "")?.avatarUrl} size={64} />
               <label className="ghost file-label">Change picture<input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void changePicture("avatar", f); }} /></label>
               {byId.get(user?.id ?? "")?.avatarUrl && <button className="link small" onClick={() => void changePicture("avatar", null)}>Remove</button>}
             </div>
@@ -1838,10 +1873,10 @@ export function App() {
               <span>About you</span>
               <textarea className="input bio-input" value={sBio} onChange={(e) => setSBio(e.target.value)} maxLength={300} rows={3} placeholder="A short bio (up to 300 characters)" />
             </label>
-            {profile.premiumUntil && <p className="muted small">You have Premium until {new Date(profile.premiumUntil).toLocaleDateString()}.</p>}
             <button className="button block" onClick={saveProfile}>Save profile</button>
             {settingsMsg && <p className="small">{settingsMsg}</p>}
             {settingsErr && <p className="error small">{settingsErr}</p>}
+            <PremiumBox token={tokenRef.current} profile={profile} />
             <div className="account-row"><button className="ghost" onClick={() => { setShowSettings(false); setShowDevices(true); }}>Your devices</button><button className="ghost" onClick={() => void signOut()}>Sign out</button></div>
             <button className="link center" onClick={() => setShowSettings(false)}>Close</button>
           </div>
@@ -1853,7 +1888,7 @@ export function App() {
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             {viewProfile.bannerUrl && <img className="profile-banner" src={fileHref(viewProfile.bannerUrl)} alt="" />}
             <div className={viewProfile.bannerUrl ? "profile-head with-banner" : "profile-head"}>
-              <Avatar name={viewProfile.displayName} url={viewProfile.avatarUrl} size={56} status={online.find((o) => o.userId === viewProfile.id)?.status ?? "offline"} />
+              <Avatar id={viewProfile.id} url={viewProfile.avatarUrl} size={56} status={online.find((o) => o.userId === viewProfile.id)?.status ?? "offline"} />
               <div>
                 <h3 className="profile-name">{viewProfile.displayName}</h3>
                 {viewProfile.username && <p className="muted small profile-handle">@{viewProfile.username}</p>}

@@ -1,4 +1,4 @@
-import type { Attachment, AutoMod, ChatMessage } from "@sparrow/shared";
+import type { Attachment, AutoMod, ChatMessage, EmojiKind, NestEmoji } from "@sparrow/shared";
 
 function resolveApi(): string {
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
@@ -43,7 +43,7 @@ export function login(email: string, password: string): Promise<AuthChallenge> {
   return request("/auth/login", { method: "POST", body: { email, password } });
 }
 
-export interface Profile { bio: string | null; timezone: string | null; bannerUrl?: string | null; premiumUntil?: string | null; }
+export interface Profile { bio: string | null; timezone: string | null; bannerUrl?: string | null; premiumUntil?: string | null; subscription?: { status: "renewing" | "ending" | "failed"; until: string } | null; }
 export interface PublicProfile { id: string; username: string | null; displayName: string; role: string; bio: string | null; timezone: string | null; avatarUrl?: string | null; bannerUrl?: string | null; joinedAt: string; }
 export interface MeResult { user: AuthUser; usernameChangeableAt: string | null; profile: Profile; rules: string | null; rulesRequired: boolean; permissions: string[]; rank: number; roleLabel: string; roleColor: string | null; }
 export function getMe(token: string): Promise<MeResult> {
@@ -63,6 +63,12 @@ export function getRules(token: string): Promise<{ rules: string | null; updated
 export function setRules(token: string, rules: string): Promise<{ rules: string | null; updatedAt: string | null }> {
   return request("/rules", { method: "PUT", body: { rules }, token });
 }
+// ---------- Premium ----------
+export interface PremiumPrice { amount: number; currency: string; interval: string; }
+export async function getPremiumPrice(token: string): Promise<PremiumPrice | null> { return (await request<{ price: PremiumPrice | null }>("/premium", { token })).price; }
+export async function openPremiumPage(token: string, where: "checkout" | "manage"): Promise<string> { return (await request<{ url: string }>(`/me/premium/${where}`, { method: "POST", token })).url; }
+export function refreshPremium(token: string): Promise<unknown> { return request("/me/premium/refresh", { method: "POST", token }); }
+
 export interface SignIn { id: string; device: string; createdAt: string; lastSeenAt: string; current: boolean; }
 export async function listSignIns(token: string): Promise<SignIn[]> { return (await request<{ sessions: SignIn[] }>("/me/sessions", { token })).sessions; }
 export function endSignIn(token: string, id: string): Promise<{ ok: boolean }> { return request(`/me/sessions/${id}`, { method: "DELETE", token }); }
@@ -265,9 +271,15 @@ export function setBanner(token: string, attachmentId: string | null): Promise<{
   return request("/me/banner", { method: "PUT", body: { attachmentId }, token });
 }
 
+// ---------- emojis and stickers ----------
+export interface EmojiList { items: NestEmoji[]; elsewhere: (NestEmoji & { nestName: string })[]; limit: number; }
+export function listEmojis(token: string): Promise<EmojiList> { return request("/emojis", { token }); }
+export function addEmoji(token: string, kind: EmojiKind, name: string, attachmentId: string): Promise<{ ok: boolean }> { return request("/emojis", { method: "POST", body: { kind, name, attachmentId }, token }); }
+export function removeEmoji(token: string, id: string): Promise<{ ok: boolean }> { return request(`/emojis/${id}`, { method: "DELETE", token }); }
+
 // ---------- nests ----------
 export interface Nest { id: string; name: string; description: string | null; home: boolean; owner: boolean; closed: boolean; closedReason: string | null; unread: boolean; mentions: number; }
-export function listNests(token: string): Promise<{ nests: Nest[]; canCreate: boolean }> { return request("/nests", { token }); }
+export function listNests(token: string): Promise<{ nests: Nest[]; canCreate: boolean; needsPremium: boolean }> { return request("/nests", { token }); }
 export async function createNest(token: string, name: string): Promise<{ id: string; name: string }> { return (await request<{ nest: { id: string; name: string } }>("/nests", { method: "POST", body: { name }, token })).nest; }
 export function updateNest(token: string, id: string, body: { name?: string; description?: string }): Promise<unknown> { return request(`/nests/${id}`, { method: "PATCH", body, token }); }
 export function deleteNest(token: string, id: string, confirm: string): Promise<unknown> { return request(`/nests/${id}`, { method: "DELETE", body: { confirm }, token }); }
@@ -287,12 +299,13 @@ type Day = { day: string; count: number };
 export interface AviaryOverview { totals: { nests: number; closed: number; people: number; suspended: number; messages: number; reports: number }; messagesPerDay: Day[]; joinsPerDay: Day[]; }
 export interface AviaryNest { id: string; name: string; description: string | null; ownerId: string | null; ownerName: string | null; ownerUsername: string | null; home: boolean; closedAt: string | null; closedReason: string | null; createdAt: string; members: number; messages: number; reports: number; lastMessageAt: string | null; }
 export interface AviaryNestDetail {
+  emojis: NestEmoji[];
   nest: AviaryNest;
   channels: { id: string; name: string; kind: string; visibility: string; parentId: string | null; messages: number }[];
-  members: { id: string; displayName: string; username: string | null; appRole: string; suspended: boolean; role: string; roleLabel: string; banned: boolean; mutedUntil: string | null; joinedAt: string }[];
+  members: { id: string; displayName: string; username: string | null; appRole: string; suspended: boolean; role: string; roleLabel: string; banned: boolean; mutedUntil: string | null; joinedAt: string; avatarUrl: string | null }[];
 }
 export interface AviaryReport { id: string; reason: string; createdAt: string; handledAt: string | null; handledBy: string | null; nestId: string | null; nestName: string | null; channelId: string | null; channelName: string | null; messageId: string | null; content: string | null; removed: boolean; reporterName: string | null; reportedUserId: string | null; reportedName: string | null; reportedSuspended: boolean | null; }
-export interface AviaryPerson { id: string; displayName: string; username: string | null; email: string | null; appRole: string; suspended: boolean; mutedUntil: string | null; createdAt: string; nests: number; reports: number; warnings: number; avatarUrl: string | null; bannerUrl: string | null; premiumUntil: string | null; }
+export interface AviaryPerson { id: string; displayName: string; username: string | null; email: string | null; appRole: string; suspended: boolean; mutedUntil: string | null; createdAt: string; nests: number; reports: number; warnings: number; avatarUrl: string | null; bannerUrl: string | null; premiumUntil: string | null; given: boolean; subscribed: boolean; }
 export interface AviaryLogEntry { id: string; action: string; target: string | null; detail: string | null; actorName: string; nestName: string | null; createdAt: string; }
 
 export function aviary(token: string) {
@@ -310,6 +323,7 @@ export function aviary(token: string) {
     deleteNest: (id: string, confirm: string) => send("DELETE", `/nests/${id}`, { confirm }),
     member: (nestId: string, id: string, action: "ban" | "unban" | "remove") => send("POST", `/nests/${nestId}/members/${id}/${action}`),
     read: (channelId: string, q: { before?: string; around?: string }) => get<HistoryPage>(`/channels/${channelId}/messages`, q as Record<string, string>),
+    removeEmoji: (id: string) => send("DELETE", `/emojis/${id}`),
     removeMessage: (id: string) => send("DELETE", `/messages/${id}`),
     reports: async (resolved: boolean, page: number) => { const r = await get<{ reports: AviaryReport[]; more: boolean }>("/reports", { status: resolved ? "resolved" : "open", page }); return { rows: r.reports, more: r.more }; },
     resolve: (id: string) => send("POST", `/reports/${id}/resolve`),

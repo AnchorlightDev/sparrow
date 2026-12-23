@@ -1,11 +1,12 @@
 // The Aviary: look after every nest on this Sparrow from one place.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ChatMessage } from "@sparrow/shared";
-import { APP_ROLE_LABEL, appRank } from "@sparrow/shared";
+import { APP_ROLE_LABEL, appRank, stickerLabel } from "@sparrow/shared";
 import {
   aviary, fileHref, type AviaryLogEntry, type AviaryNest, type AviaryNestDetail, type AviaryOverview, type AviaryPerson, type AviaryReport, type BlockedWord
 } from "./api";
 import { ACTIONS, Modal, WarningList, errorText } from "./Panels";
+import { StickerView } from "./customEmoji";
 import { Avatar, NestMark, Spark, sizeOf, whenOf } from "./ui";
 
 type Tab = "overview" | "reports" | "nests" | "people" | "words" | "log" | "settings";
@@ -79,7 +80,7 @@ export function Aviary({ token, me, onReports, onMenu, onClose }: { token: strin
   useEffect(() => { void api.overview().then((o) => { setOpen(o.totals.reports); onReports(o.totals.reports); }, () => {}); }, [stamp]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const suspend = (p: { id: string; displayName: string; username: string | null }): Question => ({
-    title: `Suspend ${p.displayName}?`, body: <p>They will be signed out and locked out of every nest until someone restores the account. Their messages stay where they are.</p>,
+    title: `Suspend ${p.displayName}?`, body: <p>They will be signed out and locked out of every nest until someone restores the account. Their messages stay where they are. If they pay for Premium, it will not renew.</p>,
     label: "Reason, for the Aviary log", button: "Suspend account", danger: true, run: (v) => api.suspend(p.id, v), done: `${handle(p)} is suspended.`
   });
   const warn = (p: { id: string; displayName: string; username: string | null }): Question => ({
@@ -198,7 +199,7 @@ function NestView({ id, api, keeper, me, stamp, ask, suspend, read, back }: Shar
   useEffect(() => { api.nest(id).then(setData, (e) => { if (data) back(); else setErr(errorText(e, "Could not load this nest")); }); }, [stamp]); // eslint-disable-line react-hooks/exhaustive-deps
   if (err) return <><p className="error">{err}</p><button className="link" onClick={back}>All nests</button></>;
   if (!data) return <p className="muted">Loading...</p>;
-  const { nest: n, channels, members } = data;
+  const { nest: n, channels, members, emojis } = data;
   const act = (m: AviaryNestDetail["members"][number], action: "ban" | "unban" | "remove", title: string, text: string, button: string, done: string) => ask({ title, body: <p>{text}</p>, button, danger: action !== "unban", run: () => api.member(n.id, m.id, action), done });
   return (
     <>
@@ -218,12 +219,19 @@ function NestView({ id, api, keeper, me, stamp, ask, suspend, read, back }: Shar
       <ul className="aviary-list tight">{channels.map((c) => (
         <li key={c.id}><span className="grow">{c.kind === "thread" ? "Thread: " : "#"}{c.name}{c.visibility !== "public" && <span className="note">{c.visibility === "staff" ? "staff only" : "some roles only"}</span>}</span><span className="muted small">{c.messages} messages</span><button className="ghost" onClick={() => read({ id: c.id, name: c.name })}>Read</button></li>
       ))}</ul>
+      {emojis.length > 0 && <>
+        <h3>Emojis and stickers</h3>
+        <ul className="emoji-list">{emojis.map((e) => (
+          <li key={e.id}><img className={e.kind === "emoji" ? "emoji-thumb" : "sticker-thumb"} src={fileHref(e.url)} alt="" /><span className="grow"><strong>{e.name}</strong><span className="muted small">{e.kind === "emoji" ? "Emoji" : "Sticker"} added by {e.addedBy ?? "a former member"}</span></span>
+            <button className="ghost" onClick={() => ask({ title: `Remove ${e.name}?`, body: <p>Nobody will be able to use it any more, and it disappears from messages.</p>, button: "Remove", danger: true, run: () => api.removeEmoji(e.id), done: `${e.name} was removed.` })}>Remove</button></li>
+        ))}</ul>
+      </>}
       <h3>Flock</h3>
       <ul className="aviary-list tight">{members.map((m) => {
         const mine = m.id === me.id || appRank(m.appRole) >= appRank(me.appRole), owner = m.id === n.ownerId;
         return (
           <li key={m.id}>
-            <Avatar name={m.displayName} size={30} />
+            <Avatar id={m.id} url={m.avatarUrl} size={30} />
             <span className="grow">{m.displayName} {m.username && <span className="muted">@{m.username}</span>}{m.role !== "member" || owner ? <span className="note">{m.roleLabel}</span> : null}{m.banned && <span className="note bad">banned here</span>}{m.suspended && <span className="note bad">suspended</span>}</span>
             <span className="acts">
               {keeper && !owner && !m.banned && !m.suspended && <button className="link small" onClick={() => ask({ title: `Make ${m.displayName} the owner?`, body: <p>{n.ownerName ?? "The current owner"} stays on as an admin of {n.name}.</p>, button: "Make owner", run: () => api.giveNest(n.id, m.id), done: `${m.displayName} now owns ${n.name}.` })}>Make owner</button>}
@@ -263,9 +271,9 @@ function People({ api, keeper, me, stamp, ask, changed, suspend, warn, openNest 
           const muted = !!p.mutedUntil && new Date(p.mutedUntil) > new Date();
           return (
             <li key={p.id}>
-              <Avatar name={p.displayName} url={p.avatarUrl} size={36} />
+              <Avatar id={p.id} url={p.avatarUrl} size={36} />
               <div className="grow">
-                <p><strong>{p.displayName}</strong> {p.username && <span className="muted">@{p.username}</span>}{p.appRole !== "member" && <span className="note">{p.appRole}</span>}{p.premiumUntil && <span className="note">premium</span>}{p.suspended && <span className="note bad">suspended</span>}{muted && <span className="note bad">muted until {whenOf(p.mutedUntil!)}</span>}</p>
+                <p><strong>{p.displayName}</strong> {p.username && <span className="muted">@{p.username}</span>}{p.appRole !== "member" && <span className="note">{p.appRole}</span>}{p.premiumUntil && <span className="note">{p.subscribed ? "premium, paying" : "premium"}</span>}{p.suspended && <span className="note bad">suspended</span>}{muted && <span className="note bad">muted until {whenOf(p.mutedUntil!)}</span>}</p>
                 <p className="muted small">{p.email && `${p.email}. `}Joined {whenOf(p.createdAt)}. <button className="link" onClick={() => (nests?.id === p.id ? setNests(null) : void api.personNests(p.id).then((l) => setNests({ id: p.id, list: l })))}>{p.nests} {p.nests === 1 ? "nest" : "nests"}</button>.{p.reports > 0 && ` Reported ${p.reports} ${p.reports === 1 ? "time" : "times"}.`}{p.warnings > 0 && <> <button className="link" aria-expanded={warned === p.id} onClick={() => setWarned(warned === p.id ? "" : p.id)}>{p.warnings} {p.warnings === 1 ? "warning" : "warnings"}</button>.</>}</p>
                 {warned === p.id && <WarningList key={stamp} load={() => api.warnings(p.id)} withdraw={above ? undefined : (w) => api.withdraw(p.id, w)} onChanged={() => changed("Warning withdrawn.")} />}
                 {nests?.id === p.id && <ul className="nest-chips">{nests.list.map((n) => <li key={n.id}><button className="ghost" onClick={() => openNest(n.id)}>{n.name}{n.role !== "member" && `, ${n.role}`}{n.banned && ", banned"}</button></li>)}{!nests.list.length && <li className="muted small">Not in any nest.</li>}</ul>}
@@ -274,16 +282,16 @@ function People({ api, keeper, me, stamp, ask, changed, suspend, warn, openNest 
                 {keeper && p.id !== me.id && !p.suspended && <select className="input role-select" aria-label={`Aviary role for ${p.displayName}`} value={p.appRole} onChange={(e) => role(p, e.target.value as "member")}><option value="member">Member</option><option value="warden">Warden</option><option value="keeper">Keeper</option></select>}
                 {keeper && !p.suspended && <button className="ghost" onClick={() => ask({
                   title: `Give ${p.displayName} Premium?`, label: "For how many months", kind: "months", button: "Give Premium",
-                  body: <p>{p.premiumUntil ? `They have it until ${new Date(p.premiumUntil).toLocaleDateString()}. This adds more time.` : "They can put a banner on their profile while it lasts."}</p>,
+                  body: <p>{p.premiumUntil ? `They have it until ${new Date(p.premiumUntil).toLocaleDateString()}. ${p.subscribed ? "They also pay for it, and this does not change their payments." : "This adds more time."}` : "While it lasts they can own up to 10 nests, upload up to 50 emojis and 50 stickers, and put a banner on their profile."}</p>,
                   run: (v) => api.premium(p.id, Number(v)), done: `${handle(p)} has Premium.`
                 })}>Give Premium</button>}
-                {keeper && p.premiumUntil && <button className="ghost" onClick={() => ask({
-                  title: `End ${p.displayName}'s Premium?`, body: <p>It stops now and their banner is hidden. This does not refund or cancel any payment.</p>, danger: true, button: "End Premium",
-                  run: () => api.premium(p.id, 0), done: `${handle(p)} no longer has Premium.`
+                {keeper && p.given && <button className="ghost" onClick={() => ask({
+                  title: `End ${p.displayName}'s Premium?`, body: <p>{p.subscribed ? "This ends the time you gave them. They also pay for Premium, so they keep it. To cancel or refund a payment, use Stripe." : "It stops now and their banner is hidden."}</p>, danger: true, button: "End Premium",
+                  run: () => api.premium(p.id, 0), done: `${handle(p)} ${p.subscribed ? "only has the Premium they pay for" : "no longer has Premium"}.`
                 })}>End Premium</button>}
                 {!above && (p.avatarUrl || p.bannerUrl) && <button className="ghost" onClick={() => ask({
                   title: `Remove ${p.displayName}'s pictures?`, danger: true, button: "Remove pictures",
-                  body: <>{p.bannerUrl && <img className="banner-preview" src={fileHref(p.bannerUrl)} alt="Their banner" />}{p.avatarUrl && <Avatar name={p.displayName} url={p.avatarUrl} size={64} />}<p>Their profile picture and banner are deleted for good. They can add new ones unless you mute them.</p></>,
+                  body: <>{p.bannerUrl && <img className="banner-preview" src={fileHref(p.bannerUrl)} alt="Their banner" />}{p.avatarUrl && <Avatar id={p.id} url={p.avatarUrl} size={64} />}<p>Their profile picture and banner are deleted for good. They can add new ones unless you mute them.</p></>,
                   run: () => api.clearPictures(p.id), done: `${handle(p)} has no pictures now.`
                 })}>Pictures</button>}
                 {!above && !p.suspended && <button className="ghost" onClick={() => ask(warn(p))}>Warn</button>}
@@ -340,7 +348,7 @@ function Settings({ api, keeper, changed }: Shared) {
     <fieldset className="narrow choices" disabled={!keeper || !value}>
       <legend>Who can start a nest</legend>
       <label><input type="radio" name="creation" checked={value === "staff"} onChange={() => save("staff")} /><span>Only keepers and wardens<span className="muted small">You set up each nest, then hand it over to its owner.</span></span></label>
-      <label><input type="radio" name="creation" checked={value === "everyone"} onChange={() => save("everyone")} /><span>Anyone with a verified email<span className="muted small">Up to 10 nests each. You can see and moderate all of them here.</span></span></label>
+      <label><input type="radio" name="creation" checked={value === "everyone"} onChange={() => save("everyone")} /><span>Anyone with a verified email<span className="muted small">One nest each for free, up to 10 with Premium. You can see and moderate all of them here.</span></span></label>
       {!keeper && <p className="muted small">Only keepers can change this.</p>}
       {err && <p className="error small">{err}</p>}
     </fieldset>
@@ -370,8 +378,9 @@ function Reader({ api, channel, stamp, ask, onClose }: { api: Shared["api"]; cha
         return (
           <li key={m.id} ref={channel.around ? (m.id === channel.around ? spot : undefined) : last ? spot : undefined} className={m.id === channel.around ? "hit" : ""}>
             <div className="reader-head"><strong>{m.authorName}</strong><time className="muted small">{whenOf(m.createdAt)}{m.editedAt && ", edited"}</time>
-              {!m.system && !removed && <button className="link small danger" onClick={() => ask({ title: "Remove this message?", body: <p className="quote">{m.content || "(a file)"}</p>, button: "Remove message", danger: true, run: async () => { await api.removeMessage(m.id); removing.current = m.id; }, done: "Message removed." })}>Remove</button>}</div>
+              {!m.system && !removed && <button className="link small danger" onClick={() => ask({ title: "Remove this message?", body: <p className="quote">{m.content || stickerLabel(m.sticker?.name) || "(a file)"}</p>, button: "Remove message", danger: true, run: async () => { await api.removeMessage(m.id); removing.current = m.id; }, done: "Message removed." })}>Remove</button>}</div>
             {removed ? <p className="muted">Removed</p> : <p className="reader-text">{m.content}</p>}
+            {!removed && m.sticker && <StickerView sticker={m.sticker} />}
             {!removed && m.attachments?.map((a) => <a key={a.id} className="msg-link" href={fileHref(a.url)} target="_blank" rel="noopener noreferrer">{a.filename} ({sizeOf(a.size)})</a>)}
           </li>
         );

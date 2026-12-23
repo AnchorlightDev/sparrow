@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type MutableRefObject } from "react";
 import type { Attachment, ChatMessage } from "@sparrow/shared";
+import { customEmojiName } from "@sparrow/shared";
 import { fileHref } from "./api";
+import { CustomEmoji, StickerView } from "./customEmoji";
 import { EmojiPicker } from "./emoji";
 import { Avatar, IconFile, IconFlag, IconMore, IconPencil, IconReply, IconSmile, IconThread, IconTrash, dayOf, mentionsMe, renderRich, roleStyle, sizeOf, timeOf, whenOf } from "./ui";
 
@@ -125,7 +127,7 @@ export function MessageList(p: {
                     </button>
                   )}
                   {grouped ? <time className="msg-gutter" title={whenOf(m.createdAt)}>{timeOf(m.createdAt)}</time>
-                    : <button className="avatar-btn" aria-label={`${m.authorName}'s profile`} onClick={() => p.onProfile(m.authorId)}><Avatar name={m.authorName} url={look.avatarUrl} /></button>}
+                    : <button className="avatar-btn" aria-label={`${m.authorName}'s profile`} onClick={() => p.onProfile(m.authorId)}><Avatar id={m.authorId} url={look.avatarUrl} /></button>}
                   <div className="msg-body">
                     {!grouped && (
                       <div className="msg-head">
@@ -136,12 +138,13 @@ export function MessageList(p: {
                     )}
                     {p.editingId === m.id ? <EditBox m={m} onDone={p.onEditDone} />
                       : (m.content || m.editedAt) && <div className="content">{renderRich(m.content, me?.username ?? null)}{m.editedAt && <span className="edited" title={whenOf(m.editedAt)}> (edited)</span>}</div>}
+                    {m.sticker && <StickerView sticker={m.sticker} />}
                     {!!m.attachments?.length && <Files files={m.attachments} onZoom={setZoom} />}
                     {!!m.reactions?.length && (
                       <div className="reactions">
                         {m.reactions.map((r) => (
                           <button key={r.emoji} className={`reaction${me && r.userIds.includes(me.id) ? " mine" : ""}`} onClick={() => p.onReact(m, r.emoji)}>
-                            <span>{r.emoji}</span><span className="reaction-n">{r.count}</span>
+                            <span>{customEmojiName(r.emoji) ? <CustomEmoji name={customEmojiName(r.emoji)!} /> : r.emoji}</span><span className="reaction-n">{r.count}</span>
                           </button>
                         ))}
                       </div>
@@ -152,7 +155,7 @@ export function MessageList(p: {
                     <button className="msg-act" title="React" aria-label="React" onClick={() => setPicker(m.id)}><IconSmile /></button>
                     <button className="msg-act" title="Reply" aria-label="Reply" onClick={() => p.onReply(m)}><IconReply /></button>
                     {(p.canThread || m.thread) && <button className="msg-act" title={m.thread ? "Open thread" : "Start a thread"} aria-label="Thread" onClick={() => p.onThread(m)}><IconThread /></button>}
-                    {mine ? <button className="msg-act" title="Edit" aria-label="Edit" onClick={() => p.onEditStart(m)}><IconPencil /></button>
+                    {mine ? !m.sticker && <button className="msg-act" title="Edit" aria-label="Edit" onClick={() => p.onEditStart(m)}><IconPencil /></button>
                       : <button className="msg-act" title="Report" aria-label="Report" onClick={() => p.onReport(m)}><IconFlag /></button>}
                     {(mine || p.canManage) && <button className="msg-act danger" title="Delete" aria-label="Delete" onClick={() => p.onDelete(m)}><IconTrash /></button>}
                     <button className="msg-act" title="More" aria-label="More" onClick={(e) => p.onMenu(e, m)}><IconMore /></button>
