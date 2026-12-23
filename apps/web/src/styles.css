@@ -624,6 +624,7 @@ img.avatar { object-fit: cover; }
 .switch-list button:hover, .switch-list button.active { background: var(--sp-ui-selected); }
 .order-row, .confirm-row, .notify-row, .avatar-edit { display: flex; align-items: center; gap: 10px; margin: 12px 0; }
 .order-row .muted, .notify-row > :first-child { margin-right: auto; }
+.notify-row button { flex: none; white-space: nowrap; }
 .confirm-row { padding: 12px; border: 1px solid var(--sp-ui-danger); border-radius: 10px; }
 .file-label { padding: 7px 12px; }
 .audit-list { list-style: none; margin: 0; padding: 0; }

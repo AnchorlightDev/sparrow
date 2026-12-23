@@ -18,6 +18,7 @@ import { registerEvents } from "./events.js";
 import { ensureHomeNest, registerNests } from "./nests.js";
 import { endAllSessions, registerSessions, renewSession, startSession } from "./sessions.js";
 import { registerWarnings } from "./warnings.js";
+import { registerPush } from "./push.js";
 import { env } from "./env.js";
 import { hashPassword, verifyPassword } from "./auth.js";
 import { randomBytes } from "node:crypto";
@@ -616,6 +617,7 @@ registerEmojis(app);
 registerEvents(app);
 registerAviary(app);
 registerWarnings(app);
+registerPush(app);
 registerSessions(app);
 registerBilling(app);
 

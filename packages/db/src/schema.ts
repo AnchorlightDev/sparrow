@@ -143,6 +143,18 @@ export const sessions = pgTable("sessions", {
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull()
 });
 
+// Devices that want notifications while Sparrow is closed. Tied to a sign-in, so
+// ending that sign-in ends them too.
+export const pushSubscriptions = pgTable("push_subscriptions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  sessionId: uuid("session_id").notNull().references(() => sessions.id, { onDelete: "cascade" }),
+  endpoint: text("endpoint").notNull().unique(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  ignored: uuid("ignored").array().notNull(), // people this device should stay quiet about
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
 // Short-lived tokens for email verification and password reset.
 export const emailTokens = pgTable("email_tokens", {
   token: text("token").primaryKey(),

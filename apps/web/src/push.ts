@@ -1,0 +1,36 @@
+// Notifications on this device, including while Sparrow is closed.
+import { pushKey, pushSubscribe, pushUnsubscribe } from "./api";
+
+export const canPush = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+// iPhones and iPads only allow this once Sparrow is on the Home Screen.
+export const needsHomeScreen = !canPush && (/iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+
+const OFF = "sparrow.push-off";
+export const pushWanted = () => canPush && Notification.permission === "granted" && !localStorage.getItem(OFF);
+
+const ready = () => Promise.race([navigator.serviceWorker.ready, new Promise<never>((_, no) => setTimeout(() => no(new Error("Sparrow is still setting up. Refresh and try again.")), 10_000))]);
+const same = (a: ArrayBuffer | null, b: Uint8Array) => !!a && a.byteLength === b.length && new Uint8Array(a).every((x, i) => x === b[i]);
+
+export async function turnPushOn(token: string, ignored: string[]): Promise<void> {
+  const [reg, key] = await Promise.all([ready(), pushKey(token)]);
+  const raw = Uint8Array.from(atob(key.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && !same(sub.options.applicationServerKey, raw)) { await sub.unsubscribe(); sub = null; }
+  sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
+  const { keys } = sub.toJSON();
+  await pushSubscribe(token, { endpoint: sub.endpoint, p256dh: keys?.p256dh ?? "", auth: keys?.auth ?? "", ignored });
+  localStorage.removeItem(OFF);
+}
+
+export async function turnPushOff(token: string): Promise<void> {
+  localStorage.setItem(OFF, "1");
+  await pushUnsubscribe(token);
+  await (await (await ready()).pushManager.getSubscription())?.unsubscribe();
+}
+
+// Phones only allow notifications that come from the service worker.
+export async function showNotice(title: string, body: string, tag: string, to: { nestId?: string; channelId?: string; events?: boolean }): Promise<void> {
+  if (!("Notification" in window) || Notification.permission !== "granted" || localStorage.getItem(OFF)) return;
+  const reg = await navigator.serviceWorker?.getRegistration();
+  await reg?.showNotification(title, { body, tag, icon: "/sparrow-192.png", data: to });
+}

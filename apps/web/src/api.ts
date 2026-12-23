@@ -73,6 +73,10 @@ export interface SignIn { id: string; device: string; createdAt: string; lastSee
 export async function listSignIns(token: string): Promise<SignIn[]> { return (await request<{ sessions: SignIn[] }>("/me/sessions", { token })).sessions; }
 export function endSignIn(token: string, id: string): Promise<{ ok: boolean }> { return request(`/me/sessions/${id}`, { method: "DELETE", token }); }
 export function endOtherSignIns(token: string): Promise<{ ok: boolean }> { return request("/me/sessions/end-others", { method: "POST", token }); }
+export async function pushKey(token: string): Promise<string> { return (await request<{ key: string }>("/push/key", { token })).key; }
+export function pushSubscribe(token: string, device: { endpoint: string; p256dh: string; auth: string; ignored: string[] }): Promise<{ ok: boolean }> { return request("/push/subscribe", { method: "POST", token, body: device }); }
+export function pushUnsubscribe(token: string): Promise<{ ok: boolean }> { return request("/push/unsubscribe", { method: "POST", token }); }
+export function pushTest(token: string): Promise<{ ok: boolean }> { return request("/push/test", { method: "POST", token }); }
 export function logout(token: string): Promise<{ ok: boolean }> { return request("/auth/logout", { method: "POST", token }); }
 export function acceptRules(token: string): Promise<{ ok: boolean }> {
   return request("/me/accept-rules", { method: "POST", token });

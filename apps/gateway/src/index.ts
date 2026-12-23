@@ -3,7 +3,7 @@ import { WebSocketServer, WebSocket } from "ws";
 import { and, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
   db, client, attachments, auditLog, blockedWords, channels, eventReplies, events, memberships, messageReactions, messages, nestEmojis, polls, pollVotes, readStates, sessions as signIns, users, workspaces,
-  groupReactions, loadAccess, loadMessage, loadMessages, loadPoll, threadSummary, type Access
+  groupReactions, loadAccess, loadMessage, loadMessages, loadPoll, notifyPeople, threadSummary, type Access
 } from "@sparrow/db";
 import { verifyToken } from "@sparrow/shared/token";
 import type { AutoMod, BusEvent, ClientMessage, PresenceEntry, PresenceStatus, ServerMessage } from "@sparrow/shared";
@@ -191,6 +191,8 @@ async function deliver(channel: Channel, messageId: string, author: Session, men
     if (s.channelId === channel.id || reply) send(s.socket, { type: "message.new", message, ...reply });
     else if (s.userId !== author.userId) send(s.socket, { type: "channel.activity", nestId: channel.workspaceId, channelId: channel.id, mention: mentioned.has(s.userId), authorName: message.authorName, preview });
   }
+  // Not waited for: a slow push service must not hold up the chat.
+  void notifyPeople([...mentioned], { title: `${message.authorName} in #${channel.name}`, body: preview || "Sent a file", tag: channel.id, nestId: channel.workspaceId, channelId: channel.id }, { authorId: author.userId });
   if (channel.parentId && channel.parentMessageId) {
     const thread = await threadSummary(channel.parentMessageId);
     if (thread) toChannel(channel.parentId, { type: "message.thread", channelId: channel.parentId, messageId: channel.parentMessageId, thread });
@@ -430,6 +432,9 @@ export async function onBusEvent(event: BusEvent): Promise<void> {
       if (!e || e.cancelledAt) return;
       const coming = new Set((await db.select({ id: eventReplies.userId }).from(eventReplies).where(and(eq(eventReplies.eventId, e.id), ne(eventReplies.answer, "not_going")))).map((r) => r.id));
       for (const s of sessions.values()) if (coming.has(s.userId) && inNest(s, e.workspaceId)) send(s.socket, { type: "event.soon", nestId: e.workspaceId, title: e.title, startsAt: e.startsAt.toISOString() });
+      const members = await loadAccess({ userIds: [...coming], workspaceId: e.workspaceId });
+      const minutes = Math.max(1, Math.round((e.startsAt.getTime() - Date.now()) / 60_000));
+      void notifyPeople(members.filter((a) => a.active).map((a) => a.userId), { title: `${e.title} is starting soon`, body: `Starts in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`, tag: `event-${e.title}`, nestId: e.workspaceId, events: true });
       return;
     }
     case "sessions": return dropEnded(event.userId);

@@ -278,6 +278,16 @@ const statements = [
     created_at timestamptz NOT NULL DEFAULT now()
   )`,
   `CREATE INDEX IF NOT EXISTS warnings_user ON warnings (user_id, created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS push_subscriptions (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    session_id uuid NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    endpoint text NOT NULL UNIQUE,
+    p256dh text NOT NULL,
+    auth text NOT NULL,
+    ignored uuid[] NOT NULL DEFAULT '{}',
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS push_subscriptions_session ON push_subscriptions (session_id)`,
   // Runs once, all or nothing: everyone who was on Sparrow before nests existed
   // moves into the home nest with the role, mute and history they already had.
   // It must never run again, or people who later leave would be put back.

@@ -7,7 +7,8 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./token": "./src/token.ts"
+    "./token": "./src/token.ts",
+    "./webpush": "./src/webpush.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

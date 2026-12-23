@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { ClientMessage, NestEmoji, NestEvent, ServerMessage, ChatMessage, PresenceEntry, PresenceStatus } from "@sparrow/shared";
 import { hasPerm, isAviaryStaff, isStaff as permIsStaff, PERMISSIONS, stickerLabel } from "@sparrow/shared";
-import { listEmojis, listEvents, type EmojiList, register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createChannel, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, refreshPremium, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
+import { canPush, needsHomeScreen, pushWanted, showNotice, turnPushOff, turnPushOn } from "./push";
+import { pushTest, listEmojis, listEvents, type EmojiList, register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createChannel, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, refreshPremium, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
 import { Composer, clearDrafts, draftFor, type Draft } from "./Composer";
 import { MessageList } from "./MessageList";
 import { AuditLog, AutoModSettings, ChannelSettings, Devices, MemberPanel, PinsPopover, QuickSwitcher, SearchDialog, StatusPicker, ThreadDialog, WarningList, WarningNotice, errorText } from "./Panels";
@@ -813,7 +814,10 @@ export function App() {
   const [showThreads, setShowThreads] = useState(false);
   const [manage, setManage] = useState<Channel | null>(null);
   const [threadFrom, setThreadFrom] = useState<ChatMessage | null>(null);
-  const [notify, setNotify] = useState(() => ("Notification" in window ? Notification.permission : "denied"));
+  const [pushOn, setPushOn] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const pushRef = useRef(false); // the socket handler outlives the render
+  pushRef.current = pushOn;
   const rosterTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The socket handler outlives the render that made it, so it reads from here.
   const live = useRef({ user, status, channels, ignored, messages, nests });
@@ -892,13 +896,41 @@ export function App() {
   }
   function toPresent() { clearView(); wsSend({ type: "channel.join", channelId: activeRef.current }); }
 
-  function alertUser(title: string, text: string, channelId: string, inNest = nestRef.current.id, open = () => goTo(inNest, channelId)) {
-    if (!("Notification" in window) || Notification.permission !== "granted" || live.current.status.status === "dnd") return;
-    try {
-      const n = new Notification(title, { body: text, icon: "/sparrow-192.png", tag: channelId });
-      n.onclick = () => { window.focus(); open(); n.close(); };
-    } catch { /* some phones only allow these from a service worker */ }
+  function alertUser(title: string, text: string, tag: string, to: { nestId: string; channelId?: string; events?: boolean }) {
+    // Out of view, the server's own notification arrives instead.
+    if (live.current.status.status === "dnd" || (pushRef.current && !document.hasFocus())) return;
+    void showNotice(title, text, tag, to).catch(() => { /* not allowed here */ });
   }
+  async function switchPush(on: boolean) {
+    setPushBusy(true);
+    try {
+      if (on && (await Notification.requestPermission()) !== "granted") { setToast("Notifications are blocked. Allow them for Sparrow in your browser's site settings."); return; }
+      await (on ? turnPushOn(tokenRef.current, live.current.ignored) : turnPushOff(tokenRef.current));
+      setPushOn(on);
+    } catch (e) { setToast(errorText(e, "Could not change notifications.")); }
+    finally { setPushBusy(false); }
+  }
+  async function testPush() {
+    setPushBusy(true);
+    try { await pushTest(tokenRef.current); setToast("Sent. It should arrive in a few seconds."); }
+    catch (e) { setToast(errorText(e, "Could not send the test.")); }
+    finally { setPushBusy(false); }
+  }
+  // Again on each visit: browsers change these now and then, and it follows the sign-in.
+  useEffect(() => {
+    if (!connected || !pushWanted()) return;
+    turnPushOn(tokenRef.current, ignored).then(() => setPushOn(true), () => setPushOn(false));
+  }, [connected, ignored]);
+  // Tapping a notification while Sparrow is open somewhere.
+  useEffect(() => {
+    const onOpen = (e: MessageEvent) => {
+      const to = e.data as { sparrow?: string; nestId?: string; channelId?: string; events?: boolean } | null;
+      if (to?.sparrow !== "open" || !to.nestId) return;
+      if (to.channelId) goTo(to.nestId, to.channelId); else if (to.events) void openEvents(to.nestId);
+    };
+    navigator.serviceWorker?.addEventListener("message", onOpen);
+    return () => navigator.serviceWorker?.removeEventListener("message", onOpen);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   function refreshRoster() {
     if (rosterTimer.current) clearTimeout(rosterTimer.current);
@@ -1013,6 +1045,13 @@ export function App() {
     else if (params.get("verify") === "failed") setNotice("That verification link is invalid or has expired. Log in and resend it.");
     if (params.get("premium") === "paid") setBackFromPaying(true);
     if (params.has("premium") || params.has("verified") || params.has("verify")) window.history.replaceState({}, "", "/");
+    // Opened by tapping a notification.
+    const [toNest, toChannel] = (params.get("open") ?? "").split(".");
+    if (toNest) {
+      localStorage.setItem("sparrow.nest", toNest);
+      if (toChannel) lastChannel.current[toNest] = toChannel;
+      window.history.replaceState({}, "", "/");
+    }
     // An invite link has to survive signing up, which can finish in another tab.
     const invited = /^\/join\/([\w-]+)/.exec(window.location.pathname)?.[1];
     if (invited) {
@@ -1135,7 +1174,7 @@ export function App() {
         if (mine) { if (msg.nonce) atBottom.current = true; setDivider(null); }
         else if (unseen || !atBottom.current) {
           setDivider((d) => (d && live.current.messages.some((x) => x.id === d) && lastAck.current !== live.current.messages.at(-1)?.id ? d : m.id));
-          if (unseen && !live.current.ignored.includes(m.authorId) && mentionsMe(m, live.current.user)) alertUser(m.authorName, m.content || stickerLabel(m.sticker?.name) || "Sent a file", m.channelId);
+          if (unseen && !live.current.ignored.includes(m.authorId) && mentionsMe(m, live.current.user)) alertUser(m.authorName, m.content || stickerLabel(m.sticker?.name) || "Sent a file", m.channelId, { nestId: nestRef.current.id, channelId: m.channelId });
         }
         setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
       }
@@ -1155,7 +1194,7 @@ export function App() {
       else if (msg.type === "event.soon") {
         const when = whenText(msg.startsAt, null);
         setToast(`Starting soon: ${msg.title}, ${when}.`);
-        alertUser(`${msg.title} is starting soon`, `Starts ${when}.`, `event-${msg.title}`, msg.nestId, () => void openEvents(msg.nestId));
+        alertUser(`${msg.title} is starting soon`, `Starts ${when}.`, `event-${msg.title}`, { nestId: msg.nestId, events: true });
       }
       else if (msg.type === "me.changed") { void refreshMe(); void loadWarnings(); }
       else if (msg.type === "message.edited") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, content: msg.content, editedAt: msg.editedAt } : m))); }
@@ -1164,11 +1203,11 @@ export function App() {
       else if (msg.type === "message.pinned") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, pinned: msg.pinned } : m))); }
       else if (msg.type === "channel.activity" && msg.nestId !== nestRef.current.id) {
         setNests((prev) => prev.map((n) => (n.id === msg.nestId ? { ...n, unread: true, mentions: n.mentions + (msg.mention ? 1 : 0) } : n)));
-        if (msg.mention) alertUser(`${msg.authorName} in ${live.current.nests.find((n) => n.id === msg.nestId)?.name ?? "another nest"}`, msg.preview, msg.channelId, msg.nestId);
+        if (msg.mention) alertUser(`${msg.authorName} in ${live.current.nests.find((n) => n.id === msg.nestId)?.name ?? "another nest"}`, msg.preview, msg.channelId, { nestId: msg.nestId, channelId: msg.channelId });
       }
       else if (msg.type === "channel.activity") {
         patchChannel(msg.channelId, (c) => ({ unread: (c.unread ?? 0) + 1, mentions: (c.mentions ?? 0) + (msg.mention ? 1 : 0) }));
-        if (msg.mention) alertUser(`${msg.authorName} in #${live.current.channels.find((c) => c.id === msg.channelId)?.name ?? "a channel"}`, msg.preview, msg.channelId);
+        if (msg.mention) alertUser(`${msg.authorName} in #${live.current.channels.find((c) => c.id === msg.channelId)?.name ?? "a channel"}`, msg.preview, msg.channelId, { nestId: msg.nestId, channelId: msg.channelId });
       }
       else if (msg.type === "typing") { if (msg.channelId === activeRef.current) { const uid = msg.userId, dn = msg.displayName; setTyping((t) => ({ ...t, [uid]: dn })); clearTimeout(typingTimers.current[uid]); typingTimers.current[uid] = setTimeout(() => setTyping((t) => { const n = { ...t }; delete n[uid]; return n; }), 4000); } }
       else if (msg.type === "error") { if (msg.nonce) restoreDraft(msg.nonce); if (/muted/i.test(msg.reason)) { setMutedNotice(errorText(null, msg.reason)); setTimeout(() => setMutedNotice(""), 8000); } else setToast(errorText(null, msg.reason)); }
@@ -1913,10 +1952,11 @@ export function App() {
               {!profile.premiumUntil ? <span className="muted small">{profile.bannerUrl ? "Your Premium has ended, so other people cannot see your banner." : "Profile banners are part of Premium, a monthly subscription."}</span>
                 : !profile.bannerUrl && <span className="muted small">Shown across the top of your profile.</span>}
             </div>
-            {"Notification" in window && (
-              <div className="notify-row"><span className="small">Desktop notifications when someone mentions you</span>
-                {notify === "granted" ? <span className="muted small">On</span> : notify === "denied" ? <span className="muted small">Blocked in your browser settings</span>
-                  : <button className="ghost" onClick={async () => setNotify(await Notification.requestPermission())}>Turn on</button>}
+            {(canPush || needsHomeScreen) && (
+              <div className="notify-row"><span className="small">Notifications on this device for mentions, replies and events</span>
+                {needsHomeScreen ? <span className="muted small">Add Sparrow to your Home Screen first, then turn them on there</span>
+                  : pushOn ? <><button className="ghost" disabled={pushBusy} onClick={() => void testPush()}>Test</button><button className="ghost" disabled={pushBusy} onClick={() => void switchPush(false)}>Turn off</button></>
+                  : <button className="ghost" disabled={pushBusy} onClick={() => void switchPush(true)}>{pushBusy ? "Turning on..." : "Turn on"}</button>}
               </div>
             )}
             <label className="field">
