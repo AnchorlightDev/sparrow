@@ -55,6 +55,12 @@ export const PRESENCE_STATUSES: PresenceStatus[] = ["online", "idle", "dnd", "in
 
 export const MAX_MESSAGE_LENGTH = 4000;
 export const MAX_NEST_NAME = 30;
+export const MAX_CHANNEL_NAME = 60;
+export const MAX_CATEGORY_NAME = 40;
+export const MAX_CATEGORIES = 50;
+
+// Channel names are lower case words joined by hyphens. Empty when nothing usable is left.
+export const cleanChannelName = (v: unknown): string => String(v ?? "").trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, MAX_CHANNEL_NAME);
 export const MAX_ATTACHMENTS = 10;
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 

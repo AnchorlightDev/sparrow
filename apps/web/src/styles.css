@@ -876,3 +876,28 @@ button.ws-name:hover { background: var(--sp-ui-selected); }
 .event-answers { display: flex; gap: 6px; margin: 10px 0 8px; }
 .event-answers button[aria-pressed="true"] { border-color: var(--sp-ui-primary); background: var(--sp-ui-selected); font-weight: 600; }
 .event-manage { display: flex; gap: 14px; }
+
+/* ---------- making channels and categories ---------- */
+.field > label { font-size: 13px; color: var(--sp-ui-text-muted); }
+.field > .error { color: var(--sp-ui-danger); }
+.kind-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; border: 0; margin: 0 0 16px; padding: 0; }
+.kind-card { position: relative; display: grid; gap: 8px; align-content: start; padding: 12px; border: 1px solid var(--sp-ui-border); border-radius: var(--sp-radius-sm); font-size: 14px; cursor: pointer; }
+.kind-card input { position: absolute; opacity: 0; }
+.kind-card.on { border-color: var(--sp-ui-primary); background: var(--sp-ui-selected); }
+.kind-card:has(input:focus-visible) { outline: 2px solid var(--sp-ui-focus); outline-offset: 2px; }
+.kind-card strong, .kind-card .small { display: block; }
+.kind-icon { display: flex; align-items: center; height: 20px; color: var(--sp-ui-text-muted); }
+.kind-card.on .kind-icon { color: var(--sp-ui-accent); }
+.kind-hash { font-size: 20px; font-weight: 700; line-height: 1; }
+.add-ch { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; padding: 0; border-radius: 7px; }
+.add-ch svg { width: 16px; height: 16px; }
+.add-ch:hover { background: var(--sp-ui-selected); }
+.nest-menu.right { left: auto; right: 0; text-transform: none; letter-spacing: 0; }
+.cat-row { display: flex; align-items: center; padding-top: 6px; }
+.cat-row .cat-head { flex: 1; min-width: 0; padding: 4px; text-align: left; }
+.cat-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat-empty { margin: 2px 0 6px 20px; }
+@media (max-width: 760px) { .add-ch { width: 40px; height: 40px; } .add-ch svg { width: 18px; height: 18px; } .cat-row .cat-head { min-height: 40px; } }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.kind-icon svg { width: 20px; height: 20px; }
+@media (max-width: 760px) { .section-label:has(.add-ch) { margin: 8px 0 0; } }

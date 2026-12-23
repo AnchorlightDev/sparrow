@@ -12,6 +12,7 @@ import { hasPerm, canViewChannel, cleanAutoMod, cleanPermissions, isAviaryStaff,
 import { UUID, accessOf, appRoleOf, audit, guardTarget, homeNest, loadNest, nameOf, requireAnyStaff, requireAuth, requireMember, requirePermission, requireVerified, userId, isPremium, premiumEnds } from "./access.js";
 import { registerAviary } from "./aviary.js";
 import { registerBilling } from "./billing.js";
+import { registerCategories } from "./categories.js";
 import { registerCommunity } from "./community.js";
 import { registerEmojis } from "./emojis.js";
 import { registerEvents } from "./events.js";
@@ -613,6 +614,7 @@ app.get("/admin/stats", { preHandler: requirePermission("view_analytics") }, asy
 
 registerNests(app);
 registerCommunity(app);
+registerCategories(app);
 registerEmojis(app);
 registerEvents(app);
 registerAviary(app);

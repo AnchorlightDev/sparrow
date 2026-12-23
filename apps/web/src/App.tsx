@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode }
 import type { ClientMessage, NestEmoji, NestEvent, ServerMessage, ChatMessage, PresenceEntry, PresenceStatus } from "@sparrow/shared";
 import { hasPerm, isAviaryStaff, isStaff as permIsStaff, PERMISSIONS, stickerLabel } from "@sparrow/shared";
 import { canPush, needsHomeScreen, pushWanted, showNotice, turnPushOff, turnPushOn } from "./push";
-import { pushTest, listEmojis, listEvents, type EmojiList, register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createChannel, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, refreshPremium, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
+import { pushTest, listEmojis, listEvents, type EmojiList, register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, refreshPremium, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
 import { Composer, clearDrafts, draftFor, type Draft } from "./Composer";
 import { MessageList } from "./MessageList";
+import { CategoryDialog, CreateChannel } from "./Channels";
 import { AuditLog, AutoModSettings, ChannelSettings, Devices, MemberPanel, PinsPopover, QuickSwitcher, SearchDialog, StatusPicker, ThreadDialog, WarningList, WarningNotice, errorText } from "./Panels";
 import { Ask, Aviary, type Question } from "./Aviary";
 import { AddNest, InviteDialog, NestRail, NestSettings, NoNest } from "./Nests";
@@ -14,7 +15,7 @@ import { EmojiManager } from "./NestEmojis";
 import { EventsDialog, whenText } from "./Events";
 import { PollDialog, newPoll, type PollForm } from "./Polls";
 import { cropPicture } from "./upload";
-import { Avatar, IconCalendar, IconGear, IconMoon, IconPeople, IconPin, IconSearch, IconShield, IconSun, IconThread, Spark, mentionsMe } from "./ui";
+import { Avatar, IconCalendar, IconGear, IconMoon, IconMore, IconPeople, IconPin, IconPlus, IconSearch, IconShield, IconSun, IconThread, Spark, mentionsMe } from "./ui";
 import QRCode from "qrcode";
 import { TERMS, PRIVACY, type LegalDoc } from "./legal";
 
@@ -736,7 +737,10 @@ export function App() {
   const [online, setOnline] = useState<PresenceEntry[]>([]);
   const [roster, setRoster] = useState<RosterMember[]>([]);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
-  const [showAdd, setShowAdd] = useState(false);
+  const [categories, setCategories] = useState<string[]>([]);
+  const [addMenu, setAddMenu] = useState(false);
+  const [adding, setAdding] = useState<{ category: string } | null>(null); // the category it starts in
+  const [editCat, setEditCat] = useState<{ name?: string } | null>(null); // no name: a new one
   const [navOpen, setNavOpen] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
   const [toast, setToast] = useState("");
@@ -754,12 +758,8 @@ export function App() {
     try { return !window.location.pathname.startsWith("/reset") && !!localStorage.getItem("sparrow.token"); } catch { return false; }
   });
   function navigate(to: string) { window.history.pushState({}, "", to); setPath(to); }
-  const [newCh, setNewCh] = useState("");
-  const [newChCat, setNewChCat] = useState("");
-  const [newChStaff, setNewChStaff] = useState(false);
-  const [newChKind, setNewChKind] = useState("text");
-  const [addError, setAddError] = useState("");
-  const [collapsedCats, setCollapsedCats] = useState<Record<string, boolean>>({});
+  const [collapsedCats, setCollapsedCats] = useState<Record<string, boolean>>(() => { try { return JSON.parse(localStorage.getItem("sparrow.collapsed") ?? "{}") ?? {}; } catch { return {}; } });
+  useEffect(() => { try { localStorage.setItem("sparrow.collapsed", JSON.stringify(collapsedCats)); } catch { /* storage is off, so it only lasts until a reload */ } }, [collapsedCats]);
 
   const [showSettings, setShowSettings] = useState(false);
   const [showDevices, setShowDevices] = useState(false);
@@ -987,7 +987,7 @@ export function App() {
     activeRef.current = ""; setActive("");
     clearView();
     live.current.channels = [];
-    setChannels([]); setChannelsError(false); setRoster([]); setEmojis(null); setEvents(null); setPerms([]); setRulesRequired(false); setRulesText(null);
+    setChannels([]); setCategories([]); setChannelsError(false); setRoster([]); setEmojis(null); setEvents(null); setPerms([]); setRulesRequired(false); setRulesText(null);
     setShowPins(false); setShowThreads(false); setShowAdmin(false); setManage(null); setNestMenu(false); setNestDialog(null);
     if (next && !next.closed) await Promise.all([refreshMe(), syncChannels(tokenRef.current)]);
   }
@@ -1261,7 +1261,7 @@ export function App() {
     const at = nestRef.current;
     if (!at.id || at.closed) return;
     try {
-      const list = await getChannels(token);
+      const { channels: list, categories: cats } = await getChannels(token);
       if (nestRef.current.id !== at.id) return; // switched nests while this was loading
       if (list.length) {
         if (!list.some((c) => c.id === activeRef.current)) {
@@ -1270,6 +1270,7 @@ export function App() {
           joinChannel(back.id);
         }
         setChannels(list);
+        setCategories(cats ?? []);
         setChannelsError(false);
       } else {
         setChannelsError(true);
@@ -1498,31 +1499,12 @@ export function App() {
     } catch (e) { setSettingsErr(errorText(e, "Could not update your picture")); }
   }
 
-  function closeAdd() {
-    setShowAdd(false);
-    setNewCh("");
-    setNewChCat("");
-    setNewChKind("text");
-    setNewChStaff(false);
-    setAddError("");
-  }
-
-  async function addChannel() {
-    setAddError("");
-    const name = newCh.trim();
-    if (!name) return;
-    try {
-      const channel = await createChannel(tokenRef.current, name, { category: newChCat.trim() || null, visibility: newChStaff ? "staff" : "public", kind: newChKind });
-      setChannels((prev) => prev.some((c) => c.id === channel.id) ? prev : [...prev, channel]);
-      setShowAdd(false);
-      setNewCh("");
-      setNewChCat("");
-      setNewChKind("text");
-      setNewChStaff(false);
-      joinChannel(channel.id);
-    } catch (err) {
-      setAddError(errorText(err, "Could not create channel"));
-    }
+  function channelMade(channel: Channel) {
+    setChannels((prev) => prev.some((c) => c.id === channel.id) ? prev : [...prev, channel]);
+    if (channel.category) setCategories((prev) => prev.includes(channel.category!) ? prev : [...prev, channel.category!]);
+    setAdding(null); setNavOpen(false);
+    if (inAviary) navigate("/");
+    joinChannel(channel.id);
   }
 
   async function reportMessage(m: ChatMessage) {
@@ -1749,8 +1731,17 @@ export function App() {
         </div>
         {nest && !nest.closed && <button className="channel" onClick={() => { setNavOpen(false); setNestDialog("events"); }}><span className="ch-name with-icon"><IconCalendar /> Events</span>{!!events?.some((e) => !e.cancelled) && <span className="muted small">{events.filter((e) => !e.cancelled).length} coming up</span>}</button>}
         {nest && !nest.closed && <div className="section-label">
-          <span>Text channels</span>
-          {can("manage_channels") && <button className="add-ch" title="Create channel" aria-label="Create channel" onClick={() => { setShowAdd((v) => !v); setAddError(""); }}>+</button>}
+          <span>Channels</span>
+          {can("manage_channels") && <div className="pin-anchor">
+            <button className="add-ch" title="Create" aria-label="Create a channel or category" aria-haspopup="menu" aria-expanded={addMenu} onClick={() => setAddMenu((v) => !v)}><IconPlus /></button>
+            {addMenu && <>
+              <div className="pop-backdrop" onClick={() => setAddMenu(false)} />
+              <div className="nest-menu right" role="menu">
+                <button role="menuitem" className="ctx-item" onClick={() => { setAddMenu(false); setAdding({ category: "" }); }}>Create channel</button>
+                <button role="menuitem" className="ctx-item" onClick={() => { setAddMenu(false); setEditCat({}); }}>Create category</button>
+              </div>
+            </>}
+          </div>}
         </div>}
         {(() => {
           const row = (c: Channel) => (
@@ -1764,18 +1755,28 @@ export function App() {
           const renderCh = (c: Channel) => [row(c), ...channels.filter((t) => t.parentId === c.id && (t.id === active || t.unread || t.mentions)).map(row)];
           const tops = channels.filter((c) => c.kind !== "thread");
           const ungrouped = tops.filter((c) => !((c.category ?? "").trim()));
-          const allCats = Array.from(new Set(tops.map((c) => (c.category ?? "").trim()).filter(Boolean)));
-          const systemCats = allCats.filter((c) => c === "System");
-          const otherCats = allCats.filter((c) => c !== "System").sort((a, b) => a.localeCompare(b));
-          const renderCat = (cat: string) => (
-            <div key={cat} className={cat === "System" ? "cat-group cat-system" : "cat-group"}>
-              <button className="cat-head" onClick={() => setCollapsedCats((m) => ({ ...m, [cat]: !m[cat] }))}>
-                <span className={collapsedCats[cat] ? "cat-caret collapsed" : "cat-caret"}>›</span>
-                <span>{cat}</span>
-              </button>
-              {tops.filter((c) => (c.category ?? "").trim() === cat && (!collapsedCats[cat] || c.unread || c.id === active)).map(renderCh)}
-            </div>
-          );
+          const inUse = new Set(tops.map((c) => (c.category ?? "").trim()).filter(Boolean));
+          const systemCats = inUse.has("System") ? ["System"] : [];
+          const otherCats = [...categories, ...[...inUse].filter((c) => c !== "System" && !categories.includes(c))];
+          const renderCat = (cat: string) => {
+            const key = `${nestId}:${cat}`, shut = !!collapsedCats[key], mine = tops.filter((c) => (c.category ?? "").trim() === cat);
+            return (
+              <div key={cat} className={cat === "System" ? "cat-group cat-system" : "cat-group"}>
+                <div className="cat-row">
+                  <button className="cat-head" aria-expanded={!shut} onClick={() => setCollapsedCats((m) => ({ ...m, [key]: !m[key] }))}>
+                    <span className={shut ? "cat-caret collapsed" : "cat-caret"} aria-hidden="true">›</span>
+                    <span className="cat-name">{cat}</span>
+                  </button>
+                  {cat !== "System" && can("manage_channels") && <>
+                    <button className="add-ch" title="Edit category" aria-label={`Edit the ${cat} category`} onClick={() => setEditCat({ name: cat })}><IconMore /></button>
+                    <button className="add-ch" title="Create channel here" aria-label={`Create a channel in ${cat}`} onClick={() => setAdding({ category: cat })}><IconPlus /></button>
+                  </>}
+                </div>
+                {mine.filter((c) => !shut || c.unread || c.id === active).map(renderCh)}
+                {!mine.length && !shut && <p className="muted small cat-empty">No channels yet</p>}
+              </div>
+            );
+          };
           return (
             <>
               {systemCats.map(renderCat)}
@@ -1896,46 +1897,12 @@ export function App() {
         onGone={(text) => { nestRef.current = { id: "", closed: false }; void syncNests().then(() => setToast(text)); }} onClose={() => setNestDialog(null)} />}
       {showSearch && <SearchDialog token={tokenRef.current} onOpen={openMessage} onClose={() => setShowSearch(false)} />}
       {showSwitch && <QuickSwitcher channels={channels} onPick={joinChannel} onClose={() => setShowSwitch(false)} />}
-      {manage && <ChannelSettings token={tokenRef.current} channel={manage} channels={channels} canStaff={can("view_staff_channels")} onDone={setToast}
+      {manage && <ChannelSettings token={tokenRef.current} channel={manage} channels={channels} categories={categories} canStaff={can("view_staff_channels")} onDone={setToast}
         onDeleted={() => { setToast(manage.kind === "thread" ? "Thread deleted." : "Channel deleted."); const next = channels.find((c) => c.id === manage.parentId) ?? channels.find((c) => c.name === "general" && c.kind !== "thread"); setChannels((prev) => prev.filter((c) => c.id !== manage.id && c.parentId !== manage.id)); if (next) joinChannel(next.id); }}
         onClose={() => setManage(null)} />}
       {threadFrom && <ThreadDialog suggestion={threadFrom.content.split("\n")[0]!.slice(0, 60)} onCreate={(name) => startThread(threadFrom, name)} onClose={() => setThreadFrom(null)} />}
-      <datalist id="sp-cat-list">
-        {Array.from(new Set(channels.map((c) => (c.category ?? "").trim()).filter((v) => v && v !== "System"))).map((cat) => <option key={cat} value={cat} />)}
-      </datalist>
-
-      {showAdd && (
-        <div className="modal-backdrop" onClick={closeAdd}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3 className="modal-title">Create channel</h3>
-            <label className="field">
-              <span>Name</span>
-              <input className="input" autoFocus placeholder="new-channel" value={newCh}
-                onChange={(e) => setNewCh(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") addChannel(); if (e.key === "Escape") closeAdd(); }} />
-            </label>
-            <label className="field">
-              <span>Type</span>
-              <select className="input" value={newChKind} onChange={(e) => setNewChKind(e.target.value)}>
-                <option value="text">Text</option>
-                <option value="announcement">Announcement</option>
-              </select>
-            </label>
-            <label className="field">
-              <span>Category</span>
-              <input className="input" placeholder="Optional" list="sp-cat-list" value={newChCat}
-                onChange={(e) => setNewChCat(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") addChannel(); if (e.key === "Escape") closeAdd(); }} />
-            </label>
-            {can("view_staff_channels") && (
-              <label className="staff-toggle"><input type="checkbox" checked={newChStaff} onChange={(e) => setNewChStaff(e.target.checked)} /> Staff only</label>
-            )}
-            {addError && <p className="error small">{addError}</p>}
-            <button className="button block" onClick={addChannel}>Create</button>
-            <button className="link center" onClick={closeAdd}>Cancel</button>
-          </div>
-        </div>
-      )}
+      {adding && <CreateChannel token={tokenRef.current} channels={channels} categories={categories} category={adding.category} canStaff={can("view_staff_channels")} onDone={channelMade} onClose={() => setAdding(null)} />}
+      {editCat && <CategoryDialog token={tokenRef.current} category={editCat.name} categories={categories} onDone={(text) => { setToast(text); void syncChannels(tokenRef.current); }} onClose={() => setEditCat(null)} />}
       {showSettings && (
         <div className="modal-backdrop" onClick={() => setShowSettings(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>

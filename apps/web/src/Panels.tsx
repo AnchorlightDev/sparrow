@@ -2,6 +2,7 @@ import { errorText } from "./text";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { AUTOMOD_MUTES, type AutoMod, type PresenceEntry, type PresenceStatus } from "@sparrow/shared";
 import { adminAudit, endOtherSignIns, endSignIn, listSignIns, getAutoMod, getRoles, saveAutoMod, channelPins, deleteChannel, searchMessages, updateChannel, type AuditEntry, type Channel, type PinnedMessage, type Role, type RosterMember, type SearchResult, type SignIn, type PendingWarning, type Warning } from "./api";
+import { CategoryPicker } from "./Channels";
 import { Avatar, STATUS_LABEL, roleStyle, whenOf } from "./ui";
 
 export { errorText };
@@ -82,7 +83,7 @@ export function StatusPicker({ status, custom, onSave, onClose }: { status: Pres
 
 // ---------- channels ----------
 // Tick the roles that may do something. Roles with every permission are always allowed.
-function RolePicker({ label, roles, value, onChange }: { label: string; roles: Role[] | null; value: string[]; onChange: (v: string[]) => void }) {
+export function RolePicker({ label, roles, value, onChange }: { label: string; roles: Role[] | null; value: string[]; onChange: (v: string[]) => void }) {
   if (!roles) return <p className="muted small">Loading roles...</p>;
   return (
     <fieldset className="role-picker"><legend>{label}</legend>
@@ -94,8 +95,8 @@ function RolePicker({ label, roles, value, onChange }: { label: string; roles: R
   );
 }
 
-export function ChannelSettings({ token, channel, channels, canStaff, onDone, onDeleted, onClose }: {
-  token: string; channel: Channel; channels: Channel[]; canStaff: boolean; onDone: (text: string) => void; onDeleted: () => void; onClose: () => void;
+export function ChannelSettings({ token, channel, channels, categories, canStaff, onDone, onDeleted, onClose }: {
+  token: string; channel: Channel; channels: Channel[]; categories: string[]; canStaff: boolean; onDone: (text: string) => void; onDeleted: () => void; onClose: () => void;
 }) {
   const thread = channel.kind === "thread";
   const general = channel.name === "general" && !thread;
@@ -124,7 +125,7 @@ export function ChannelSettings({ token, channel, channels, canStaff, onDone, on
     setBusy(false);
   });
   const save = () => run(async () => {
-    await updateChannel(token, channel.id, { name, topic: topic.trim() || null, slowModeSeconds: slow, ...(thread ? {} : { category: category.trim() || null, kind, ...(general ? {} : { visibility: sees, ...(sees === "roles" ? { viewRoles } : {}) }), postRoles: limitPosting ? postRoles : null }) });
+    await updateChannel(token, channel.id, { name, topic: topic.trim() || null, slowModeSeconds: slow, ...(thread ? {} : { kind, ...(general ? {} : { category: category.trim() || null, visibility: sees, ...(sees === "roles" ? { viewRoles } : {}) }), postRoles: limitPosting ? postRoles : null }) });
     onDone("Channel updated."); onClose();
   });
 
@@ -133,7 +134,7 @@ export function ChannelSettings({ token, channel, channels, canStaff, onDone, on
       <label className="field"><span>Name</span><input className="input" value={name} disabled={general} maxLength={thread ? 80 : 60} onChange={(e) => setName(e.target.value)} /></label>
       {!thread && <>
         <label className="field"><span>Topic</span><textarea className="input" rows={2} maxLength={300} value={topic} placeholder="What is this channel for?" onChange={(e) => setTopic(e.target.value)} /></label>
-        <label className="field"><span>Category</span><input className="input" list="sp-cat-list" value={category} placeholder="None" onChange={(e) => setCategory(e.target.value)} /></label>
+        {!general && <CategoryPicker categories={categories} value={category} onChange={setCategory} />}
         <label className="field"><span>Type</span><select className="input" value={kind} onChange={(e) => setKind(e.target.value)}><option value="text">Text</option><option value="announcement">Announcement</option></select></label>
       </>}
       <label className="field"><span>Slow mode</span>
@@ -249,7 +250,7 @@ export const ACTIONS: Record<string, string> = {
   "nest.create": "started", "nest.update": "changed the settings of", "nest.owner": "handed over", "nest.close": "closed", "nest.reopen": "reopened", "nest.delete": "deleted the nest",
   "invite.create": "made an invite link", "invite.cancel": "cancelled an invite link", "member.remove": "removed", "message.delete": "removed a message by", "emoji.remove": "removed", "event.create": "created the event", "event.update": "changed the event", "event.cancel": "cancelled the event", "event.remove": "removed the event", "channel.read": "read",
   "person.suspend": "suspended", "person.restore": "restored", "person.pictures": "removed the pictures of", "person.premium": "gave Premium to", "person.unpremium": "ended Premium for", "person.mute": "muted everywhere", "person.unmute": "unmuted everywhere", "automod.mute": "muted", "automod.update": "changed automatic moderation", "person.warn": "warned", "person.unwarn": "withdrew a warning for", "member.warn": "warned", "member.unwarn": "withdrew a warning for", "person.role": "changed the Aviary role of", "settings.nests": "changed the settings",
-  "channel.create": "created", "channel.update": "changed", "channel.delete": "deleted", "member.ban": "banned", "member.unban": "unbanned", "member.mute": "muted", "member.unmute": "unmuted",
+  "category.create": "created the category", "category.update": "changed the category", "category.delete": "deleted the category", "channel.create": "created", "channel.update": "changed", "channel.delete": "deleted", "member.ban": "banned", "member.unban": "unbanned", "member.mute": "muted", "member.unmute": "unmuted",
   "member.role": "changed the role of", "role.create": "created the role", "role.update": "changed the role", "role.delete": "deleted the role",
   "filter.add": "added to the word filter:", "filter.remove": "removed from the word filter:", "rules.update": "updated the community rules", "report.resolve": "resolved a report"
 };

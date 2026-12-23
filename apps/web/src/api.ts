@@ -82,12 +82,15 @@ export function acceptRules(token: string): Promise<{ ok: boolean }> {
   return request("/me/accept-rules", { method: "POST", token });
 }
 
-export async function getChannels(token: string): Promise<Channel[]> {
-  return (await request<{ channels: Channel[] }>("/channels", { token })).channels;
+export function getChannels(token: string): Promise<{ channels: Channel[]; categories: string[] }> {
+  return request("/channels", { token });
 }
+export function createCategory(token: string, name: string): Promise<{ name: string }> { return request("/categories", { method: "POST", body: { name }, token }); }
+export function updateCategory(token: string, name: string, change: { to: string } | { before: string | null }): Promise<{ name: string }> { return request("/categories", { method: "PATCH", body: { name, ...change }, token }); }
+export function deleteCategory(token: string, name: string): Promise<unknown> { return request(`/categories?name=${encodeURIComponent(name)}`, { method: "DELETE", token }); }
 
-export async function createChannel(token: string, name: string, opts: { category?: string | null; visibility?: string; kind?: string } = {}): Promise<Channel> {
-  return (await request<{ channel: Channel }>("/channels", { method: "POST", body: { name, category: opts.category ?? null, visibility: opts.visibility ?? "public", kind: opts.kind ?? "text" }, token })).channel;
+export async function createChannel(token: string, name: string, opts: { category?: string | null; visibility?: string; viewRoles?: string[]; kind?: string } = {}): Promise<Channel> {
+  return (await request<{ channel: Channel }>("/channels", { method: "POST", body: { name, category: opts.category ?? null, visibility: opts.visibility ?? "public", viewRoles: opts.viewRoles, kind: opts.kind ?? "text" }, token })).channel;
 }
 
 export function changeUsername(token: string, username: string): Promise<AuthResult> {

@@ -9,9 +9,10 @@ import {
   db, attachments, auditLog, channels, memberships, messages, nestEmojis, roles, users,
   loadMessages, publish, toAttachment
 } from "@sparrow/db";
-import { canPostIn, canViewChannel, hasPerm, isSearchable, parseSearch, stickerLabel, MAX_UPLOAD_BYTES, type Viewer } from "@sparrow/shared";
+import { canPostIn, canViewChannel, cleanChannelName, hasPerm, isSearchable, parseSearch, stickerLabel, MAX_UPLOAD_BYTES, type Viewer } from "@sparrow/shared";
 import { fileUrl, verifyFileUrl } from "@sparrow/shared/token";
 import { UUID, accessOf, audit, auditAviary, aviarySubject, body, cleanText, enterNest, isPremium, nameOf, params, query, requireAuth, requireAviary, requireMember, requirePermission, requireVerified, userId } from "./access.js";
+import { categoriesFor, useCategory } from "./categories.js";
 import { env } from "./env.js";
 import { cleanFilename, isInline, sniffMime, stripJpegMetadata } from "./media.js";
 
@@ -26,8 +27,6 @@ const publicChannel = (c: Channel, who: Viewer, unread = 0, mentions = 0) => ({
   id: c.id, name: c.name, kind: c.kind, slowMode: c.slowModeSeconds, category: c.category, visibility: c.visibility,
   topic: c.topic, position: c.position, parentId: c.parentId, parentMessageId: c.parentMessageId, unread, mentions
 });
-
-const cleanChannelName = (v: unknown) => String(v ?? "").trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
 
 const onDisk = (id: string) => path.join(env.UPLOAD_DIR, id);
 
@@ -69,7 +68,8 @@ export function registerCommunity(app: FastifyInstance): void {
   // ---------- channels ----------
   app.get("/channels", { preHandler: requireMember }, async (req) => {
     const { userId: me, workspaceId } = accessOf(req);
-    const rows = (await db.select().from(channels).where(eq(channels.workspaceId, workspaceId)).orderBy(asc(channels.position), asc(channels.createdAt))).filter((c) => canViewChannel(accessOf(req), c));
+    const all = await db.select().from(channels).where(eq(channels.workspaceId, workspaceId)).orderBy(asc(channels.position), asc(channels.createdAt));
+    const rows = all.filter((c) => canViewChannel(accessOf(req), c));
     const counts = (await db.execute(sql`
       select c.id, coalesce(rs.mention_count, 0)::int as mentions,
         (select count(*) from (
@@ -79,7 +79,7 @@ export function registerCommunity(app: FastifyInstance): void {
       from channels c join workspaces w on w.id = c.workspace_id join memberships mb on mb.workspace_id = w.id and mb.user_id = ${me}
       left join read_states rs on rs.channel_id = c.id and rs.user_id = mb.user_id where c.workspace_id = ${workspaceId}`)) as unknown as { id: string; unread: number; mentions: number }[];
     const by = new Map(counts.map((c) => [c.id, c]));
-    return { channels: rows.map((r) => publicChannel(r, accessOf(req), by.get(r.id)?.unread, by.get(r.id)?.mentions)) };
+    return { channels: rows.map((r) => publicChannel(r, accessOf(req), by.get(r.id)?.unread, by.get(r.id)?.mentions)), categories: await categoriesFor(accessOf(req), workspaceId, all, rows) };
   });
 
   app.post("/channels", { preHandler: requirePermission("manage_channels") }, async (req, reply) => {
@@ -87,14 +87,18 @@ export function registerCommunity(app: FastifyInstance): void {
     const name = cleanChannelName(b.name);
     if (!name) return reply.code(400).send({ error: "channel name required" });
     const { perms, workspaceId } = accessOf(req);
-    const visibility = b.visibility === "staff" && hasPerm(perms, "view_staff_channels") ? "staff" : "public";
-    let category = cleanText(b.category, 40);
-    if (category?.toLowerCase() === "system") category = null; // reserved for built-in channels
+    const limited = b.visibility === "roles";
+    const visibility = limited ? "roles" : b.visibility === "staff" && hasPerm(perms, "view_staff_channels") ? "staff" : "public";
+    const viewRoles = limited ? await roleList(req, b.viewRoles) : null;
+    if (limited && !viewRoles) return reply.code(400).send({ error: "choose at least one role that can see it" });
+    if (!canViewChannel(accessOf(req), { visibility, viewRoles: viewRoles ?? null })) return reply.code(403).send({ error: "you could not see this channel yourself" });
     const [taken] = await db.select({ id: channels.id }).from(channels).where(and(eq(channels.workspaceId, workspaceId), eq(channels.name, name), ne(channels.kind, "thread")));
     if (taken) return reply.code(409).send({ error: "that channel already exists" });
+    const filed = await useCategory(workspaceId, b.category);
+    if ("error" in filed) return reply.code(400).send(filed);
     const [last] = await db.select({ n: sql<number>`coalesce(max(${channels.position}), 0)::int` }).from(channels).where(eq(channels.workspaceId, workspaceId));
     const [created] = await db.insert(channels).values({
-      workspaceId, name, category, visibility, topic: cleanText(b.topic, 300),
+      workspaceId, name, category: filed.category, visibility, viewRoles, topic: cleanText(b.topic, 300),
       kind: b.kind === "announcement" ? "announcement" : "text", position: Number(last?.n ?? 0) + 1
     }).returning();
     await audit(req, "channel.create", `#${name}`);
@@ -124,7 +128,6 @@ export function registerCommunity(app: FastifyInstance): void {
     if (Number.isInteger(b.position)) set.position = Math.min(10_000, Math.max(0, b.position as number));
     if (!isThread) {
       if (b.kind === "text" || b.kind === "announcement") set.kind = b.kind;
-      if ("category" in b) set.category = cleanText(b.category, 40);
       if (b.visibility === "public" || b.visibility === "staff" || b.visibility === "roles") {
         if (channel.name === "general" && b.visibility !== "public") return reply.code(400).send({ error: "the general channel has to stay public" });
         set.visibility = b.visibility;
@@ -139,6 +142,12 @@ export function registerCommunity(app: FastifyInstance): void {
         const chosen = await roleList(req, b.postRoles);
         if (chosen === undefined) return reply.code(400).send({ error: "choose at least one role that can post" });
         set.postRoles = chosen;
+      }
+      // The general channel stays in System. Last, so a refused change never leaves a new category behind.
+      if ("category" in b && channel.name !== "general" && cleanText(b.category, 40) !== channel.category) {
+        const filed = await useCategory(channel.workspaceId, b.category);
+        if ("error" in filed) return reply.code(400).send(filed);
+        set.category = filed.category;
       }
     }
     if (!Object.keys(set).length) return { channel: publicChannel(channel, who) };

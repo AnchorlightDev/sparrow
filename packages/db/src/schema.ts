@@ -52,6 +52,7 @@ export const workspaces = pgTable("workspaces", {
   rules: text("rules"),
   rulesUpdatedAt: timestamp("rules_updated_at", { withTimezone: true }),
   automod: text("automod").notNull().default("{}"), // JSON, see AutoMod in @sparrow/shared
+  categories: text("categories").notNull().default("[]"), // JSON list of names, in the order they show
   // Messages older than this never count as unread, so upgrading an existing
   // community does not mark its whole history unread.
   readTrackingSince: timestamp("read_tracking_since", { withTimezone: true }).notNull().defaultNow(),

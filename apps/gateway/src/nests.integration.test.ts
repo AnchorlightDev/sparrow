@@ -200,6 +200,51 @@ async function login(who: string) {
       expect((await bob.say(id.general, "https://example.com again")).type).toBe("message.new");
     });
 
+    it("keeps an ordered list of categories, even empty ones", async () => {
+      const nest = (await call("POST", "/nests", "keeper", { name: "Sorted" })).json.nest.id;
+      const code = (await call("POST", "/admin/invites", "keeper", {}, nest)).json.code;
+      expect((await call("POST", `/invites/${code}/join`, "bob", {})).status).toBe(200);
+      const run = (method: string, body?: unknown, who = "keeper", url = "/categories") => call(method, url, who, body, nest);
+      const list = async (who = "keeper") => (await call("GET", "/channels", who, undefined, nest)).json;
+      const drop = (name: string, who = "keeper") => run("DELETE", undefined, who, `/categories?name=${encodeURIComponent(name)}`);
+
+      for (const name of ["Youth", "Worship / Music"]) expect((await run("POST", { name })).status).toBe(200);
+      for (const [name, code] of [["youth", 409], ["system", 409], ["  ", 400]] as const) expect((await run("POST", { name })).status).toBe(code);
+      expect((await list()).categories).toEqual(["Youth", "Worship / Music"]);
+      expect((await list("bob")).categories).toEqual([]); // empty ones only show to people who can fill them
+      for (const res of [await run("POST", { name: "Mine" }, "bob"), await run("PATCH", { name: "Youth", to: "Mine" }, "bob"), await drop("Youth", "bob")]) expect(res.status).toBe(403);
+
+      // Filing a channel reuses a category whatever its capitals, or adds a new one at the end.
+      const make = (body: unknown) => run("POST", body, "keeper", "/channels");
+      expect((await make({ name: "Games Night", category: "YOUTH" })).json.channel).toMatchObject({ name: "games-night", category: "Youth" });
+      const staff = (await make({ name: "leaders", category: "Private", visibility: "staff" })).json.channel;
+      expect((await list()).categories).toEqual(["Youth", "Worship / Music", "Private"]);
+      expect((await list("bob")).categories).toEqual(["Youth"]); // the name of a hidden category stays hidden
+      expect((await make({ name: "games-night", category: "Leftover" })).status).toBe(409);
+      expect((await list()).categories).not.toContain("Leftover");
+
+      expect((await run("PATCH", { name: "Private", before: "Youth" })).status).toBe(200);
+      expect((await run("PATCH", { name: "Youth", before: null })).status).toBe(200);
+      expect((await list()).categories).toEqual(["Private", "Worship / Music", "Youth"]);
+      expect((await run("PATCH", { name: "Youth", before: "Nope" })).status).toBe(404);
+      expect((await run("PATCH", { name: "Youth", to: "private" })).status).toBe(409);
+      expect((await run("PATCH", { name: "Youth", to: "YOUTH" })).json.name).toBe("YOUTH");
+      expect((await list("bob")).channels.find((c: any) => c.name === "games-night").category).toBe("YOUTH");
+
+      expect((await drop("Private")).status).toBe(200);
+      expect((await drop("Private")).status).toBe(404);
+      expect((await list()).channels.find((c: any) => c.id === staff.id).category).toBe(null);
+
+      const general = (await list()).channels.find((c: any) => c.name === "general");
+      expect((await call("PATCH", `/channels/${general.id}`, "keeper", { category: "YOUTH" })).json.channel.category).toBe("System");
+
+      // A channel can start out limited to some roles.
+      expect((await make({ name: "quiet", visibility: "roles", viewRoles: [] })).status).toBe(400);
+      expect((await make({ name: "quiet", visibility: "roles", viewRoles: ["moderator"] })).json.channel.visibility).toBe("roles");
+      expect((await list("bob")).channels.map((c: any) => c.name)).not.toContain("quiet");
+      expect((await call("DELETE", `/aviary/nests/${nest}`, "keeper", { confirm: "Sorted" })).status).toBe(200); // later tests count nests
+    });
+
     it("limits a channel to chosen roles, on every route", async () => {
       const role = async (label: string, permissions: string[]) => (await call("POST", "/admin/roles", "ada", { label, permissions, rank: 5 }, id.nest)).json.role;
       const builder = await role("Builder", ["manage_channels"]);
