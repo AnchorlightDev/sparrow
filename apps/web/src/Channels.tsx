@@ -4,7 +4,7 @@ import { cleanChannelName, MAX_CATEGORIES, MAX_CATEGORY_NAME, MAX_CHANNEL_NAME }
 import { createCategory, createChannel, deleteCategory, getRoles, updateCategory, type Channel, type Role } from "./api";
 import { Modal, RolePicker } from "./Panels";
 import { errorText } from "./text";
-import { IconMegaphone } from "./ui";
+import { IconFeather, IconMegaphone } from "./ui";
 
 const taken = (names: string[], name: string) => [...names, "System"].some((n) => n.toLowerCase() === name.trim().toLowerCase());
 const onTouch = () => window.matchMedia("(pointer: coarse)").matches; // opening the keyboard would cover half the window
@@ -27,7 +27,7 @@ export function CategoryPicker({ categories, value, onChange }: { categories: st
 }
 
 const KINDS = [
-  { kind: "text", icon: <span className="kind-hash">#</span>, label: "Text", about: "Everyone who can see it can post" },
+  { kind: "text", icon: <IconFeather />, label: "Text", about: "Everyone who can see it can post" },
   { kind: "announcement", icon: <IconMegaphone />, label: "Announcement", about: "Staff post, everyone reads" }
 ];
 

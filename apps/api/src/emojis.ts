@@ -20,7 +20,7 @@ export async function listEmojis(nestId: string, me: string): Promise<NestEmoji[
   return (await list(me, eq(nestEmojis.workspaceId, nestId))).map(({ nestName: _, ...e }) => e);
 }
 
-// How many of each kind one person can have. If their Premium ends, what they
+// How many of each kind one person can have. If their Songbird ends, what they
 // added stays and only adding stops.
 const limitFor = (u: typeof users.$inferSelect | undefined) => (u && (isPremium(u) || isAviaryStaff(u.appRole)) ? PREMIUM_EMOJIS : FREE_EMOJIS);
 
@@ -58,7 +58,7 @@ export function registerEmojis(app: FastifyInstance): void {
       if ([u?.mutedUntil, accessOf(req).mutedUntil].some((t) => !!t && t.getTime() > Date.now())) return { code: 403, error: "you are currently muted" };
       const count = async (where: SQL) => Number((await tx.select({ n: sql<number>`count(*)::int` }).from(nestEmojis).where(and(where, eq(nestEmojis.kind, kind))))[0]?.n ?? 0);
       const limit = limitFor(u);
-      if (await count(eq(nestEmojis.createdBy, me)) >= limit) return { code: 403, error: limit < PREMIUM_EMOJIS ? `you have used your ${limit} free ${kind}s. Adding more needs Premium` : `you can add up to ${limit} ${kind}s` };
+      if (await count(eq(nestEmojis.createdBy, me)) >= limit) return { code: 403, error: limit < PREMIUM_EMOJIS ? `you have used your ${limit} free ${kind}s. Adding more needs Songbird` : `you can add up to ${limit} ${kind}s` };
       if (await count(eq(nestEmojis.workspaceId, nestId)) >= NEST_EMOJIS) return { code: 403, error: `this nest already has ${NEST_EMOJIS} ${kind}s, which is the most it can hold` };
       const mine = and(eq(attachments.id, fileId), eq(attachments.uploaderId, me), eq(attachments.kind, "file"), isNull(attachments.messageId));
       const [file] = UUID.test(fileId) ? await tx.select().from(attachments).where(mine) : [];

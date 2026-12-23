@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode }
 import type { ClientMessage, NestEmoji, NestEvent, ServerMessage, ChatMessage, PresenceEntry, PresenceStatus } from "@sparrow/shared";
 import { hasPerm, isAviaryStaff, isStaff as permIsStaff, MAX_DISPLAY_NAME, MAX_ROLE_NAME, MAX_RULES, PERMISSIONS, stickerLabel } from "@sparrow/shared";
 import { canPush, needsHomeScreen, pushWanted, showNotice, turnPushOff, turnPushOn } from "./push";
-import { pushTest, verifyEmail, listEmojis, listEvents, type EmojiList, register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, refreshPremium, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
+import { pushTest, verifyEmail, listEmojis, listEvents, type EmojiList, register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaLater, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, refreshPremium, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
 import { Composer, clearDrafts, draftFor } from "./Composer";
 import { version } from "../package.json";
 import { putBack, type Draft } from "./drafts";
@@ -13,13 +13,14 @@ import { deviceZone, zoneGroups, zoneLabel } from "./timezones";
 import { AuditLog, AutoModSettings, ChannelSettings, Devices, MemberPanel, PinsPopover, QuickSwitcher, SearchDialog, StatusPicker, ThreadDialog, WarningList, WarningNotice, errorText } from "./Panels";
 import { Ask, Aviary, type Question } from "./Aviary";
 import { AddNest, InviteDialog, NestRail, NestSettings, NoNest } from "./Nests";
+import { NotificationsDialog } from "./Notifications";
 import { PremiumBox } from "./Premium";
 import { NestEmojis } from "./customEmoji";
 import { EmojiManager } from "./NestEmojis";
 import { EventsDialog, whenText } from "./Events";
 import { PollDialog, newPoll, type PollForm } from "./Polls";
 import { cropPicture } from "./upload";
-import { Avatar, IconCalendar, IconGear, IconMoon, IconMore, IconPeople, IconPin, IconPlus, IconSearch, IconShield, IconSun, IconThread, Spark, mentionsMe } from "./ui";
+import { Avatar, IconCalendar, IconChevron, IconFeather, IconGear, IconLock, IconMegaphone, IconMoon, IconMore, IconPeople, IconPin, IconPlus, IconSearch, IconShield, IconSun, IconThread, Spark } from "./ui";
 import QRCode from "qrcode";
 import { TERMS, PRIVACY, type LegalDoc } from "./legal";
 
@@ -85,8 +86,10 @@ function Frame({ children }: { children: ReactNode }) {
   );
 }
 
-function MfaFlow({ stage, mfaToken, email, onComplete, onBack }: {
+function MfaFlow({ stage, mfaToken, email, hasApp, laterLeft, onComplete, onBack }: {
   stage: "mfa" | "enroll";
+  laterLeft: number; // times they can still put off setting up
+  hasApp: boolean; // false for someone who signs in with emailed codes
   mfaToken: string;
   email: string;
   onComplete: (token: string, who: AuthUser) => Promise<void> | void;
@@ -97,13 +100,15 @@ function MfaFlow({ stage, mfaToken, email, onComplete, onBack }: {
   const [code, setCode] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
-  const [method, setMethod] = useState<"totp" | "email" | "recovery">("totp");
+  const [method, setMethod] = useState<"totp" | "email" | "recovery">(hasApp ? "totp" : "email");
   const [emailSent, setEmailSent] = useState(false);
+  const [way, setWay] = useState<"" | "email" | "app">(""); // how they chose to set up
+  const [copied, setCopied] = useState("");
   const [recovery, setRecovery] = useState<string[] | null>(null);
   const [saved, setSaved] = useState<{ token: string; who: AuthUser } | null>(null);
 
   useEffect(() => {
-    if (stage !== "enroll") return;
+    if (stage !== "enroll" || way !== "app") return;
     let alive = true;
     (async () => {
       try {
@@ -114,14 +119,14 @@ function MfaFlow({ stage, mfaToken, email, onComplete, onBack }: {
       } catch (e) { if (alive) setErr(errorText(e, "Could not start setup")); }
     })();
     return () => { alive = false; };
-  }, [stage, mfaToken]);
+  }, [stage, mfaToken, way]);
 
   async function enable() {
     setErr("");
-    if (code.replace(/\D/g, "").length !== 6) { setErr("Enter the 6-digit code from your app."); return; }
+    if (code.replace(/\D/g, "").length !== 6) { setErr(`Enter the 6-digit code from ${way === "email" ? "the email" : "your app"}.`); return; }
     setBusy(true);
     try {
-      const res = await mfaEnable(mfaToken, code.trim());
+      const res = await mfaEnable(mfaToken, way === "email" ? "email" : "totp", code.trim());
       setRecovery(res.recoveryCodes);
       setSaved({ token: res.token, who: res.user });
     } catch (e) { setErr(errorText(e, "That code did not match")); }
@@ -140,9 +145,23 @@ function MfaFlow({ stage, mfaToken, email, onComplete, onBack }: {
   }
 
   async function sendEmail() {
+    setErr(""); setBusy(true);
+    try { await mfaEmailCode(mfaToken); setEmailSent(true); setMethod("email"); setWay("email"); setCode(""); }
+    catch (e) { setErr(errorText(e, "Could not send an email code right now")); }
+    finally { setBusy(false); }
+  }
+
+  async function later() {
+    setErr(""); setBusy(true);
+    try { const res = await mfaLater(mfaToken); await onComplete(res.token, res.user); }
+    catch (e) { setErr(errorText(e, "Could not log you in")); }
+    finally { setBusy(false); }
+  }
+
+  async function copy(what: string, value: string) {
     setErr("");
-    try { await mfaEmailCode(mfaToken); setEmailSent(true); setMethod("email"); setCode(""); }
-    catch { setErr("Could not send an email code right now."); }
+    try { await navigator.clipboard.writeText(value); setCopied(what); }
+    catch { setErr("Copying is blocked here. Press and hold the text to copy it."); }
   }
 
   if (recovery && saved) {
@@ -150,11 +169,32 @@ function MfaFlow({ stage, mfaToken, email, onComplete, onBack }: {
       <Frame>
         <img className="auth-pip" src="/sparrow/pip/svg/pip-success.svg" alt="" aria-hidden="true" />
         <h2 className="auth-title">Save your recovery codes</h2>
-        <p className="auth-lede">Keep these somewhere safe. Each one works once if you ever lose your authenticator app.</p>
+        <p className="auth-lede">Keep these somewhere safe. Each one works once, if you ever {way === "email" ? "cannot get into your email" : "lose your authenticator app"}.</p>
         <div className="recovery-grid">
           {recovery.map((c) => <code key={c} className="recovery-code">{c}</code>)}
         </div>
+        <button className="ghost block" onClick={() => void copy("codes", recovery.join("\n"))}>{copied === "codes" ? "Copied" : "Copy all the codes"}</button>
+        {err && <p className="error small">{err}</p>}
         <button className="button block" onClick={() => onComplete(saved.token, saved.who)}>I have saved them, continue</button>
+      </Frame>
+    );
+  }
+
+  if (stage === "enroll" && !way) {
+    return (
+      <Frame>
+        <h2 className="auth-title">Keep your account safe</h2>
+        <p className="auth-lede">When you log in, we ask for a 6-digit code as well as your password. How would you like to get your codes?</p>
+        <button className="button block" disabled={busy} onClick={() => void sendEmail()}>{busy ? "Sending..." : "Email me a code"}</button>
+        <p className="muted small mfa-why">The easiest choice. There is nothing to install.</p>
+        <button className="ghost block" disabled={busy} onClick={() => { setErr(""); setWay("app"); }}>Use an authenticator app</button>
+        <p className="muted small mfa-why">For people who already use one, such as Google Authenticator.</p>
+        {laterLeft > 0 && <>
+          <button className="link center" disabled={busy} onClick={() => void later()}>Do this later</button>
+          <p className="muted small mfa-why">{laterLeft === 1 ? "This is the last time you can put it off." : `You can put it off ${laterLeft} more times.`}</p>
+        </>}
+        {err && <p className="error small">{err}</p>}
+        <button className="link center" onClick={onBack}>Back</button>
       </Frame>
     );
   }
@@ -162,18 +202,30 @@ function MfaFlow({ stage, mfaToken, email, onComplete, onBack }: {
   if (stage === "enroll") {
     return (
       <Frame>
-        <h2 className="auth-title">Set up two-factor</h2>
-        <p className="auth-lede">Sparrow requires an authenticator app. Scan this with Google Authenticator, Aegis, 1Password or similar.</p>
-        {qr ? <img className="mfa-qr" src={qr} alt="Authenticator QR code" /> : <p className="muted small">Preparing your code...</p>}
-        {setup && <p className="muted small">Or enter this key manually: <code className="mono">{setup.secret}</code></p>}
+        <h2 className="auth-title">{way === "email" ? "Check your email" : "Add Sparrow to your app"}</h2>
+        {way === "email" ? <p className="auth-lede">We sent a 6-digit code to <strong>{email}</strong>. If you cannot see it, look in your spam or junk folder.</p>
+          : !setup ? <p className="muted small">{err ? "" : "Preparing your key..."}</p> : <>
+            <p className="auth-lede"><strong>No app yet?</strong> Google Authenticator is free. Install it, then come back here.</p>
+            <div className="store-links">
+              <a className="ghost" href="https://play.google.com/store/apps/details?id=com.google.android.apps.authenticator2" target="_blank" rel="noopener noreferrer"><small>Android</small>Google Play</a>
+              <a className="ghost" href="https://apps.apple.com/app/google-authenticator/id388497605" target="_blank" rel="noopener noreferrer"><small>iPhone</small>App Store</a>
+            </div>
+            <p className="auth-lede"><strong>On this phone:</strong> open your authenticator app from here, or copy the key and paste it into the app as a setup key.</p>
+            <a className="button block mfa-open" href={setup.otpauth}>Open my authenticator app</a>
+            <button className="ghost block" onClick={() => void copy("key", setup.secret)}>{copied === "key" ? "Key copied" : "Copy the key"}</button>
+            <p className="mfa-key"><code className="mono">{setup.secret}</code></p>
+            <p className="auth-lede"><strong>On another device:</strong> scan this with the app.</p>
+            {qr && <img className="mfa-qr" src={qr} alt="Authenticator QR code" />}
+          </>}
         <label className="field">
-          <span>6-digit code from your app</span>
+          <span>{way === "email" ? "6-digit code from the email" : "The 6-digit code your app now shows for Sparrow, not the key"}</span>
           <input className="input" inputMode="numeric" autoComplete="one-time-code" value={code}
             onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === "Enter" && enable()} />
         </label>
-        <button className="button block" onClick={enable} disabled={busy || !setup}>{busy ? "Please wait..." : "Verify and finish"}</button>
+        <button className="button block" onClick={enable} disabled={busy || (way === "app" && !setup)}>{busy ? "Please wait..." : "Verify and finish"}</button>
         {err && <p className="error small">{err}</p>}
-        <button className="link center" onClick={onBack}>Back</button>
+        {way === "email" && <button className="link center" disabled={busy} onClick={() => void sendEmail()}>Send another code</button>}
+        <button className="link center" onClick={() => { setWay(""); setCode(""); setErr(""); }}>Get my codes another way</button>
       </Frame>
     );
   }
@@ -182,19 +234,20 @@ function MfaFlow({ stage, mfaToken, email, onComplete, onBack }: {
     <Frame>
       <h2 className="auth-title">Two-factor check</h2>
       <p className="auth-lede">
-        {method === "email" ? "Enter the code we emailed you." : method === "recovery" ? "Enter one of your recovery codes." : "Enter the 6-digit code from your authenticator app."}
+        {method === "email" ? (emailSent ? `Enter the code we sent to ${email}. If you cannot see it, look in your spam or junk folder.` : "We will email you a code to log in with.") : method === "recovery" ? "Enter one of your recovery codes." : "Enter the 6-digit code from your authenticator app."}
       </p>
+      {method === "email" && !emailSent ? <button className="button block" onClick={() => void sendEmail()} disabled={busy}>{busy ? "Sending..." : "Email me a code"}</button> : <>
       <label className="field">
         <span>{method === "recovery" ? "Recovery code" : "Code"}</span>
         <input className="input" inputMode={method === "recovery" ? "text" : "numeric"} autoComplete="one-time-code" value={code}
           onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === "Enter" && verify()} />
       </label>
       <button className="button block" onClick={verify} disabled={busy}>{busy ? "Please wait..." : "Verify"}</button>
+      </>}
       {err && <p className="error small">{err}</p>}
-      {emailSent && method === "email" && <p className="small">Code sent. Check your email.</p>}
       <div className="mfa-alt">
-        {method !== "totp" && <button className="link" onClick={() => { setMethod("totp"); setCode(""); setErr(""); }}>Use authenticator app</button>}
-        {method !== "email" && <button className="link" onClick={sendEmail}>Email me a code</button>}
+        {hasApp && method !== "totp" && <button className="link" onClick={() => { setMethod("totp"); setCode(""); setErr(""); }}>Use authenticator app</button>}
+        {(method !== "email" || emailSent) && <button className="link" disabled={busy} onClick={() => void sendEmail()}>{method === "email" ? "Send another code" : "Email me a code"}</button>}
         {method !== "recovery" && <button className="link" onClick={() => { setMethod("recovery"); setCode(""); setErr(""); }}>Use a recovery code</button>}
       </div>
       <button className="link center" onClick={onBack}>Back to login</button>
@@ -745,6 +798,8 @@ export function App() {
   const [authStage, setAuthStage] = useState<"form" | "mfa" | "enroll">("form");
   const [mfaToken, setMfaToken] = useState("");
   const [mfaEmail, setMfaEmail] = useState("");
+  const [mfaApp, setMfaApp] = useState(true);
+  const [laterLeft, setLaterLeft] = useState(0);
 
   const [connected, setConnected] = useState(false);
   const [nests, setNests] = useState<Nest[]>([]);
@@ -753,7 +808,7 @@ export function App() {
   const [nestId, setNestId] = useState("");
   const [nestMenu, setNestMenu] = useState(false);
   const [addNest, setAddNest] = useState<{ code: string } | null>(null);
-  const [nestDialog, setNestDialog] = useState<"invite" | "settings" | "emojis" | "events" | null>(null);
+  const [nestDialog, setNestDialog] = useState<"invite" | "settings" | "emojis" | "events" | "notifications" | null>(null);
   const [events, setEvents] = useState<NestEvent[] | null>(null);
   const [emojis, setEmojis] = useState<EmojiList | null>(null);
   const emojiContext = useMemo(() => ({ items: emojis?.items ?? null, onManage: () => setNestDialog("emojis") }), [emojis]);
@@ -927,6 +982,8 @@ export function App() {
   }
   function toPresent() { clearView(); wsSend({ type: "channel.join", channelId: activeRef.current }); }
 
+  // While Sparrow is in front of you, unread markers are enough for anything but a mention.
+  const worthAlert = (a: Extract<ServerMessage, { type: "channel.activity" }>) => !!a.notify && (a.mention || !document.hasFocus()) && !live.current.ignored.includes(a.authorId);
   function alertUser(title: string, text: string, tag: string, to: { nestId: string; channelId?: string; events?: boolean }) {
     // Out of view, the server's own notification arrives instead.
     if (live.current.status.status === "dnd" || (pushRef.current && !document.hasFocus())) return;
@@ -1051,6 +1108,16 @@ export function App() {
   const pinged = rail.reduce((n, x) => n + x.mentions, 0);
   useEffect(() => { document.title = pinged ? `(${pinged}) Sparrow` : "Sparrow"; }, [pinged]);
 
+  // Says when Sparrow is in front of you here, so your other devices can stay quiet.
+  useEffect(() => {
+    if (!connected) return;
+    let was: boolean | null = null;
+    const tell = () => { const focused = !document.hidden && document.hasFocus(); if (focused !== was) { was = focused; wsSend({ type: "presence.focus", focused }); } };
+    tell();
+    window.addEventListener("focus", tell); window.addEventListener("blur", tell); document.addEventListener("visibilitychange", tell);
+    return () => { window.removeEventListener("focus", tell); window.removeEventListener("blur", tell); document.removeEventListener("visibilitychange", tell); };
+  }, [connected]);
+
   // Idle after five minutes without input.
   useEffect(() => {
     if (!connected) return;
@@ -1119,11 +1186,12 @@ export function App() {
         await refreshPremium(tokenRef.current);
         const { profile: mine } = await getMe(tokenRef.current);
         setProfile(mine);
-        setToast(mine.subscription ? "Thank you. You have Premium." : "Your payment is still going through. Check your profile in a few minutes.");
+        setToast(mine.subscription ? "Thank you. You have Songbird." : "Your payment is still going through. Check your profile in a few minutes.");
       } catch { setToast("Could not check your payment. Look at your profile in a few minutes."); }
     })();
   }, [connected, backFromPaying]);
   const aviaryStaff = isAviaryStaff(user?.appRole);
+  const songbird = aviaryStaff || !!profile.premiumUntil;
   useEffect(() => {
     if (!connected || !aviaryStaff) return;
     const load = () => void aviary(tokenRef.current).overview().then((o) => setAviaryReports(o.totals.reports), () => {});
@@ -1201,7 +1269,7 @@ export function App() {
         if (mine) { if (msg.nonce) atBottom.current = true; setDivider(null); }
         else if (unseen || !atBottom.current) {
           setDivider((d) => (d && live.current.messages.some((x) => x.id === d) && lastAck.current !== live.current.messages.at(-1)?.id ? d : m.id));
-          if (unseen && !live.current.ignored.includes(m.authorId) && mentionsMe(m, live.current.user)) alertUser(m.authorName, m.content || stickerLabel(m.sticker?.name) || "Sent a file", m.channelId, { nestId: nestRef.current.id, channelId: m.channelId });
+          if (unseen && !live.current.ignored.includes(m.authorId) && msg.notify) alertUser(m.system ? `New member: ${m.authorName}` : m.authorName, m.content || stickerLabel(m.sticker?.name) || "Sent a file", m.channelId, { nestId: nestRef.current.id, channelId: m.channelId });
         }
         setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
       }
@@ -1230,11 +1298,11 @@ export function App() {
       else if (msg.type === "message.pinned") { if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, pinned: msg.pinned } : m))); }
       else if (msg.type === "channel.activity" && msg.nestId !== nestRef.current.id) {
         setNests((prev) => prev.map((n) => (n.id === msg.nestId ? { ...n, unread: true, mentions: n.mentions + (msg.mention ? 1 : 0) } : n)));
-        if (msg.mention && !live.current.ignored.includes(msg.authorId)) alertUser(`${msg.authorName} in ${live.current.nests.find((n) => n.id === msg.nestId)?.name ?? "another nest"}`, msg.preview, msg.channelId, { nestId: msg.nestId, channelId: msg.channelId });
+        if (worthAlert(msg)) alertUser(msg.system ? `New member: ${msg.authorName}` : `${msg.authorName} in ${live.current.nests.find((n) => n.id === msg.nestId)?.name ?? "another nest"}`, msg.preview, msg.channelId, { nestId: msg.nestId, channelId: msg.channelId });
       }
       else if (msg.type === "channel.activity") {
         patchChannel(msg.channelId, (c) => ({ unread: (c.unread ?? 0) + 1, mentions: (c.mentions ?? 0) + (msg.mention ? 1 : 0) }));
-        if (msg.mention && !live.current.ignored.includes(msg.authorId)) alertUser(`${msg.authorName} in #${live.current.channels.find((c) => c.id === msg.channelId)?.name ?? "a channel"}`, msg.preview, msg.channelId, { nestId: msg.nestId, channelId: msg.channelId });
+        if (worthAlert(msg)) alertUser(msg.system ? `New member: ${msg.authorName}` : `${msg.authorName} in #${live.current.channels.find((c) => c.id === msg.channelId)?.name ?? "a channel"}`, msg.preview, msg.channelId, { nestId: msg.nestId, channelId: msg.channelId });
       }
       else if (msg.type === "typing") { if (msg.channelId === activeRef.current) { const uid = msg.userId, dn = msg.displayName; setTyping((t) => ({ ...t, [uid]: dn })); clearTimeout(typingTimers.current[uid]); typingTimers.current[uid] = setTimeout(() => setTyping((t) => { const n = { ...t }; delete n[uid]; return n; }), 4000); } }
       else if (msg.type === "error") { if (msg.nonce) restoreDraft(msg.nonce); if (/muted/i.test(msg.reason)) { setMutedNotice(errorText(null, msg.reason)); setTimeout(() => setMutedNotice(""), 8000); } else setToast(errorText(null, msg.reason)); }
@@ -1363,6 +1431,8 @@ export function App() {
       if (result.mfaToken) {
         setMfaToken(result.mfaToken);
         setMfaEmail(email.trim());
+        setLaterLeft(result.laterLeft ?? 0);
+        setMfaApp(result.methods?.includes("totp") ?? true);
         setAuthStage(result.enrollRequired ? "enroll" : "mfa");
       }
     } catch (err) {
@@ -1411,7 +1481,7 @@ export function App() {
     setSettingsMsg("");
     setSettingsErr("");
     setShowSettings(true);
-    // Premium may have started or ended since the page loaded.
+    // Songbird may have started or ended since the page loaded.
     void getMe(tokenRef.current).then((m) => setProfile(m.profile), () => {});
   }
 
@@ -1625,7 +1695,7 @@ export function App() {
 
   if (authStage !== "form" && !connected) {
     return (
-      <MfaFlow stage={authStage} mfaToken={mfaToken} email={mfaEmail}
+      <MfaFlow stage={authStage} mfaToken={mfaToken} email={mfaEmail} hasApp={mfaApp} laterLeft={laterLeft}
         onComplete={enterApp}
         onBack={() => { setAuthStage("form"); setMfaToken(""); setError(""); }} />
     );
@@ -1740,13 +1810,14 @@ export function App() {
         <div className="sidebar-head">
           {nest ? (
             <div className="pin-anchor nest-anchor">
-              <button className={nest.name.length > 14 ? "ws-name long" : "ws-name"} aria-haspopup="menu" aria-expanded={nestMenu} title={nest.name} onClick={() => setNestMenu((v) => !v)}><span>{nest.name}</span><span className="caret" aria-hidden="true">&#8964;</span></button>
+              <button className={nest.name.length > 14 ? "ws-name long" : "ws-name"} aria-haspopup="menu" aria-expanded={nestMenu} title={nest.name} onClick={() => setNestMenu((v) => !v)}><span>{nest.name}</span><span className="caret"><IconChevron /></span></button>
               {nestMenu && (
                 <>
                   <div className="pop-backdrop" onClick={() => setNestMenu(false)} />
                   <div className="nest-menu" role="menu">
                     {can("manage_invites") && <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setNestDialog("invite"); }}>Invite people</button>}
                     <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setNestDialog("emojis"); }}>Emojis and stickers</button>
+                    {!nest.closed && <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setNestDialog("notifications"); }}>Notifications</button>}
                     {isStaff && <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setShowAdmin(true); }}>Staff tools</button>}
                     <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setNestDialog("settings"); }}>{nest.owner || can("manage_nest") ? "Nest settings" : "Leave nest"}</button>
                   </div>
@@ -1776,8 +1847,8 @@ export function App() {
         {(() => {
           const row = (c: Channel) => (
             <button key={c.id} className={`channel${c.id === active && !inAviary ? " active" : ""}${c.unread ? " unread" : ""}${c.kind === "thread" ? " thread" : ""}`} onClick={() => { if (inAviary) navigate("/"); setNavOpen(false); joinChannel(c.id); }}>
-              <span className="ch-name">{c.kind === "thread" ? <IconThread /> : c.kind === "announcement" ? "\u{1F4E3}" : "#"} {c.name}</span>
-              {!!c.visibility && c.visibility !== "public" && c.kind !== "thread" && <span className="ch-lock" title={c.visibility === "staff" ? "Staff only" : "Only some roles"}>🔒</span>}
+              <span className="ch-name">{c.kind === "thread" ? <IconThread /> : c.kind === "announcement" ? <IconMegaphone /> : <IconFeather />}<span>{c.name}</span></span>
+              {!!c.visibility && c.visibility !== "public" && c.kind !== "thread" && <span className="ch-lock" title={c.visibility === "staff" ? "Staff only" : "Only some roles"} aria-label={c.visibility === "staff" ? "Staff only" : "Only some roles"}><IconLock /></span>}
               {c.mentions ? <span className="badge" title={`${c.mentions} mentions`}>{c.mentions > 99 ? "99+" : c.mentions}</span> : null}
             </button>
           );
@@ -1842,8 +1913,8 @@ export function App() {
         <header className="channel-head">
           <div className="channel-head-left">
             <button className="nav-toggle" aria-label="Menu" onClick={() => setNavOpen(true)}>&#9776;</button>
-            {parent && <button className="link crumb" onClick={() => joinChannel(parent.id)}># {parent.name}</button>}
-            <span className="channel-title">{parent ? activeName : `# ${activeName}`}</span>
+            {parent && <button className="link crumb" onClick={() => joinChannel(parent.id)}><IconFeather />{parent.name}</button>}
+            <span className="channel-title">{parent ? <IconThread /> : isAnnouncement ? <IconMegaphone /> : <IconFeather />}<span>{activeName}</span></span>
             {activeChannel?.topic && <span className="channel-topic" title={activeChannel.topic}>{activeChannel.topic}</span>}
           </div>
           <div className="channel-head-right">
@@ -1881,7 +1952,7 @@ export function App() {
           </div>
         )}
         <NestEmojis.Provider value={emojiContext}>
-        <MessageList messages={messages} me={user ? { id: user.id, username: user.username } : null} canManage={can("manage_messages")} ignored={ignored}
+        <MessageList messages={messages} me={user ? { id: user.id, username: user.username } : null} canManage={can("manage_messages")} songbird={songbird} ignored={ignored}
           look={(id) => ({ color: byId.get(id)?.roleColor ?? null, avatarUrl: byId.get(id)?.avatarUrl ?? null, name: byId.get(id)?.displayName ?? null })}
           onVote={(m, options) => wsSend({ type: "poll.vote", channelId: m.channelId, messageId: m.id, options })} onEndPoll={(m) => { if (window.confirm("End this poll now? Nobody can vote after that.")) wsSend({ type: "poll.end", channelId: m.channelId, messageId: m.id }); }}
           hasMore={more.older} hasNewer={more.newer} dividerId={divider} target={target} atBottom={atBottom} editingId={editingId} canThread={canThread}
@@ -1896,7 +1967,7 @@ export function App() {
             <span>{mutedNotice}</span>
           </div>
         )}
-        {active && <Composer key={`${active}:${composerKey}`} channelId={active} token={tokenRef.current} roster={roster} mayPingAll={can("mention_everyone")} disabled={!canPost}
+        {active && <Composer key={`${active}:${composerKey}`} channelId={active} token={tokenRef.current} roster={roster} mayPingAll={can("mention_everyone")} songbird={songbird} disabled={!canPost}
           label={canPost ? `Message ${channelTitle}` : !user?.emailVerified ? "Verify your email to start chatting" : isAnnouncement ? "Only some people can post announcements" : "Your role cannot post in this channel"}
           onSend={sendMessage} onSticker={sendSticker} onPoll={() => setPollDraft({ channelId: active, form: newPoll() })} onTyping={typingNow} onProblem={setToast}
           onEditLast={() => { const last = [...messages].reverse().find((m) => m.authorId === user?.id && !m.system && !m.sticker && !m.poll); if (last) setEditingId(last.id); }} />}
@@ -1923,6 +1994,8 @@ export function App() {
       {pollDraft && <PollDialog start={pollDraft.form} onSend={(form) => sendPoll(pollDraft.channelId, form)} onClose={() => setPollDraft(null)} />}
       {nestDialog === "events" && nest && <EventsDialog token={tokenRef.current} list={events} canManage={can("manage_events")} nameOf={(id) => byId.get(id)?.displayName ?? "Former member"} onChanged={loadEvents} onClose={() => setNestDialog(null)} />}
       {nestDialog === "emojis" && nest && emojis && <EmojiManager token={tokenRef.current} nestName={nest.name} list={emojis} canManage={can("manage_emojis")} profile={profile} onChanged={loadEmojis} onClose={() => setNestDialog(null)} />}
+      {nestDialog === "notifications" && nest && <NotificationsDialog token={tokenRef.current} nest={nest} channels={channels} device={needsHomeScreen ? "home-screen" : !canPush ? null : pushOn ? "on" : "off"}
+        onNest={(notify) => setNests((prev) => prev.map((n) => (n.id === nest.id ? { ...n, notify } : n)))} onChannel={(id, notify) => patchChannel(id, () => ({ notify }))} onClose={() => setNestDialog(null)} />}
       {nestDialog === "settings" && nest && <NestSettings token={tokenRef.current} nest={nest} roster={roster} myId={user?.id ?? ""} canEdit={can("manage_nest")} onDone={(text) => { setToast(text); void syncNests(); }}
         onGone={(text) => { nestRef.current = { id: "", closed: false }; void syncNests().then(() => setToast(text)); }} onClose={() => setNestDialog(null)} />}
       {showSearch && <SearchDialog token={tokenRef.current} onOpen={openMessage} onClose={() => setShowSearch(false)} />}
@@ -1946,11 +2019,11 @@ export function App() {
             <div className="avatar-edit">
               {profile.premiumUntil && <label className="ghost file-label">{profile.bannerUrl ? "Change banner" : "Add a banner"}<input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void changePicture("banner", f); }} /></label>}
               {profile.bannerUrl && <button className="link small" onClick={() => void changePicture("banner", null)}>Remove</button>}
-              {!profile.premiumUntil ? <span className="muted small">{profile.bannerUrl ? "Your Premium has ended, so other people cannot see your banner." : "Profile banners are part of Premium, a monthly subscription."}</span>
+              {!profile.premiumUntil ? <span className="muted small">{profile.bannerUrl ? "Your Songbird has ended, so other people cannot see your banner." : "Profile banners are part of Songbird, a monthly subscription."}</span>
                 : !profile.bannerUrl && <span className="muted small">Shown across the top of your profile.</span>}
             </div>
             {(canPush || needsHomeScreen) && (
-              <div className="notify-row"><span className="small">Notifications on this device for mentions, replies and events</span>
+              <div className="notify-row"><span className="small">Notifications on this device<br /><span className="muted">Choose what you hear about under Notifications in a nest's menu</span></span>
                 {needsHomeScreen ? <span className="muted small">Add Sparrow to your Home Screen first, then turn them on there</span>
                   : pushOn ? <><button className="ghost" disabled={pushBusy} onClick={() => void testPush()}>Test</button><button className="ghost" disabled={pushBusy} onClick={() => void switchPush(false)}>Turn off</button></>
                   : <button className="ghost" disabled={pushBusy} onClick={() => void switchPush(true)}>{pushBusy ? "Turning on..." : "Turn on"}</button>}

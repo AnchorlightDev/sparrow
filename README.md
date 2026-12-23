@@ -31,7 +31,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the short version.
 The basics:
 
 - Accounts: register and login, email verification, self-service password reset
-- Mandatory multi-factor auth: authenticator app (TOTP), emailed codes, single-use recovery codes
+- Mandatory multi-factor auth: emailed codes or an authenticator app (TOTP), with single-use recovery codes
 - Usernames (unique, case-insensitive, 30-day change lock) and free-form display names
 - Realtime text channels with persisted history and message grouping
 - Channels: create, switch, admin rename and delete (general protected)
@@ -64,7 +64,7 @@ Files, history and profiles:
 - Quick channel switcher (Ctrl+K), mention and emoji suggestions, multi-line messages, drafts kept per channel
 - Staff audit log
 
-Nests, the Aviary and Premium:
+Nests, the Aviary and Songbird:
 
 - Nests: many communities on one Sparrow, each with its own owner, channels, roles, rules, word filter and audit log
 - Invite links with an expiry and a limit on uses, and a preview card in Discord and other apps
@@ -72,8 +72,8 @@ Nests, the Aviary and Premium:
 - Remove a member from a nest without banning them
 - Automatic moderation for each nest: block links, shouting and spam, with an optional mute for people who keep going
 - Per-channel permissions: choose which roles can see a channel and which can post in it
-- Premium membership by the month, paid through Stripe or given by keepers, which unlocks profile banners, owning more than one nest (up to 10), and more emojis and stickers
-- Emojis and stickers that members upload to their nests: 5 of each per person for free, 50 with Premium
+- Songbird membership by the month, paid through Stripe or given by keepers, which unlocks longer messages (3,000 words instead of 1,000), profile banners, owning more than one nest (up to 10), and more emojis and stickers
+- Emojis and stickers that members upload to their nests: 5 of each per person for free, 50 with Songbird
 - Pip as the default profile picture, in a colour of your own
 - Polls in channels, with one or several choices and an end time
 - Events with replies, shown in each person's own time zone, and a reminder 15 minutes before
@@ -81,9 +81,9 @@ Nests, the Aviary and Premium:
 - Your devices: see where you are signed in, sign out one or all of the others, and have a password reset sign out everything
 - Warnings: staff give a reason, the member has to say they have read it, and staff can see the history or withdraw it
 
-### Building next
+### New in 0.2.0
 
-- Notification preferences for each channel
+- Notification choices for each nest and channel: all messages, only mentions, or nothing
 
 ### Community and events
 
@@ -142,7 +142,7 @@ Sparrow is built to be a safe space for communities, including families and youn
 
 - Accounts use scrypt-hashed passwords (8 characters minimum) and HMAC-signed session tokens. Each token belongs to a sign-in recorded in the database, so signing out or resetting a password ends it at once. Only the kind of browser and the times are kept, never an address.
 - Email verification on signup and self-service password reset, sent via the owner's configured mail provider.
-- Mandatory multi-factor authentication for every account: an authenticator app (TOTP), with emailed one-time codes and single-use recovery codes as fallbacks. Login is two-step and never issues a session token on a password alone.
+- Mandatory multi-factor authentication for every account: emailed one-time codes or an authenticator app (TOTP), with single-use recovery codes as a fallback. People can put setting it up off three times, except keepers and wardens. Login is two-step and never issues a session token on a password alone.
 
 ## Stack
 
@@ -213,16 +213,16 @@ Routing (in infra/Caddyfile): `/` serves the web client, `/api/*` goes to the AP
 (prefix stripped), and `/ws` is the gateway WebSocket. To change the domain, edit
 infra/Caddyfile and the VITE_* build args in docker-compose.prod.yml.
 
-## Selling Premium
+## Selling Songbird
 
-Optional. Without it, keepers can still give people Premium in the Aviary.
+Optional. Without it, keepers can still give people Songbird in the Aviary.
 
-1. In Stripe, make a product with a fixed monthly price. Copy the price ID (`price_...`) to `STRIPE_PRICE_ID`. The price people see comes from Stripe.
+1. In Stripe, make a product called Songbird with a fixed monthly price. Copy the price ID (`price_...`) to `STRIPE_PRICE_ID`. The price people see comes from Stripe.
 2. Add a webhook endpoint at your `API_URL` followed by `/stripe/webhook`, sending `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid` and `invoice.payment_failed`. Copy its signing secret to `STRIPE_WEBHOOK_SECRET`.
 3. Turn on the customer portal in Stripe and allow cancelling, so people can change card and cancel themselves.
 4. Put your secret key in `STRIPE_SECRET_KEY`. Try everything with Stripe's test keys first.
 
-Changing the price in Stripe only affects new subscribers. If a payment fails, people keep Premium for 7 days while Stripe tries again. Suspending someone stops their subscription from renewing. Refunds are made in Stripe.
+Changing the price in Stripe only affects new subscribers. If a payment fails, people keep Songbird for 7 days while Stripe tries again. Suspending someone stops their subscription from renewing. Refunds are made in Stripe.
 
 ## Expose it on sparrowapp.au with a Cloudflare Tunnel (dev from your own machine)
 

@@ -6,10 +6,10 @@ import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { alias } from "drizzle-orm/pg-core";
 import {
-  db, attachments, auditLog, channels, memberships, messages, nestEmojis, roles, users,
+  db, attachments, auditLog, channelNotify, channels, memberships, messages, nestEmojis, roles, users,
   loadMessages, publish, toAttachment
 } from "@sparrow/db";
-import { canPostIn, canViewChannel, cleanChannelName, hasPerm, isSearchable, parseSearch, stickerLabel, MAX_UPLOAD_BYTES, type Viewer } from "@sparrow/shared";
+import { canPostIn, canViewChannel, cleanChannelName, hasPerm, isNotifyLevel, isSearchable, parseSearch, stickerLabel, MAX_UPLOAD_BYTES, type Viewer } from "@sparrow/shared";
 import { fileUrl, verifyFileUrl } from "@sparrow/shared/token";
 import { UUID, accessOf, audit, auditAviary, aviarySubject, body, cleanText, enterNest, isPremium, nameOf, params, query, requireAuth, requireAviary, requireMember, requirePermission, requireVerified, userId } from "./access.js";
 import { categoriesFor, useCategory } from "./categories.js";
@@ -71,15 +71,16 @@ export function registerCommunity(app: FastifyInstance): void {
     const all = await db.select().from(channels).where(eq(channels.workspaceId, workspaceId)).orderBy(asc(channels.position), asc(channels.createdAt));
     const rows = all.filter((c) => canViewChannel(accessOf(req), c));
     const counts = (await db.execute(sql`
-      select c.id, coalesce(rs.mention_count, 0)::int as mentions,
+      select c.id, cn.level as notify, coalesce(rs.mention_count, 0)::int as mentions,
         (select count(*) from (
           select 1 from messages m where m.channel_id = c.id and m.deleted_at is null and not m.system and m.author_id <> ${me}
             and m.created_at > coalesce(rs.last_read_at, greatest(mb.joined_at, w.read_tracking_since)) limit 100
         ) recent)::int as unread
       from channels c join workspaces w on w.id = c.workspace_id join memberships mb on mb.workspace_id = w.id and mb.user_id = ${me}
-      left join read_states rs on rs.channel_id = c.id and rs.user_id = mb.user_id where c.workspace_id = ${workspaceId}`)) as unknown as { id: string; unread: number; mentions: number }[];
+      left join read_states rs on rs.channel_id = c.id and rs.user_id = mb.user_id
+      left join channel_notify cn on cn.channel_id = c.id and cn.user_id = mb.user_id where c.workspace_id = ${workspaceId}`)) as unknown as { id: string; notify: string | null; unread: number; mentions: number }[];
     const by = new Map(counts.map((c) => [c.id, c]));
-    return { channels: rows.map((r) => publicChannel(r, accessOf(req), by.get(r.id)?.unread, by.get(r.id)?.mentions)), categories: await categoriesFor(accessOf(req), workspaceId, all, rows) };
+    return { channels: rows.map((r) => ({ ...publicChannel(r, accessOf(req), by.get(r.id)?.unread, by.get(r.id)?.mentions), notify: by.get(r.id)?.notify ?? null })), categories: await categoriesFor(accessOf(req), workspaceId, all, rows) };
   });
 
   app.post("/channels", { preHandler: requirePermission("manage_channels") }, async (req, reply) => {
@@ -166,6 +167,18 @@ export function registerCommunity(app: FastifyInstance): void {
     await db.delete(channels).where(eq(channels.id, found.channel.id));
     await audit(req, "channel.delete", `#${found.channel.name}`);
     await publish({ type: "channels", nestId: accessOf(req).workspaceId });
+    return { ok: true };
+  });
+
+  // What you want to hear about here. null goes back to following the nest.
+  app.put("/channels/:id/notify", { preHandler: requireAuth }, async (req, reply) => {
+    const level = body(req).level;
+    if (level !== null && !isNotifyLevel(level)) return reply.code(400).send({ error: "choose all messages, mentions or nothing" });
+    const found = await visibleChannel(req, reply);
+    if (!found) return reply;
+    const mine = { channelId: found.channel.id, userId: userId(req) };
+    if (level === null) await db.delete(channelNotify).where(and(eq(channelNotify.channelId, mine.channelId), eq(channelNotify.userId, mine.userId)));
+    else await db.insert(channelNotify).values({ ...mine, level }).onConflictDoUpdate({ target: [channelNotify.channelId, channelNotify.userId], set: { level } });
     return { ok: true };
   });
 
@@ -303,8 +316,8 @@ export function registerCommunity(app: FastifyInstance): void {
       let next: string | null = null;
       const [before] = await db.select({ id: users[column], premiumUntil: users.premiumUntil, paidUntil: users.paidUntil }).from(users).where(eq(users.id, me));
       if (id !== null) {
-        // Anyone can take a banner off, but putting one up needs Premium.
-        if (kind === "banner" && !isPremium(before!)) return reply.code(403).send({ error: "banners are part of Premium" });
+        // Anyone can take a banner off, but putting one up needs Songbird.
+        if (kind === "banner" && !isPremium(before!)) return reply.code(403).send({ error: "banners are part of Songbird" });
         const [file] = typeof id === "string" && UUID.test(id) ? await db.select().from(attachments).where(and(eq(attachments.id, id), eq(attachments.uploaderId, me), eq(attachments.kind, "file"), isNull(attachments.messageId))) : [];
         if (!file || !file.mime.startsWith("image/")) return reply.code(400).send({ error: "choose a PNG, JPEG, GIF or WebP image" });
         if (file.size > 2 * 1024 * 1024) return reply.code(400).send({ error: `profile ${kind === "avatar" ? "pictures" : "banners"} can be up to 2 MB` });

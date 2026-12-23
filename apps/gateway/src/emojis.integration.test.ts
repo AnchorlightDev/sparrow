@@ -95,14 +95,14 @@ async function login(who: string) {
     expect((await add("ada", "emoji", "very_rude")).json.error).toMatch(/not allowed/);
   });
 
-  it("gives each person 5 of each for free, over all their nests, and 50 with Premium", async () => {
+  it("gives each person 5 of each for free, over all their nests, and 50 with Songbird", async () => {
     for (const n of ["b2", "b3"]) expect((await add("bob", "emoji", n)).status).toBe(200);
     // One in another nest counts too. Three at once for the last place: only one gets it.
     expect((await add("bob", "emoji", "b4", id.home)).status).toBe(200);
     const files = await Promise.all([1, 2, 3].map(() => upload("bob")));
     const last = await Promise.all(files.map((attachmentId, i) => call("POST", "/emojis", "bob", { kind: "emoji", name: `last${i}`, attachmentId })));
     expect(last.map((r) => r.status).sort()).toEqual([200, 403, 403]);
-    expect((await add("bob", "emoji", "b6")).json.error).toMatch(/5 free emojis.*Premium/);
+    expect((await add("bob", "emoji", "b6")).json.error).toMatch(/5 free emojis.*Songbird/);
     const mine = await list("bob");
     expect([mine.limit, mine.items.filter((e: any) => e.mine).length, mine.elsewhere.map((e: any) => e.name)]).toEqual([5, 4, ["b4"]]);
     // Stickers are counted apart, and other people have their own five.
@@ -112,10 +112,30 @@ async function login(who: string) {
     await m.db.update(m.users).set({ premiumUntil: new Date(Date.now() + 1e8) }).where(eq(m.users.id, id.bob));
     expect((await add("bob", "emoji", "b6")).status).toBe(200);
     expect((await list("bob")).limit).toBe(50);
-    // Premium ending takes nothing away, but adding stops.
+    // Songbird ending takes nothing away, but adding stops.
     await m.db.update(m.users).set({ premiumUntil: null }).where(eq(m.users.id, id.bob));
     expect((await list("bob")).items.filter((e: any) => e.mine && e.kind === "emoji")).toHaveLength(5);
     expect((await add("bob", "emoji", "b7")).status).toBe(403);
+  });
+
+  it("takes messages of 1,000 words, and 3,000 with Songbird", async () => {
+    const words = (n: number) => Array(n).fill("bird").join(" "), songbird = (until: Date | null) => m.db.update(m.users).set({ premiumUntil: until }).where(eq(m.users.id, id.bob));
+    const bob = await login("bob");
+    bob.send({ type: "channel.join", channelId: id.general });
+    await bob.wait((x) => x.type === "history");
+    expect((await bob.post(id.general, { content: words(1000) })).type).toBe("message.new");
+    expect((await bob.post(id.general, { content: words(1001) })).reason).toMatch(/1,000 words.*Songbird/);
+    await songbird(new Date(Date.now() + 1e8));
+    const long = await bob.post(id.general, { content: words(3000) });
+    expect(long.type).toBe("message.new");
+    expect((await bob.post(id.general, { content: words(3001) })).reason).toBe("messages can be up to 3,000 words");
+    // Once it ends, a long message can still be corrected, but not made longer.
+    await songbird(null);
+    const edit = (content: string) => bob.send({ type: "message.edit", channelId: id.general, messageId: long.message.id, content });
+    edit(words(3001));
+    await bob.wait((x) => x.type === "error" && /1,000 words/.test(x.reason));
+    edit(words(2999));
+    await bob.wait((x) => x.type === "message.edited" && x.messageId === long.message.id);
   });
 
   it("uses them in reactions and messages, only in their own nest", async () => {

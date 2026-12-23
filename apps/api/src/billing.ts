@@ -1,4 +1,4 @@
-// Paying for Premium through Stripe. People pay, change card and cancel on
+// Paying for Songbird through Stripe. People pay, change card and cancel on
 // Stripe's own pages, so no card details ever reach Sparrow. Whenever anything
 // may have changed we ask Stripe what the person has now and copy that, so late,
 // repeated or out of order notices cannot leave the wrong answer behind.
@@ -90,7 +90,7 @@ export function registerBilling(app: FastifyInstance): void {
   });
 
   app.post("/me/premium/checkout", { preHandler: requireVerified }, async (req, reply) => {
-    if (!billingOn()) return reply.code(404).send({ error: "Premium is not on sale here" });
+    if (!billingOn()) return reply.code(404).send({ error: "Songbird is not on sale here" });
     const start = async (again: boolean): Promise<string | null> => {
       const user = await load(userId(req));
       if (await sync(user)) return null;

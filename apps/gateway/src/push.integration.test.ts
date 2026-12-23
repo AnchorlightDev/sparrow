@@ -116,6 +116,84 @@ const to = () => got.map((g) => g.who).sort();
     await m.db.insert(m.sessions).values({ id: id.cat, userId: id.cat, device: "Test", expiresAt: new Date(Date.now() + 1e8) });
   });
 
+  it("follows what each person chose for the nest, the channel and its threads", async () => {
+    const nest = (who: string, level: unknown) => call("PUT", `/nests/${id.home}/notify`, who, { level });
+    const channel = (who: string, level: unknown, at = id.general) => call("PUT", `/channels/${at}/notify`, who, { level });
+    expect((await nest("ada", "all")).status).toBe(200);
+    expect((await nest("bob", "none")).status).toBe(200);
+    await say("plain message");
+    expect(to()).toEqual(["ada"]);
+    got = [];
+    await say("@everyone hello"); // nothing really means nothing
+    expect(to()).toEqual(["ada", "cat"]);
+    got = [];
+    expect([(await channel("ada", "none")).status, (await channel("bob", "all")).status]).toEqual([200, 200]);
+    await say("@ada only bob hears this");
+    expect(to()).toEqual(["bob"]);
+    const [thread] = await m.db.insert(m.channels).values({ workspaceId: id.home, name: "side", kind: "thread", parentId: id.general }).returning();
+    got = [];
+    await say("in the thread", { channelId: thread.id });
+    expect(to()).toEqual(["bob"]);
+    await channel("ada", "all", thread.id);
+    got = [];
+    await say("in the thread again", { channelId: thread.id });
+    expect(to()).toEqual(["ada", "bob"]);
+    const seen = (await call("GET", "/channels", "ada")).json.channels.find((c: any) => c.id === id.general);
+    expect([seen.notify, (await call("GET", "/nests", "ada")).json.nests[0].notify]).toEqual(["none", "all"]);
+    for (const who of ["ada", "bob"]) { await nest(who, "mentions"); await channel(who, null); }
+    got = [];
+    await say("back to normal");
+    expect(got).toEqual([]);
+  });
+
+  it("never tells someone about a channel they cannot see, or lets a stranger choose", async () => {
+    const [staff] = await m.db.insert(m.channels).values({ workspaceId: id.home, name: "staff-room", visibility: "staff" }).returning();
+    await call("PUT", `/nests/${id.home}/notify`, "ada", { level: "all" });
+    await say("secret", { channelId: staff.id });
+    expect(got).toEqual([]);
+    expect((await call("PUT", `/channels/${staff.id}/notify`, "ada", { level: "all" })).status).toBe(404);
+    expect((await call("PUT", `/channels/${id.general}/notify`, "ada", { level: "loud" })).status).toBe(400);
+    expect((await call("PUT", `/nests/${id.home}/notify`, "ada", { level: null })).status).toBe(400);
+    const [away] = await m.db.insert(m.workspaces).values({ name: "Away", slug: "away" }).returning();
+    expect((await call("PUT", `/nests/${away.id}/notify`, "ada", { level: "all" })).status).toBe(404);
+    await call("PUT", `/nests/${id.home}/notify`, "ada", { level: "mentions" });
+  });
+
+  it("tells the owner about messages and who joins, until they are reading that channel", async () => {
+    await m.db.update(m.workspaces).set({ ownerId: id.cat }).where(eq(m.workspaces.id, id.home));
+    await say("hi all");
+    expect(to()).toEqual(["cat"]);
+    got = [];
+    const open = async (who: string) => {
+      const s = new WebSocket(`ws://127.0.0.1:${WS_PORT}`);
+      await new Promise((ok) => s.once("open", ok));
+      const ready = new Promise<void>((ok) => s.on("message", (d) => { if (JSON.parse(d.toString()).type === "auth.ok") ok(); }));
+      s.send(JSON.stringify({ type: "auth", token: tok(who) }));
+      await ready;
+      return s;
+    };
+    await m.db.update(m.memberships).set({ welcomedAt: null }).where(eq(m.memberships.userId, id.bob));
+    const bob = await open("bob");
+    await settle();
+    expect(got.map((g) => [g.who, g.notice.title])).toEqual([["cat", "New member: bob"]]);
+    const cat = await open("cat");
+    cat.send(JSON.stringify({ type: "channel.join", channelId: id.general }));
+    cat.send(JSON.stringify({ type: "presence.focus", focused: true }));
+    await settle();
+    got = [];
+    await say("cat is reading this");
+    expect(got).toEqual([]);
+    await say("@cat but a mention still counts");
+    expect(to()).toEqual(["cat"]);
+    got = [];
+    cat.send(JSON.stringify({ type: "presence.focus", focused: false }));
+    await settle();
+    await say("cat looked away");
+    expect(to()).toEqual(["cat"]);
+    bob.close(); cat.close();
+    await m.db.update(m.workspaces).set({ ownerId: null }).where(eq(m.workspaces.id, id.home));
+  });
+
   it("tells the people coming that an event is about to start", async () => {
     const [e] = await m.db.insert(m.events).values({ workspaceId: id.home, title: "Build night", createdBy: id.boss, startsAt: new Date(Date.now() + 10 * 60_000) }).returning();
     await m.db.insert(m.eventReplies).values([{ eventId: e.id, userId: id.ada, answer: "going" }, { eventId: e.id, userId: id.bob, answer: "not_going" }]);

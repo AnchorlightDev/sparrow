@@ -379,7 +379,7 @@ const unread = async (who: string, channelId: string) => (await call("GET", "/ch
     const up = async (b: Buffer) => (await call("POST", "/uploads?filename=wide.png", "ada", b, true)).json.attachment.id;
     const seen = async () => (await call("GET", `/users/${id.ada}`, "bob")).json.profile;
     expect((await seen()).bannerUrl).toBeNull();
-    // Banners are for Premium, which only keepers can give, one month at a time or more.
+    // Banners are for Songbird, which only keepers can give, one month at a time or more.
     const early = await up(png);
     expect((await call("PUT", "/me/banner", "ada", { attachmentId: early })).status).toBe(403);
     await m.db.update(m.users).set({ appRole: "keeper" }).where(eq(m.users.id, id.admin));
@@ -416,7 +416,7 @@ const unread = async (who: string, channelId: string) => (await call("GET", "/ch
     expect(await seen()).toMatchObject({ avatarUrl: null, bannerUrl: null });
     for (const url of [second, face]) expect((await call("GET", url)).status).toBe(404);
     expect((await call("GET", "/aviary/log", "mod")).json.entries[0].action).toBe("person.pictures");
-    // Ending Premium stops new banners, but nobody is stuck with an old one.
+    // Ending Songbird stops new banners, but nobody is stuck with an old one.
     await call("PUT", "/me/banner", "ada", { attachmentId: early });
     expect((await premium(0)).json.premiumUntil).toBeNull();
     expect((await seen()).bannerUrl).toBeNull();

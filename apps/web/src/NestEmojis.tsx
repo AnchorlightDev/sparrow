@@ -59,7 +59,7 @@ export function EmojiManager({ token, nestName, list, canManage, profile, onChan
       <p className="muted small">{k.hint} Everyone in {nestName} can use what you add here.</p>
       {used >= list.limit ? (
         <>
-          <p>You have used all {list.limit} of your {k.title.toLowerCase()}.{list.limit < PREMIUM_EMOJIS ? ` With Premium you can add up to ${PREMIUM_EMOJIS}.` : ""}</p>
+          <p>You have used all {list.limit} of your {k.title.toLowerCase()}.{list.limit < PREMIUM_EMOJIS ? ` With Songbird you can add up to ${PREMIUM_EMOJIS}.` : ""}</p>
           {list.limit < PREMIUM_EMOJIS && <PremiumBox token={token} profile={profile} />}
         </>
       ) : file ? (

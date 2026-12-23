@@ -2,7 +2,7 @@
 // whether it arrives live, in history, or from scrolling back.
 import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { Attachment, BusEvent, ChatMessage, Poll, ReactionCount, ThreadSummary } from "@sparrow/shared";
-import { BUS_CHANNEL, stickerLabel } from "@sparrow/shared";
+import { BUS_CHANNEL, canViewChannel, startingLevel, stickerLabel } from "@sparrow/shared";
 import { fileUrl } from "@sparrow/shared/token";
 import { db } from "./index.js";
 import { attachments, channels, memberships, messageReactions, messages, nestEmojis, polls, pollVotes, roles, users, workspaces } from "./schema.js";
@@ -42,6 +42,21 @@ export async function loadAccess(where: { userIds?: string[]; workspaceId?: stri
 }
 export async function accessTo(userId: string, workspaceId: string): Promise<Access | null> {
   return (await loadAccess({ userIds: [userId], workspaceId }))[0] ?? null;
+}
+
+// Who wants to hear about a new message, out of the people who can see its
+// channel. "mentioned" are the people it pings.
+export async function peopleToNotify(channel: typeof channels.$inferSelect, authorId: string, mentioned: Set<string>): Promise<Set<string>> {
+  const rows = (await db.execute(sql`
+    select id, level from (
+      select mb.user_id as id, coalesce(own.level, up.level, mb.notify, case when w.owner_id = mb.user_id then ${startingLevel(true)} else ${startingLevel(false)} end) as level
+      from memberships mb join workspaces w on w.id = mb.workspace_id
+      left join channel_notify own on own.user_id = mb.user_id and own.channel_id = ${channel.id}
+      left join channel_notify up on up.user_id = mb.user_id and up.channel_id = ${channel.parentId}
+      where mb.workspace_id = ${channel.workspaceId} and mb.user_id <> ${authorId} and not mb.banned
+    ) chosen where level <> 'none'`)) as unknown as { id: string; level: string }[];
+  const ids = rows.filter((r) => r.level === "all" || mentioned.has(r.id)).map((r) => r.id);
+  return new Set((await loadAccess({ userIds: ids, workspaceId: channel.workspaceId })).filter((a) => a.active && canViewChannel(a, channel)).map((a) => a.userId));
 }
 
 export async function publish(event: BusEvent): Promise<void> {

@@ -41,7 +41,7 @@ export function Avatar({ id, url, size = 40, status }: { id: string; url?: strin
   );
 }
 
-// A nest's initials on a soft square, so nests never look like people.
+// A nest's initials in a circle, round like a nest. People have softer square pictures.
 export function NestMark({ name, size = 44 }: { name: string; size?: number }) {
   return <span className="nest-mark" aria-hidden="true" style={{ width: size, height: size, fontSize: size * 0.36, borderColor: colorFor(name) }}>{initials(name)}</span>;
 }
@@ -165,6 +165,10 @@ export const IconShield = () => <Svg><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8
 export const IconPin = () => <Svg><path d="M9 4h6l-1 5 3 3v2h-4v5l-1 1-1-1v-5H6v-2l3-3-1-5z" /></Svg>;
 export const IconClock = () => <Svg><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15 14" /></Svg>;
 export const IconMegaphone = () => <Svg><path d="M3 11v2l11 4V7L3 11z" /><path d="M14 9a3 3 0 0 1 0 6" /></Svg>;
+export const IconFeather = () => <Svg><path d="M12.67 19a2 2 0 0 0 1.42-.59l6.15-6.17a6 6 0 0 0-8.49-8.49L5.59 9.91A2 2 0 0 0 5 11.33V18a1 1 0 0 0 1 1z" /><path d="M16 8L2 22" /><path d="M17.5 15H9" /></Svg>;
+export const IconLock = () => <Svg><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></Svg>;
+export const IconChevron = () => <Svg><path d="M6 9l6 6 6-6" /></Svg>;
+export const IconSend = () => <Svg><path d="M12 19V5" /><path d="M5 12l7-7 7 7" /></Svg>;
 export const IconGear = () => <Svg><circle cx="12" cy="12" r="3" /><path d="M10.4 5.0 L10.5 2.1 L13.5 2.1 L13.6 5.0 L15.8 5.9 L17.9 4.0 L20.0 6.1 L18.1 8.2 L19.0 10.4 L21.9 10.5 L21.9 13.5 L19.0 13.6 L18.1 15.8 L20.0 17.9 L17.9 20.0 L15.8 18.1 L13.6 19.0 L13.5 21.9 L10.5 21.9 L10.4 19.0 L8.2 18.1 L6.1 20.0 L4.0 17.9 L5.9 15.8 L5.0 13.6 L2.1 13.5 L2.1 10.5 L5.0 10.4 L5.9 8.2 L4.0 6.1 L6.1 4.0 L8.2 5.9z" /></Svg>;
 export const IconSmile = () => <Svg><circle cx="12" cy="12" r="9" /><path d="M8 14s1.5 2 4 2 4-2 4-2" /><line x1="9" y1="9" x2="9.01" y2="9" /><line x1="15" y1="9" x2="15.01" y2="9" /></Svg>;
 export const IconPencil = () => <Svg><path d="M11 4H4v16h16v-7" /><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></Svg>;

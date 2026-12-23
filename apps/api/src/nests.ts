@@ -3,11 +3,11 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, gt, isNull, lt, or, sql, inArray } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { db, accessTo, appSettings, channels, invites, leftMutes, loadAccess, memberships, publish, roles, users, workspaces } from "@sparrow/db";
-import { MAX_NEST_NAME, canViewChannel, hasPerm, isAviaryStaff } from "@sparrow/shared";
+import { MAX_NEST_NAME, canViewChannel, hasPerm, isAviaryStaff, isNotifyLevel, startingLevel } from "@sparrow/shared";
 import { isPremium, HOME_SLUG, UUID, accessOf, appRoleOf, audit, auditAviary, body, cleanText, dropMember, enterNest, homeNest, params, requireAuth, requirePermission, requireVerified, userId } from "./access.js";
 import { invitePreview } from "./preview.js";
 
-const FREE_NESTS = 1, MAX_OWNED = 10; // the second is for Premium
+const FREE_NESTS = 1, MAX_OWNED = 10; // the second is for Songbird
 const DAY = 24 * 60 * 60 * 1000;
 type Nest = typeof workspaces.$inferSelect;
 
@@ -51,7 +51,7 @@ export async function deleteNest(ws: Nest): Promise<void> {
 
 type Reader = Pick<typeof db, "select">;
 // Why someone cannot own another nest, or null if they can. The home nest does
-// not count, and Aviary staff have no limit. People whose Premium ends keep the
+// not count, and Aviary staff have no limit. People whose Songbird ends keep the
 // nests they have.
 async function nestLimit(who: string, from: Reader = db): Promise<"premium" | "full" | null> {
   const [u] = await from.select().from(users).where(eq(users.id, who));
@@ -105,11 +105,11 @@ export function registerNests(app: FastifyInstance): void {
     const open = new Set((access.size ? await db.select().from(channels).where(inArray(channels.workspaceId, [...access.keys()])) : []).filter((c) => canViewChannel(access.get(c.workspaceId)!, c)).map((c) => c.id));
     return {
       canCreate: creation === "everyone" || isAviaryStaff(appRoleOf(req)), needsPremium: limit === "premium",
-      nests: rows.filter((r) => access.has(r.workspaces.id)).map(({ workspaces: w }) => {
+      nests: rows.filter((r) => access.has(r.workspaces.id)).map(({ workspaces: w, memberships: m }) => {
         const a = access.get(w.id)!;
         const seen = activity.filter((x) => x.nest === w.id && open.has(x.id));
         return {
-          id: w.id, name: w.name, description: w.description, home: w.slug === HOME_SLUG, owner: a.owner, closed: a.closed, closedReason: w.closedReason,
+          id: w.id, name: w.name, description: w.description, home: w.slug === HOME_SLUG, owner: a.owner, closed: a.closed, closedReason: w.closedReason, notify: m.notify ?? startingLevel(a.owner),
           unread: seen.some((x) => x.unread), mentions: seen.reduce((n, x) => n + Number(x.mentions), 0)
         };
       })
@@ -132,7 +132,7 @@ export function registerNests(app: FastifyInstance): void {
       const limit = await nestLimit(me, tx);
       return limit ? { limit } : { ws: (await tx.insert(workspaces).values({ name, description: cleanText(body(req).description, 300), slug: randomBytes(9).toString("hex"), ownerId: me }).returning())[0]! };
     });
-    if ("limit" in made) return reply.code(403).send({ error: made.limit === "premium" ? "you already have your free nest. Starting more needs Premium" : `you can own up to ${MAX_OWNED} nests` });
+    if ("limit" in made) return reply.code(403).send({ error: made.limit === "premium" ? "you already have your free nest. Starting more needs Songbird" : `you can own up to ${MAX_OWNED} nests` });
     const ws = made.ws;
     await furnish(ws.id);
     await db.insert(memberships).values({ workspaceId: ws.id, userId: me, role: "admin", welcomedAt: new Date() });
@@ -173,6 +173,15 @@ export function registerNests(app: FastifyInstance): void {
     return { ok: true };
   });
 
+  app.put("/nests/:id/notify", { preHandler: requireAuth }, async (req, reply) => {
+    const level = body(req).level, me = userId(req);
+    if (!isNotifyLevel(level)) return reply.code(400).send({ error: "choose all messages, mentions or nothing" });
+    const ws = await findNest(params(req).id);
+    if (!ws || !(await accessTo(me, ws.id))?.active) return reply.code(404).send({ error: "that nest is not available" });
+    await db.update(memberships).set({ notify: level }).where(and(eq(memberships.workspaceId, ws.id), eq(memberships.userId, me)));
+    return { ok: true };
+  });
+
   app.post("/nests/:id/leave", { preHandler: requireAuth }, async (req, reply) => {
     const ws = await findNest(params(req).id);
     const access = ws && await accessTo(userId(req), ws.id);
@@ -190,7 +199,7 @@ export function registerNests(app: FastifyInstance): void {
     if (!accessOf(req).owner) return reply.code(403).send({ error: "only the owner can hand over a nest" });
     const to = String(body(req).userId ?? "");
     // Otherwise people could collect free nests by passing them around. Keepers can still do it from the Aviary.
-    if (UUID.test(to) && await nestLimit(to)) return reply.code(400).send({ error: "they cannot own another nest without Premium, or already own the most allowed" });
+    if (UUID.test(to) && await nestLimit(to)) return reply.code(400).send({ error: "they cannot own another nest without Songbird, or already own the most allowed" });
     const problem = UUID.test(to) ? await giveNest(ws, to) : "choose who to hand it to";
     if (problem) return reply.code(400).send({ error: problem });
     await audit(req, "nest.owner", ws.name);

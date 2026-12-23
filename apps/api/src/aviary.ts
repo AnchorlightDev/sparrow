@@ -230,7 +230,7 @@ export function registerAviary(app: FastifyInstance): void {
     if (!reason) return reply.code(400).send({ error: "give a reason for the Aviary log" });
     await db.update(users).set({ banned: true }).where(eq(users.id, u.id));
     const stopped = await stopRenewal(u).then(() => true, (e) => { req.log.error(e); return false; });
-    await auditAviary(req, "person.suspend", null, await nameOf(u.id), stopped ? reason : `${reason}. Their Premium payments could not be stopped, cancel them in Stripe`);
+    await auditAviary(req, "person.suspend", null, await nameOf(u.id), stopped ? reason : `${reason}. Their Songbird payments could not be stopped, cancel them in Stripe`);
     await publish({ type: "user", userId: u.id });
     return { ok: true };
   });
@@ -259,13 +259,14 @@ export function registerAviary(app: FastifyInstance): void {
     const [u] = UUID.test(id) ? await db.select().from(users).where(eq(users.id, id)) : [];
     if (!u) return reply.code(404).send({ error: "no such person" });
     if (role !== "member" && (u.banned || !u.emailVerified)) return reply.code(400).send({ error: "they need a verified account that is not suspended" });
+    if (role !== "member" && !u.mfaEnabled) return reply.code(400).send({ error: "they need to set up two-factor sign-in first" });
     await db.update(users).set({ appRole: role }).where(eq(users.id, u.id));
     await auditAviary(req, "person.role", null, await nameOf(u.id), APP_ROLE_LABEL[role]);
     await publish({ type: "user", userId: u.id });
     return { ok: true };
   });
 
-  // Give someone Premium by the month, added to what they have. 0 ends it now.
+  // Give someone Songbird by the month, added to what they have. 0 ends it now.
   // Keepers can do this for anyone, themselves and other keepers included.
   app.post("/aviary/people/:id/premium", keeper, async (req, reply) => {
     const id = params(req).id ?? "", months = body(req).months;

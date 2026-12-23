@@ -1,4 +1,4 @@
-import type { Attachment, AutoMod, ChatMessage, EmojiKind, EventAnswer, NestEmoji, NestEvent } from "@sparrow/shared";
+import type { Attachment, AutoMod, ChatMessage, EmojiKind, EventAnswer, NestEmoji, NestEvent, NotifyLevel } from "@sparrow/shared";
 
 function resolveApi(): string {
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
@@ -15,9 +15,9 @@ export function setNest(id: string): void { nest = id; }
 
 export interface AuthUser { id: string; email: string; username: string | null; displayName: string; emailVerified?: boolean; appRole?: string; }
 export interface AuthResult { token: string; user: AuthUser; }
-export interface AuthChallenge { mfaRequired?: boolean; enrollRequired?: boolean; mfaToken?: string; token?: string; user?: AuthUser; methods?: string[]; }
+export interface AuthChallenge { mfaRequired?: boolean; enrollRequired?: boolean; laterLeft?: number; mfaToken?: string; token?: string; user?: AuthUser; methods?: string[]; }
 export interface EnableResult { token: string; user: AuthUser; recoveryCodes: string[]; }
-export interface Channel { id: string; name: string; kind: string; slowMode?: number; category?: string | null; visibility?: string; topic?: string | null; position?: number; parentId?: string | null; parentMessageId?: string | null; unread?: number; mentions?: number; canPost?: boolean; viewRoles?: string[] | null; postRoles?: string[] | null; }
+export interface Channel { notify?: NotifyLevel | null; id: string; name: string; kind: string; slowMode?: number; category?: string | null; visibility?: string; topic?: string | null; position?: number; parentId?: string | null; parentMessageId?: string | null; unread?: number; mentions?: number; canPost?: boolean; viewRoles?: string[] | null; postRoles?: string[] | null; }
 
 async function request<T>(path: string, opts: { method?: string; body?: unknown; token?: string } = {}): Promise<T> {
   const headers: Record<string, string> = {};
@@ -63,7 +63,7 @@ export function getRules(token: string): Promise<{ rules: string | null; updated
 export function setRules(token: string, rules: string): Promise<{ rules: string | null; updatedAt: string | null }> {
   return request("/rules", { method: "PUT", body: { rules }, token });
 }
-// ---------- Premium ----------
+// ---------- Songbird ----------
 export interface PremiumPrice { amount: number; currency: string; interval: string; }
 export async function getPremiumPrice(token: string): Promise<PremiumPrice | null> { return (await request<{ price: PremiumPrice | null }>("/premium", { token })).price; }
 export async function openPremiumPage(token: string, where: "checkout" | "manage"): Promise<string> { return (await request<{ url: string }>(`/me/premium/${where}`, { method: "POST", token })).url; }
@@ -121,8 +121,12 @@ export function mfaSetup(mfaToken: string): Promise<{ secret: string; otpauth: s
   return request("/auth/mfa/setup", { method: "POST", body: { mfaToken } });
 }
 
-export function mfaEnable(mfaToken: string, code: string): Promise<EnableResult> {
-  return request("/auth/mfa/enable", { method: "POST", body: { mfaToken, code } });
+export function mfaEnable(mfaToken: string, method: "totp" | "email", code: string): Promise<EnableResult> {
+  return request("/auth/mfa/enable", { method: "POST", body: { mfaToken, method, code } });
+}
+
+export function mfaLater(mfaToken: string): Promise<AuthResult> {
+  return request("/auth/mfa/later", { method: "POST", body: { mfaToken } });
 }
 
 export function mfaVerify(mfaToken: string, method: string, code: string): Promise<AuthResult> {
@@ -296,11 +300,13 @@ export function addEmoji(token: string, kind: EmojiKind, name: string, attachmen
 export function removeEmoji(token: string, id: string): Promise<{ ok: boolean }> { return request(`/emojis/${id}`, { method: "DELETE", token }); }
 
 // ---------- nests ----------
-export interface Nest { id: string; name: string; description: string | null; home: boolean; owner: boolean; closed: boolean; closedReason: string | null; unread: boolean; mentions: number; }
+export interface Nest { id: string; name: string; description: string | null; home: boolean; owner: boolean; closed: boolean; closedReason: string | null; unread: boolean; mentions: number; notify: NotifyLevel; }
 export function listNests(token: string): Promise<{ nests: Nest[]; canCreate: boolean; needsPremium: boolean }> { return request("/nests", { token }); }
 export async function createNest(token: string, name: string): Promise<{ id: string; name: string }> { return (await request<{ nest: { id: string; name: string } }>("/nests", { method: "POST", body: { name }, token })).nest; }
 export function updateNest(token: string, id: string, body: { name?: string; description?: string }): Promise<unknown> { return request(`/nests/${id}`, { method: "PATCH", body, token }); }
 export function deleteNest(token: string, id: string, confirm: string): Promise<unknown> { return request(`/nests/${id}`, { method: "DELETE", body: { confirm }, token }); }
+export function setNestNotify(token: string, id: string, level: NotifyLevel): Promise<unknown> { return request(`/nests/${id}/notify`, { method: "PUT", body: { level }, token }); }
+export function setChannelNotify(token: string, id: string, level: NotifyLevel | null): Promise<unknown> { return request(`/channels/${id}/notify`, { method: "PUT", body: { level }, token }); }
 export function leaveNest(token: string, id: string): Promise<unknown> { return request(`/nests/${id}/leave`, { method: "POST", token }); }
 export function transferNest(token: string, id: string, userId: string): Promise<unknown> { return request(`/nests/${id}/owner`, { method: "POST", body: { userId }, token }); }
 

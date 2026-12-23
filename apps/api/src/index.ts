@@ -1,7 +1,7 @@
 import Fastify from "fastify";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
-import { eq, and, gt, asc, desc, isNull, sql } from "drizzle-orm";
+import { eq, and, gt, asc, desc, isNull, lt, sql } from "drizzle-orm";
 import {
   db, users, roles, messages, workspaces, channels, memberships, usernameLocks, emailTokens, mfaRecoveryCodes, mfaEmailCodes, reports, blockedWords,
   accessTo, loadAccess, parsePerms, publish
@@ -34,12 +34,13 @@ const COOLDOWN = 30 * 24 * 60 * 60 * 1000;
 const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
 const VERIFY_TTL = 24 * 60 * 60 * 1000;
 const RESET_TTL = 60 * 60 * 1000;
-const MFA_TTL = 10 * 60 * 1000;
+const MFA_TTL = 30 * 60 * 1000;
 const EMAIL_CODE_TTL = 10 * 60 * 1000;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Without these, someone who has a password could try every 6-digit code, and
 // anyone could fill a stranger's inbox.
+const MFA_SKIPS = 3; // how many times setting up two-factor can be put off
 const codeTries = limiter(5, 15 * 60 * 1000);
 const emailsSent = limiter(5, 60 * 60 * 1000);
 
@@ -101,6 +102,9 @@ async function sendReset(user: { id: string; email: string }): Promise<void> {
 // Ties a half-finished sign-in to the password it used, so a reset cancels it.
 const passwordMark = (user: { passwordHash: string }) => sha256(`${env.TOKEN_SECRET}:${user.passwordHash}`);
 
+// People who run the app can reach every nest, so they cannot put it off.
+const skipsLeft = (u: { appRole: string; mfaSkips: number }) => (isAviaryStaff(u.appRole) ? 0 : Math.max(0, MFA_SKIPS - u.mfaSkips));
+
 function signMfaToken(user: { id: string; displayName: string; passwordHash: string }): string {
   return signToken({ userId: user.id, displayName: user.displayName, exp: Date.now() + MFA_TTL, scope: "mfa", pw: passwordMark(user) }, env.TOKEN_SECRET);
 }
@@ -152,7 +156,7 @@ app.post("/auth/register", async (req, reply) => {
   await db.insert(memberships).values({ workspaceId: home.id, userId: user.id, role: firstUser ? "admin" : "member" });
   if (firstUser) await db.update(workspaces).set({ ownerId: user.id }).where(eq(workspaces.id, home.id));
   void sendVerification(user).catch((e) => app.log.error(e));
-  return { enrollRequired: true, mfaToken: signMfaToken(user), user: publicUser(user) };
+  return { enrollRequired: true, laterLeft: skipsLeft(user), mfaToken: signMfaToken(user), user: publicUser(user) };
 });
 
 app.post("/auth/login", async (req, reply) => {
@@ -163,8 +167,8 @@ app.post("/auth/login", async (req, reply) => {
   if (user.banned) return reply.code(403).send({ error: "this account has been suspended" });
   await maybePromote(user);
   const mfaToken = signMfaToken(user);
-  if (user.mfaEnabled) return { mfaRequired: true, mfaToken, methods: ["totp", "email", "recovery"] };
-  return { enrollRequired: true, mfaToken };
+  if (user.mfaEnabled) return { mfaRequired: true, mfaToken, methods: [...(user.mfaSecret ? ["totp"] : []), "email", "recovery"] };
+  return { enrollRequired: true, laterLeft: skipsLeft(user), mfaToken };
 });
 
 // Spends an emailed link and says whose it was. One step, so it cannot be used twice.
@@ -211,6 +215,12 @@ app.post("/auth/reset-password", async (req, reply) => {
   return { ok: true };
 });
 
+// Marked as used in the same step that finds it, so it works once.
+async function spendEmailCode(who: string, code: string): Promise<boolean> {
+  return (await db.update(mfaEmailCodes).set({ usedAt: new Date() })
+    .where(and(eq(mfaEmailCodes.userId, who), eq(mfaEmailCodes.codeHash, sha256(code.replace(/\D/g, ""))), isNull(mfaEmailCodes.usedAt), gt(mfaEmailCodes.expiresAt, new Date()))).returning()).length > 0;
+}
+
 app.post("/auth/mfa/setup", async (req, reply) => {
   const user = await userFromMfa(req);
   if (!user) return reply.code(401).send({ error: "your session expired. Please sign in again" });
@@ -225,19 +235,38 @@ app.post("/auth/mfa/enable", async (req, reply) => {
   if (!user) return reply.code(401).send({ error: "your session expired. Please sign in again" });
   // Otherwise this would be a second way in, and would hand out new recovery codes.
   if (user.mfaEnabled) return reply.code(400).send({ error: "two-factor is already set up" });
-  if (!user.mfaSecret) return reply.code(400).send({ error: "start setup first" });
-  if (!verifyTotp(user.mfaSecret, text(req, "code"))) return reply.code(400).send({ error: "that code did not match. Check your app and try again" });
-  await db.update(users).set({ mfaEnabled: true, mfaEnrolledAt: new Date() }).where(eq(users.id, user.id));
+  const byEmail = text(req, "method") === "email";
+  if (!byEmail && !user.mfaSecret) return reply.code(400).send({ error: "start setup first" });
+  if (!codeTries.allow(user.id)) return reply.code(429).send({ error: "too many wrong codes. Wait 15 minutes and try again" });
+  if (!(byEmail ? await spendEmailCode(user.id, text(req, "code")) : verifyTotp(user.mfaSecret!, text(req, "code")))) {
+    return reply.code(400).send({ error: byEmail ? "that code did not match. Use the newest email we sent you" : "that code did not match. Check your app and try again" });
+  }
+  codeTries.clear(user.id);
+  // An emailed code also shows the address is theirs. A key made for an app they
+  // did not finish adding is dropped, so it can never be used to sign in.
+  await db.update(users).set({ mfaEnabled: true, mfaEnrolledAt: new Date(), ...(byEmail ? { mfaSecret: null, emailVerified: true } : {}) }).where(eq(users.id, user.id));
   await db.delete(mfaRecoveryCodes).where(eq(mfaRecoveryCodes.userId, user.id));
   const codes = Array.from({ length: 10 }, () => recoveryCode());
   await db.insert(mfaRecoveryCodes).values(codes.map((c) => ({ userId: user.id, codeHash: sha256(c) })));
-  return { token: await startSession(req, user), user: publicUser(user), recoveryCodes: codes };
+  return { token: await startSession(req, user), user: publicUser(byEmail ? { ...user, emailVerified: true } : user), recoveryCodes: codes };
+});
+
+// Sign in now and set up two-factor another time, up to MFA_SKIPS times.
+app.post("/auth/mfa/later", async (req, reply) => {
+  const user = await userFromMfa(req);
+  if (!user) return reply.code(401).send({ error: "your session expired. Please sign in again" });
+  if (user.mfaEnabled) return reply.code(400).send({ error: "two-factor is already set up" });
+  // Counted in the same step that checks it, so two quick presses cannot slip past.
+  const [ok] = isAviaryStaff(user.appRole) ? [] : await db.update(users).set({ mfaSkips: sql`${users.mfaSkips} + 1` })
+    .where(and(eq(users.id, user.id), eq(users.mfaEnabled, false), lt(users.mfaSkips, MFA_SKIPS))).returning({ id: users.id });
+  if (!ok) return reply.code(403).send({ error: "it is time to set this up. You need it to log in from now on" });
+  return { token: await startSession(req, user), user: publicUser(user) };
 });
 
 app.post("/auth/mfa/email-code", async (req, reply) => {
   const user = await userFromMfa(req);
   if (!user) return reply.code(401).send({ error: "your session expired. Please sign in again" });
-  if (!emailsSent.allow(`code:${user.id}`)) return reply.code(429).send({ error: "you have asked for too many codes. Use your authenticator app, or try again in an hour" });
+  if (!emailsSent.allow(`code:${user.id}`)) return reply.code(429).send({ error: "you have asked for too many codes. Use the newest one, or try again in an hour" });
   await db.delete(mfaEmailCodes).where(eq(mfaEmailCodes.userId, user.id));
   const code = emailCode();
   await db.insert(mfaEmailCodes).values({ userId: user.id, codeHash: sha256(code), expiresAt: new Date(Date.now() + EMAIL_CODE_TTL) });
@@ -250,19 +279,17 @@ app.post("/auth/mfa/verify", async (req, reply) => {
   const method = text(req, "method");
   const user = await userFromMfa(req);
   if (!user) return reply.code(401).send({ error: "your session expired. Please sign in again" });
-  if (!user.mfaEnabled || !user.mfaSecret) return reply.code(400).send({ error: "two-factor is not set up" });
+  if (!user.mfaEnabled) return reply.code(400).send({ error: "two-factor is not set up" });
   if (!codeTries.allow(user.id)) return reply.code(429).send({ error: "too many wrong codes. Wait 15 minutes and try again" });
   const value = text(req, "code").trim();
   let ok = false;
   if (method === "email") {
-    // Marked as used in the same step that finds it, so it works once.
-    ok = (await db.update(mfaEmailCodes).set({ usedAt: new Date() })
-      .where(and(eq(mfaEmailCodes.userId, user.id), eq(mfaEmailCodes.codeHash, sha256(value.replace(/\D/g, ""))), isNull(mfaEmailCodes.usedAt), gt(mfaEmailCodes.expiresAt, new Date()))).returning()).length > 0;
+    ok = await spendEmailCode(user.id, value);
   } else if (method === "recovery") {
     ok = (await db.update(mfaRecoveryCodes).set({ usedAt: new Date() })
       .where(and(eq(mfaRecoveryCodes.userId, user.id), eq(mfaRecoveryCodes.codeHash, sha256(value.toUpperCase())), isNull(mfaRecoveryCodes.usedAt))).returning()).length > 0;
   } else {
-    ok = verifyTotp(user.mfaSecret, value);
+    ok = !!user.mfaSecret && verifyTotp(user.mfaSecret, value);
   }
   if (!ok) return reply.code(400).send({ error: "that code did not match" });
   codeTries.clear(user.id);

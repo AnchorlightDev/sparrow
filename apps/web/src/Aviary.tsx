@@ -81,7 +81,7 @@ export function Aviary({ token, me, onReports, onMenu, onClose }: { token: strin
   useEffect(() => { void api.overview().then((o) => { setOpen(o.totals.reports); onReports(o.totals.reports); }, () => {}); }, [stamp]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const suspend = (p: { id: string; displayName: string; username: string | null }): Question => ({
-    title: `Suspend ${p.displayName}?`, body: <p>They will be signed out and locked out of every nest until someone restores the account. Their messages stay where they are. If they pay for Premium, it will not renew.</p>,
+    title: `Suspend ${p.displayName}?`, body: <p>They will be signed out and locked out of every nest until someone restores the account. Their messages stay where they are. If they pay for Songbird, it will not renew.</p>,
     label: "Reason, for the Aviary log", button: "Suspend account", danger: true, run: (v) => api.suspend(p.id, v), done: `${handle(p)} is suspended.`
   });
   const warn = (p: { id: string; displayName: string; username: string | null }): Question => ({
@@ -289,14 +289,14 @@ function People({ api, keeper, me, stamp, ask, changed, suspend, warn, openNest 
               <div className="acts">
                 {keeper && p.id !== me.id && !p.suspended && <select className="input role-select" aria-label={`Aviary role for ${p.displayName}`} value={p.appRole} onChange={(e) => role(p, e.target.value as "member")}><option value="member">Member</option><option value="warden">Warden</option><option value="keeper">Keeper</option></select>}
                 {keeper && !p.suspended && <button className="ghost" onClick={() => ask({
-                  title: `Give ${p.displayName} Premium?`, label: "For how many months", kind: "months", button: "Give Premium",
+                  title: `Give ${p.displayName} Songbird?`, label: "For how many months", kind: "months", button: "Give Songbird",
                   body: <p>{p.premiumUntil ? `They have it until ${new Date(p.premiumUntil).toLocaleDateString()}. ${p.subscribed ? "They also pay for it, and this does not change their payments." : "This adds more time."}` : "While it lasts they can own up to 10 nests, upload up to 50 emojis and 50 stickers, and put a banner on their profile."}</p>,
-                  run: (v) => api.premium(p.id, Number(v)), done: `${handle(p)} has Premium.`
-                })}>Give Premium</button>}
+                  run: (v) => api.premium(p.id, Number(v)), done: `${handle(p)} has Songbird.`
+                })}>Give Songbird</button>}
                 {keeper && p.given && <button className="ghost" onClick={() => ask({
-                  title: `End ${p.displayName}'s Premium?`, body: <p>{p.subscribed ? "This ends the time you gave them. They also pay for Premium, so they keep it. To cancel or refund a payment, use Stripe." : "It stops now and their banner is hidden."}</p>, danger: true, button: "End Premium",
-                  run: () => api.premium(p.id, 0), done: `${handle(p)} ${p.subscribed ? "only has the Premium they pay for" : "no longer has Premium"}.`
-                })}>End Premium</button>}
+                  title: `End ${p.displayName}'s Songbird?`, body: <p>{p.subscribed ? "This ends the time you gave them. They also pay for Songbird, so they keep it. To cancel or refund a payment, use Stripe." : "It stops now and their banner is hidden."}</p>, danger: true, button: "End Songbird",
+                  run: () => api.premium(p.id, 0), done: `${handle(p)} ${p.subscribed ? "only has the Songbird they pay for" : "no longer has Songbird"}.`
+                })}>End Songbird</button>}
                 {!above && (p.avatarUrl || p.bannerUrl) && <button className="ghost" onClick={() => ask({
                   title: `Remove ${p.displayName}'s pictures?`, danger: true, button: "Remove pictures",
                   body: <>{p.bannerUrl && <img className="banner-preview" src={fileHref(p.bannerUrl)} alt="Their banner" />}{p.avatarUrl && <Avatar id={p.id} url={p.avatarUrl} size={64} />}<p>Their profile picture and banner are deleted for good. They can add new ones unless you mute them.</p></>,
@@ -356,7 +356,7 @@ function Settings({ api, keeper, changed }: Shared) {
     <fieldset className="narrow choices" disabled={!keeper || !value}>
       <legend>Who can start a nest</legend>
       <label><input type="radio" name="creation" checked={value === "staff"} onChange={() => save("staff")} /><span>Only keepers and wardens<span className="muted small">You set up each nest, then hand it over to its owner.</span></span></label>
-      <label><input type="radio" name="creation" checked={value === "everyone"} onChange={() => save("everyone")} /><span>Anyone with a verified email<span className="muted small">One nest each for free, up to 10 with Premium. You can see and moderate all of them here.</span></span></label>
+      <label><input type="radio" name="creation" checked={value === "everyone"} onChange={() => save("everyone")} /><span>Anyone with a verified email<span className="muted small">One nest each for free, up to 10 with Songbird. You can see and moderate all of them here.</span></span></label>
       {!keeper && <p className="muted small">Only keepers can change this.</p>}
       {err && <p className="error small">{err}</p>}
     </fieldset>

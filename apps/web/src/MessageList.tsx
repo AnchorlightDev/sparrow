@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type MutableRefObject } from "react";
 import type { Attachment, ChatMessage } from "@sparrow/shared";
-import { MAX_MESSAGE_LENGTH, customEmojiName, splitJoinMessage } from "@sparrow/shared";
+import { customEmojiName, messageTooLong, splitJoinMessage } from "@sparrow/shared";
 import { fileHref } from "./api";
 import { CustomEmoji, StickerView } from "./customEmoji";
 import { EmojiPicker } from "./emoji";
@@ -29,7 +29,7 @@ function Files({ files, onZoom }: { files: Attachment[]; onZoom: (a: Attachment)
 }
 
 export function MessageList(p: {
-  messages: ChatMessage[]; me: { id: string; username: string | null } | null; canManage: boolean; ignored: string[];
+  messages: ChatMessage[]; me: { id: string; username: string | null } | null; canManage: boolean; songbird: boolean; ignored: string[];
   look: (id: string) => { color: string | null; avatarUrl: string | null; name: string | null };
   onVote: (m: ChatMessage, options: number[]) => void; onEndPoll: (m: ChatMessage) => void;
   hasMore: boolean; hasNewer: boolean; dividerId: string | null; target: { id: string; n: number } | null; atBottom: MutableRefObject<boolean>;
@@ -43,6 +43,7 @@ export function MessageList(p: {
   const { messages, me, atBottom } = p;
   const box = useRef<HTMLDivElement>(null);
   const before = useRef({ first: "", height: 0, newer: false });
+  const view = useRef(0); // height of the list when it last scrolled
   const [picker, setPicker] = useState("");
   const [zoom, setZoom] = useState<Attachment | null>(null);
   const [away, setAway] = useState(false);
@@ -77,7 +78,7 @@ export function MessageList(p: {
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => { if (atBottom.current) el.scrollTop = el.scrollHeight; });
+    const ro = new ResizeObserver(() => { view.current = el.clientHeight; if (atBottom.current) el.scrollTop = el.scrollHeight; });
     ro.observe(el);
     if (el.firstElementChild) ro.observe(el.firstElementChild);
     return () => ro.disconnect();
@@ -93,6 +94,11 @@ export function MessageList(p: {
   function onScroll() {
     const el = box.current;
     if (!el) return;
+    // The keyboard opening or the message box growing also moves the list. That is
+    // not the reader scrolling away, so stay with the newest message.
+    const resized = el.clientHeight !== view.current;
+    view.current = el.clientHeight;
+    if (resized && atBottom.current && !p.hasNewer) el.scrollTop = el.scrollHeight;
     const left = el.scrollHeight - el.scrollTop - el.clientHeight;
     atBottom.current = left < 40 && !p.hasNewer;
     setAway(left > 600 || p.hasNewer);
@@ -123,7 +129,7 @@ export function MessageList(p: {
             return (
               <div key={m.id} data-id={m.id}>
                 {lines}
-                <div className={`msg${grouped ? " grouped" : ""}${mentionsMe(m, me) ? " mention-hit" : ""}`} onContextMenu={(e) => p.onMenu(e, m)}>
+                <div className={`msg${grouped ? " grouped" : ""}${mine ? " mine" : ""}${mentionsMe(m, me) ? " mention-hit" : ""}`} onContextMenu={(e) => p.onMenu(e, m)}>
                   {m.replyTo && (
                     <button className="reply-line" disabled={m.replyTo.deleted} onClick={() => p.onJump(m.replyTo!.id)}>
                       <IconReply />{m.replyTo.deleted ? <em>Original message was deleted</em> : <><strong>{m.replyTo.authorName}</strong><span>{m.replyTo.content || "Attachment"}</span></>}
@@ -139,7 +145,7 @@ export function MessageList(p: {
                         {m.pinned && <span className="pin-tag">pinned</span>}
                       </div>
                     )}
-                    {p.editingId === m.id ? <EditBox m={m} onDone={p.onEditDone} />
+                    {p.editingId === m.id ? <EditBox m={m} songbird={p.songbird} onDone={p.onEditDone} />
                       : (m.content || m.editedAt) && <div className="content">{renderRich(m.content, me?.username ?? null)}{m.editedAt && <span className="edited" title={whenOf(m.editedAt)}> (edited)</span>}</div>}
                     {m.poll && <PollCard poll={m.poll} question={m.content} myId={me?.id ?? ""} nameOf={(id) => p.look(id).name ?? "Former member"} canEnd={mine || p.canManage} onVote={(o) => p.onVote(m, o)} onEnd={() => p.onEndPoll(m)} />}
                     {m.sticker && <StickerView sticker={m.sticker} />}
@@ -182,15 +188,17 @@ export function MessageList(p: {
   );
 }
 
-function EditBox({ m, onDone }: { m: ChatMessage; onDone: (m: ChatMessage, content: string | null) => void }) {
+function EditBox({ m, songbird, onDone }: { m: ChatMessage; songbird: boolean; onDone: (m: ChatMessage, content: string | null) => void }) {
   const [text, setText] = useState(m.content);
-  const save = () => onDone(m, text.trim() && text.trim() !== m.content ? text.trim() : null);
+  const tooLong = messageTooLong(text.trim(), songbird, m.content);
+  const save = () => tooLong ? undefined : onDone(m, text.trim() && text.trim() !== m.content ? text.trim() : null);
   return (
     <div className="edit-box">
-      <textarea className="input" autoFocus rows={Math.min(8, text.split("\n").length)} maxLength={MAX_MESSAGE_LENGTH} value={text} aria-label="Edit message"
+      <textarea className="input" autoFocus rows={Math.min(8, text.split("\n").length)} value={text} aria-label="Edit message"
         onFocus={(e) => e.target.setSelectionRange(text.length, text.length)} onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save(); } if (e.key === "Escape") onDone(m, null); }} />
-      <div className="edit-actions"><button className="msg-act" onClick={save}>Save</button><button className="msg-act" onClick={() => onDone(m, null)}>Cancel</button></div>
+      {tooLong && <p className="error small" role="alert">Too long: {tooLong}</p>}
+      <div className="edit-actions"><button className="msg-act" disabled={!!tooLong} onClick={save}>Save</button><button className="msg-act" onClick={() => onDone(m, null)}>Cancel</button></div>
     </div>
   );
 }

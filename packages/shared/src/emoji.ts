@@ -4,7 +4,7 @@ export type EmojiKind = "emoji" | "sticker";
 export interface NestEmoji { id: string; kind: EmojiKind; name: string; url: string; addedBy: string | null; mine: boolean; }
 
 export const FREE_EMOJIS = 5;     // of each kind for one person, over all their nests
-export const PREMIUM_EMOJIS = 50; // with Premium
+export const PREMIUM_EMOJIS = 50; // with Songbird
 export const NEST_EMOJIS = 500;   // of each kind in one nest, from everyone together
 export const EMOJI_MAX_BYTES: Record<EmojiKind, number> = { emoji: 512 * 1024, sticker: 1024 * 1024 };
 

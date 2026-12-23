@@ -1,4 +1,4 @@
-// The Premium part of your profile settings. Paying happens on Stripe's pages.
+// The Songbird part of your profile settings. Paying happens on Stripe's pages.
 import { useEffect, useState } from "react";
 import { getPremiumPrice, openPremiumPage, type PremiumPrice, type Profile } from "./api";
 import { errorText } from "./text";
@@ -24,14 +24,14 @@ export function PremiumBox({ token, profile }: { token: string; profile: Profile
   if (!profile.premiumUntil && !sub && !price) return null;
   return (
     <section className="premium-box">
-      <h4>Sparrow Premium</h4>
-      {sub?.status === "failed" ? <p className="error small">Your last payment did not go through. Update your card to keep Premium.</p>
-        : sub ? <p className="small">{sub.status === "renewing" ? `Renews on ${day(sub.until)}.` : `Cancelled. You have Premium until ${day(profile.premiumUntil ?? sub.until)}.`}</p>
-        : profile.premiumUntil ? <p className="small">You have Premium until {day(profile.premiumUntil)}.</p>
-        : <p className="small">Own up to 10 nests instead of 1, upload up to 50 emojis and 50 stickers instead of 5 of each, and add a banner to your profile. {price && `${money(price)}, and you can cancel at any time.`}</p>}
+      <h4>Sparrow Songbird</h4>
+      {sub?.status === "failed" ? <p className="error small">Your last payment did not go through. Update your card to keep Songbird.</p>
+        : sub ? <p className="small">{sub.status === "renewing" ? `Renews on ${day(sub.until)}.` : `Cancelled. You have Songbird until ${day(profile.premiumUntil ?? sub.until)}.`}</p>
+        : profile.premiumUntil ? <p className="small">You have Songbird until {day(profile.premiumUntil)}.</p>
+        : <p className="small">Write up to 3,000 words in a message instead of 1,000, own up to 10 nests instead of 1, upload up to 50 emojis and 50 stickers instead of 5 of each, and add a banner to your profile. {price && `${money(price)}, and you can cancel at any time.`}</p>}
       {err && <p className="error small">{err}</p>}
       {sub ? <button className="ghost" disabled={busy} onClick={() => void go("manage")}>Manage or cancel</button>
-        : !profile.premiumUntil && price && <button className="button" disabled={busy} onClick={() => void go("checkout")}>Get Premium</button>}
+        : !profile.premiumUntil && price && <button className="button" disabled={busy} onClick={() => void go("checkout")}>Get Songbird</button>}
       {!sub && !profile.premiumUntil && price && <p className="muted small">You pay on Stripe's website. Sparrow never sees your card details, but does give Stripe your email address.</p>}
     </section>
   );

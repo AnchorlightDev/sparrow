@@ -2,6 +2,27 @@
 
 What changed in each release of Sparrow, newest first. Versions follow [semantic versioning](https://semver.org): before 1.0, a minor version may change how things work.
 
+## 0.2.0 (not released yet)
+
+### Added
+
+- Choose what you are notified about in each nest: all messages, only mentions, or nothing, with a different choice for any channel. It is under Notifications in the nest's menu.
+- Nest owners are notified about every message, and when someone joins, unless they choose otherwise. Everyone else still starts on mentions.
+- Set up two-factor sign-in with emailed codes, with nothing to install. An authenticator app is still there for people who use one, and can now be opened, or its key copied, on the same phone, with links to install one.
+- Setting up two-factor can be put off three times. After that it is needed to log in. Keepers and wardens cannot put it off.
+
+### Changed
+
+- Reading a channel on one device keeps your other devices quiet about it, except for mentions.
+- A new look: nests in a row above the channels, messages in bubbles, your own in green, and the conversation on its own card.
+- Premium is now called Songbird.
+- Messages can be up to 1,000 words, or 3,000 with Songbird. The limit was 4,000 characters.
+- On phones, a longer message gets the full width of the screen, with the buttons underneath.
+
+### Fixed
+
+- The newest messages stay in view while the message box grows.
+
 ## 0.1.0 (2026-12-24)
 
 The first release. Sparrow is in beta.

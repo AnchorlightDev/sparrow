@@ -1,12 +1,12 @@
 import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent } from "react";
-import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, type Attachment, type ChatMessage, type NestEmoji } from "@sparrow/shared";
+import { FREE_MESSAGE_WORDS, MAX_ATTACHMENTS, SONGBIRD_MESSAGE_WORDS, messageTooLong, wordCount, type Attachment, type ChatMessage, type NestEmoji } from "@sparrow/shared";
 import { NestEmojis } from "./customEmoji";
 import { discardUpload, fileHref, type RosterMember } from "./api";
 import { isEmpty, type Draft, type Upload } from "./drafts";
 import { EmojiPicker, findEmoji } from "./emoji";
 import { errorText } from "./text";
 import { prepareAndUpload } from "./upload";
-import { Avatar, IconAttach, IconClose, IconFile, IconPlus, IconPoll, IconSmile, sizeOf } from "./ui";
+import { Avatar, IconAttach, IconClose, IconFile, IconPlus, IconPoll, IconSend, IconSmile, sizeOf } from "./ui";
 
 // Kept outside React so an unfinished message, and an upload still running,
 // survive switching channels.
@@ -18,8 +18,8 @@ export function draftFor(channelId: string): Draft {
 }
 export function clearDrafts(): void { drafts.clear(); }
 
-export function Composer({ channelId, label, disabled, token, roster, mayPingAll, onSend, onSticker, onPoll, onTyping, onEditLast, onProblem }: {
-  channelId: string; label: string; disabled: boolean; token: string; roster: RosterMember[]; mayPingAll: boolean;
+export function Composer({ channelId, label, disabled, token, roster, mayPingAll, songbird, onSend, onSticker, onPoll, onTyping, onEditLast, onProblem }: {
+  channelId: string; label: string; disabled: boolean; token: string; roster: RosterMember[]; mayPingAll: boolean; songbird: boolean;
   onSend: (draft: Draft) => boolean; onSticker: (s: NestEmoji, draft: Draft) => boolean; onPoll: () => void; onTyping: () => void; onEditLast: () => void; onProblem: (text: string) => void;
 }) {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
@@ -37,7 +37,25 @@ export function Composer({ channelId, label, disabled, token, roster, mayPingAll
 
   // main.tsx holds back automatic reloads while something is being written.
   useEffect(() => { (window as unknown as { __sparrowBusy?: boolean }).__sparrowBusy = [...drafts.values()].some((x) => !isEmpty(x)); });
-  useLayoutEffect(() => { const el = box.current; if (el) { el.style.height = "auto"; el.style.height = `${Math.min(el.scrollHeight, 220)}px`; } }, [d.text]);
+  // Fit the box to its text. The row is held at its size while measuring, or the
+  // messages above would jump. Once the text wraps, phones give it the full width
+  // (see .tall), and keep it that way until the box is empty so it cannot flicker.
+  const [tall, setTall] = useState(false);
+  useLayoutEffect(() => {
+    const el = box.current, row = el?.parentElement;
+    if (!el || !row) return;
+    const fit = () => {
+      row.style.minHeight = `${row.offsetHeight}px`;
+      el.style.height = "auto";
+      const need = el.scrollHeight;
+      el.style.height = `${Math.min(need, 220)}px`;
+      row.style.minHeight = "";
+      setTall((was) => !!d.text && (was || need > 48));
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [d.text, tall]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!disabled && window.matchMedia("(pointer: fine)").matches) box.current?.focus(); }, [d.reply, disabled]);
 
   function setText(text: string, at = text.length) { d.text = text; setCaret(at); setPick(0); redraw(); }
@@ -88,9 +106,10 @@ export function Composer({ channelId, label, disabled, token, roster, mayPingAll
 
   const uploading = d.uploads.some((u) => !u.done && !u.error);
   const failed = d.uploads.some((u) => u.error);
-  const over = d.text.trim().length - MAX_MESSAGE_LENGTH;
+  const tooLong = messageTooLong(d.text.trim(), songbird);
+  const left = (songbird ? SONGBIRD_MESSAGE_WORDS : FREE_MESSAGE_WORDS) - wordCount(d.text);
   function submit() {
-    if (disabled || isEmpty(d) || over > 0) return;
+    if (disabled || isEmpty(d) || tooLong) return;
     if (uploading) return onProblem("Still uploading. One moment.");
     if (failed) return onProblem("Remove the file that failed, then send.");
     const sent: Draft = { ...d, text: d.text.trim() };
@@ -155,7 +174,9 @@ export function Composer({ channelId, label, disabled, token, roster, mayPingAll
         </ul>
       )}
       {disabled && <p className="composer-note muted small">{label}</p>}
-      <div className="composer-row">
+      {tooLong ? <p className="composer-note small error" role="alert">{left < 0 ? `${-left} ${left === -1 ? "word" : "words"} too long: ` : "Too long: "}{tooLong}</p>
+        : left <= 100 && <p className="composer-note small muted">{left} {left === 1 ? "word" : "words"} left</p>}
+      <div className={tall ? "composer-row tall" : "composer-row"}>
         <div className="composer-more">
           <button ref={plus} className={more ? "composer-btn open" : "composer-btn"} title="Add to your message" aria-label="Add to your message" aria-haspopup="menu" aria-expanded={more} disabled={disabled} onClick={() => setMore((v) => !v)}><IconPlus /></button>
           {more && !disabled && (
@@ -173,9 +194,8 @@ export function Composer({ channelId, label, disabled, token, roster, mayPingAll
           onChange={(e) => { setText(e.target.value, e.target.selectionStart); if (e.target.value) onTyping(); }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)} onKeyDown={onKey}
           onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); addFiles(e.clipboardData.files); } }} />
-        {over > -200 && <span className={over > 0 ? "count error" : "count muted"}>{-over}</span>}
         <button className="composer-btn" title="Emoji" aria-label="Emoji" disabled={disabled} onClick={() => setEmoji(true)}><IconSmile /></button>
-        <button className="button" onClick={submit} disabled={disabled || over > 0}>Send</button>
+        <button className="button send" aria-label="Send" onClick={submit} disabled={disabled || !!tooLong}><span>Send</span><IconSend /></button>
       </div>
       {emoji && <EmojiPicker className="above" onClose={() => setEmoji(false)} onPick={(c) => { setEmoji(false); insert(c); }}
         onSticker={(s) => { setEmoji(false); if (onSticker(s, d)) { Object.assign(d, { reply: null, replyPing: true }); redraw(); } }} />}

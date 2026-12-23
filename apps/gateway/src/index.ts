@@ -3,12 +3,12 @@ import { WebSocketServer, WebSocket } from "ws";
 import { and, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
   db, client, attachments, auditLog, blockedWords, channels, eventReplies, events, memberships, messageReactions, messages, nestEmojis, polls, pollVotes, readStates, sessions as signIns, users, workspaces,
-  groupReactions, loadAccess, loadMessage, loadMessages, loadPoll, notifyPeople, threadSummary, type Access
+  groupReactions, loadAccess, loadMessage, loadMessages, loadPoll, notifyPeople, peopleToNotify, threadSummary, type Access
 } from "@sparrow/db";
 import { tokenSecret, verifyToken } from "@sparrow/shared/token";
 import type { AutoMod, BusEvent, ClientMessage, PresenceEntry, PresenceStatus, ServerMessage } from "@sparrow/shared";
 import {
-  BUS_CHANNEL, MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, MAX_POLL_QUESTION, PRESENCE_STATUSES,
+  BUS_CHANNEL, MAX_ATTACHMENTS, MAX_POLL_QUESTION, isAviaryStaff, isPremium, messageTooLong, PRESENCE_STATUSES,
   SpamGuard, canPostIn, canViewChannel, cleanAutoMod, cleanPoll, containsBlockedWord, customEmojiName, hasLink, hasPerm, isEmoji, isShouting, joinMessage, parseMentions, stickerLabel
 } from "@sparrow/shared";
 
@@ -37,6 +37,8 @@ interface Session {
   status: PresenceStatus;
   customStatus: string | null;
   idle: boolean;
+  focused: boolean; // Sparrow is in front of them on this device
+  heard: number; // when this device last sent anything
   channelId: string | null;
 }
 type Channel = typeof channels.$inferSelect;
@@ -90,6 +92,10 @@ function toNest(nest: string, msg: ServerMessage) { for (const s of sessions.val
 function toChannel(channelId: string, msg: ServerMessage, except?: WebSocket) {
   for (const s of sessions.values()) if (s.channelId === channelId && s.socket !== except) send(s.socket, msg);
 }
+
+// Reading a channel on one device keeps the others quiet about it. A phone that
+// drops off without saying so stops counting after two missed check-ins.
+const isReading = (userId: string, channelId: string) => [...sessions.values()].some((s) => s.userId === userId && s.channelId === channelId && s.focused && !s.idle && Date.now() - s.heard < 60_000);
 
 // ---------- presence ----------
 // A person with several devices is as present as their most active one.
@@ -185,14 +191,16 @@ async function deliver(channel: Channel, messageId: string, author: Session, men
   const message = await loadMessage(messageId, SECRET);
   if (!message) return;
   const preview = (message.content || stickerLabel(message.sticker?.name) || message.attachments?.[0]?.filename || "").slice(0, 120);
+  const wanted = await peopleToNotify(channel, author.userId, mentioned).catch((err) => { console.error("[sparrow] could not work out who to notify", err); return mentioned; });
   for (const s of sessions.values()) {
     if (!canSee(s, channel)) continue;
+    const notify = wanted.has(s.userId);
     const reply = s.socket === author.socket && nonce ? { nonce } : null; // the sender always hears back, wherever they are looking
-    if (s.channelId === channel.id || reply) send(s.socket, { type: "message.new", message, ...reply });
-    else if (s.userId !== author.userId) send(s.socket, { type: "channel.activity", nestId: channel.workspaceId, channelId: channel.id, mention: mentioned.has(s.userId), authorId: author.userId, authorName: message.authorName, preview });
+    if (s.channelId === channel.id || reply) send(s.socket, { type: "message.new", message, ...reply, ...(notify ? { notify } : {}) });
+    else if (s.userId !== author.userId) send(s.socket, { type: "channel.activity", nestId: channel.workspaceId, channelId: channel.id, mention: mentioned.has(s.userId), notify, ...(message.system ? { system: true } : {}), authorId: author.userId, authorName: message.authorName, preview });
   }
   // Not waited for: a slow push service must not hold up the chat.
-  void notifyPeople([...mentioned], { title: `${message.authorName} in #${channel.name}`, body: preview || "Sent a file", tag: channel.id, nestId: channel.workspaceId, channelId: channel.id }, { authorId: author.userId });
+  void notifyPeople([...wanted].filter((id) => mentioned.has(id) || !isReading(id, channel.id)), { title: message.system ? `New member: ${message.authorName}` : `${message.authorName} in #${channel.name}`, body: preview || "Sent a file", tag: channel.id, nestId: channel.workspaceId, channelId: channel.id }, { authorId: author.userId });
   if (channel.parentId && channel.parentMessageId) {
     const thread = await threadSummary(channel.parentMessageId);
     if (thread) toChannel(channel.parentId, { type: "message.thread", channelId: channel.parentId, messageId: channel.parentMessageId, thread });
@@ -222,6 +230,14 @@ async function resolvePings(session: Session, channel: Channel, content: string,
   return { ids, pingsAll: everyone || here };
 }
 
+// Most messages fit the free limit, so who has Songbird is only looked up for the rest.
+async function tooLong(session: Session, content: string, before?: string): Promise<string | null> {
+  const problem = messageTooLong(content, false, before);
+  if (!problem) return null;
+  const [u] = await db.select({ premiumUntil: users.premiumUntil, paidUntil: users.paidUntil, appRole: users.appRole }).from(users).where(eq(users.id, session.userId));
+  return u && (isPremium(u) || isAviaryStaff(u.appRole)) ? messageTooLong(content, true, before) : problem;
+}
+
 async function handleSend(session: Session, msg: Extract<ClientMessage, { type: "message.send" }>): Promise<void> {
   const nonce = typeof msg.nonce === "string" ? msg.nonce.slice(0, 64) : undefined;
   const refuse = (reason: string) => send(session.socket, { type: "error", reason, ...(nonce ? { nonce } : {}) });
@@ -230,7 +246,8 @@ async function handleSend(session: Session, msg: Extract<ClientMessage, { type: 
   const fileIds = [...new Set(Array.isArray(msg.attachmentIds) ? msg.attachmentIds.filter((x) => typeof x === "string" && UUID.test(x)) : [])];
   const stickerId = typeof msg.stickerId === "string" && UUID.test(msg.stickerId) ? msg.stickerId : null;
   if (!content && ((!fileIds.length && !stickerId) || msg.poll)) return refuse("write something first");
-  if (content.length > MAX_MESSAGE_LENGTH) return refuse(`messages can be up to ${MAX_MESSAGE_LENGTH} characters`);
+  const long = await tooLong(session, content);
+  if (long) return refuse(long);
   const poll = msg.poll === undefined ? null : cleanPoll(msg.poll);
   if (typeof poll === "string") return refuse(poll);
   if (poll && content.length > MAX_POLL_QUESTION) return refuse(`a poll's question can be up to ${MAX_POLL_QUESTION} characters`);
@@ -337,6 +354,9 @@ async function handle(session: Session, msg: ClientMessage): Promise<void> {
       if (session.idle === !!msg.idle) return;
       session.idle = !!msg.idle;
       return broadcastPresence();
+    case "presence.focus":
+      session.focused = !!msg.focused;
+      return;
     case "presence.set": {
       if (!PRESENCE_STATUSES.includes(msg.status)) return;
       const customStatus = typeof msg.customStatus === "string" ? msg.customStatus.trim().slice(0, 80) || null : null;
@@ -357,7 +377,8 @@ async function handle(session: Session, msg: ClientMessage): Promise<void> {
       const found = await visibleMessage(session, msg.messageId);
       if (!content || !found) return;
       if (found.message.authorId !== session.userId || found.message.system) return refuse("you can only edit your own messages");
-      if (content.length > MAX_MESSAGE_LENGTH) return refuse(`messages can be up to ${MAX_MESSAGE_LENGTH} characters`);
+      const long = await tooLong(session, content, found.message.content);
+      if (long) return refuse(long);
       if (!mayPost(session, found.channel)) return refuse("you can no longer post in this channel");
       const block = await postingBlock(session, found.channel.workspaceId);
       if (block) return refuse(block);
@@ -520,7 +541,7 @@ async function authenticate(socket: WebSocket, token: unknown): Promise<void> {
   if (u.banned) return fail("this account has been suspended");
   const nests = new Map((await loadAccess({ userIds: [u.id] })).map((n) => [n.workspaceId, n]));
   const status = PRESENCE_STATUSES.includes(u.status as PresenceStatus) ? (u.status as PresenceStatus) : "online";
-  const session: Session = { socket, signIn: signIn.id, userId: u.id, displayName: u.displayName, nests, status, customStatus: u.customStatus, idle: false, channelId: null };
+  const session: Session = { socket, signIn: signIn.id, userId: u.id, displayName: u.displayName, nests, status, customStatus: u.customStatus, idle: false, focused: false, heard: Date.now(), channelId: null };
   if (socket.readyState !== WebSocket.OPEN) return;
   sessions.set(socket, session);
   // Something may have changed while that was loading and this session was not listed yet.
@@ -538,7 +559,7 @@ const http = createServer((req, res) => {
   const ok = req.url === "/health";
   res.writeHead(ok ? 200 : 426, { "content-type": "application/json" }).end(JSON.stringify(ok ? { ok: true, service: "gateway" } : { error: "connect with a websocket" }));
 });
-export const wss = new WebSocketServer({ server: http, maxPayload: 64 * 1024 });
+export const wss = new WebSocketServer({ server: http, maxPayload: 160 * 1024 });
 wss.on("close", () => http.close());
 http.listen(PORT, "0.0.0.0");
 
@@ -555,6 +576,7 @@ wss.on("connection", (socket) => {
         if (msg.type === "auth") return await authenticate(socket, msg.token);
         const session = sessions.get(socket);
         if (!session) return send(socket, { type: "error", reason: "not authenticated" });
+        session.heard = Date.now();
         await handle(session, msg);
       } catch (err) {
         console.error("[sparrow] message handler error", err);

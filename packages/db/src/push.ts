@@ -64,6 +64,7 @@ const statements = [
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_enabled boolean NOT NULL DEFAULT false`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_secret text`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_enrolled_at timestamptz`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS mfa_skips integer NOT NULL DEFAULT 0`,
   `CREATE TABLE IF NOT EXISTS mfa_recovery_codes (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -294,6 +295,13 @@ const statements = [
     user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     muted_until timestamptz NOT NULL,
     PRIMARY KEY (workspace_id, user_id)
+  )`,
+  `ALTER TABLE memberships ADD COLUMN IF NOT EXISTS notify text`,
+  `CREATE TABLE IF NOT EXISTS channel_notify (
+    channel_id uuid NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    level text NOT NULL,
+    PRIMARY KEY (channel_id, user_id)
   )`,
   // Email addresses are kept in lowercase. Two accounts that differ only by
   // capitals are both left alone, and then the index is skipped until one is gone.

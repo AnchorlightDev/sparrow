@@ -12,6 +12,7 @@ export const users = pgTable("users", {
   mfaEnabled: boolean("mfa_enabled").notNull().default(false),
   mfaSecret: text("mfa_secret"),
   mfaEnrolledAt: timestamp("mfa_enrolled_at", { withTimezone: true }),
+  mfaSkips: integer("mfa_skips").notNull().default(0), // times they chose to set it up later
   // App-wide: a suspended account cannot sign in, a muted one cannot post anywhere.
   // Bans and mutes inside one nest live on memberships.
   banned: boolean("banned").notNull().default(false),
@@ -80,6 +81,7 @@ export const memberships = pgTable("memberships", {
   mutedUntil: timestamp("muted_until", { withTimezone: true }),
   rulesAcceptedAt: timestamp("rules_accepted_at", { withTimezone: true }),
   welcomedAt: timestamp("welcomed_at", { withTimezone: true }),
+  notify: text("notify"), // "all" | "mentions" | "none", null = not chosen yet
   joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow()
 }, (t) => ({ pk: primaryKey({ columns: [t.workspaceId, t.userId] }) }));
 
@@ -299,6 +301,13 @@ export const readStates = pgTable("read_states", {
   lastReadAt: timestamp("last_read_at", { withTimezone: true }),
   mentionCount: integer("mention_count").notNull().default(0)
 }, (t) => ({ pk: primaryKey({ columns: [t.userId, t.channelId] }) }));
+
+// What someone chose to hear about in one channel, when it differs from the nest.
+export const channelNotify = pgTable("channel_notify", {
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  channelId: uuid("channel_id").notNull().references(() => channels.id, { onDelete: "cascade" }),
+  level: text("level").notNull()
+}, (t) => ({ pk: primaryKey({ columns: [t.channelId, t.userId] }) }));
 
 export const auditLog = pgTable("audit_log", {
   id: uuid("id").primaryKey().defaultRandom(),

@@ -13,7 +13,7 @@ export const env = {
   // Email (Resend). Empty key = dev mode, links are logged instead of sent.
   RESEND_API_KEY: process.env.RESEND_API_KEY ?? "",
   EMAIL_FROM: process.env.EMAIL_FROM ?? "onboarding@resend.dev",
-  // Paying for Premium (Stripe). All three are needed, or Premium is not on sale.
+  // Paying for Songbird (Stripe). All three are needed, or Songbird is not on sale.
   STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY ?? "",
   STRIPE_WEBHOOK_SECRET: process.env.STRIPE_WEBHOOK_SECRET ?? "",
   STRIPE_PRICE_ID: process.env.STRIPE_PRICE_ID ?? "",

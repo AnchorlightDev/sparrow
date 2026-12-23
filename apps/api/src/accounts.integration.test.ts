@@ -145,6 +145,45 @@ const half = async (email: string) => (await call("POST", "/auth/login", { email
       expect((await verify(t, "email", "111222")).status).toBe(400);
       expect((await verify(t, "email", { a: 1 })).status).toBe(400);
     });
+    it("can be set up with emailed codes alone, by someone with no authenticator app", async () => {
+      const reg = (await register({ email: "phone@t.co", username: "phone" })).json, mfaToken = reg.mfaToken, id = reg.user.id;
+      const { secret } = (await call("POST", "/auth/mfa/setup", { mfaToken })).json; // looked at the app way first
+      const enable = (code: unknown, method = "email") => call("POST", "/auth/mfa/enable", { mfaToken, method, code });
+      const emailed = (code: string) => m.db.insert(m.mfaEmailCodes).values({ userId: id, codeHash: sha256(code), expiresAt: new Date(Date.now() + 60_000) });
+      await emailed("111222");
+      expect((await enable("999999")).status).toBe(400);
+      const done = await enable("111 222");
+      expect([done.status, done.json.user.emailVerified, done.json.recoveryCodes.length]).toEqual([200, true, 10]);
+      expect((await call("GET", "/me", undefined, done.json.token)).json.user.emailVerified).toBe(true);
+      const login = (await call("POST", "/auth/login", { email: "phone@t.co", password: PASSWORD })).json;
+      expect(login).toMatchObject({ mfaRequired: true, methods: ["email", "recovery"] });
+      expect((await verify(login.mfaToken, "totp", totpCode(secret))).status).toBe(400); // that key was never finished
+      expect((await verify(login.mfaToken, "email", "111222")).status).toBe(400); // already used to set up
+      await emailed("333444");
+      expect((await verify(login.mfaToken, "email", "333444")).status).toBe(200);
+    });
+    it("can be put off 3 times, and not by people who run the app", async () => {
+      const reg = (await register({ email: "later@t.co", username: "later" })).json;
+      const later = (mfaToken: string) => call("POST", "/auth/mfa/later", { mfaToken });
+      const login = async () => (await call("POST", "/auth/login", { email: "later@t.co", password: PASSWORD })).json;
+      expect(reg.laterLeft).toBe(3);
+      const first = await later(reg.mfaToken);
+      expect((await call("GET", "/me", undefined, first.json.token)).status).toBe(200);
+      expect((await login()).laterLeft).toBe(2);
+      const rush = await Promise.all(Array.from({ length: 4 }, () => later(reg.mfaToken)));
+      expect(rush.map((r) => r.status).sort()).toEqual([200, 200, 403, 403]);
+      expect(await login()).toMatchObject({ enrollRequired: true, laterLeft: 0 });
+      expect((await later("junk")).status).toBe(401);
+      expect((await later((await member("ready")).mfaToken)).status).toBe(400); // cannot be used to get round two-factor
+      const boss = (await call("POST", "/auth/login", { email: "founder@t.co", password: PASSWORD })).json;
+      expect([boss.laterLeft, (await later(boss.mfaToken)).status]).toEqual([0, 403]);
+    });
+    it("limits guesses while setting up", async () => {
+      const { mfaToken } = (await register({ email: "slow@t.co", username: "slow_1" })).json;
+      const tries = [];
+      for (let i = 0; i < 6; i++) tries.push((await call("POST", "/auth/mfa/enable", { mfaToken, method: "email", code: "000000" })).status);
+      expect(tries).toEqual([400, 400, 400, 400, 400, 429]);
+    });
     it("stops someone who keeps guessing, and only for that account", async () => {
       const p = await member("guess"), other = await member("other"), t = await half("guess@t.co");
       const guesses = await Promise.all(Array.from({ length: 8 }, () => verify(t, "totp", "000000x")));

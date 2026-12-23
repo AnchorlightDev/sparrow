@@ -74,7 +74,7 @@ export function AddNest({ token, code: startCode, canCreate, profile, onDone, on
   if (starting && needsPremium) {
     return (
       <Modal title="Start another nest" onClose={onClose}>
-        <p>You already have your free nest. With Premium you can own up to 10.</p>
+        <p>You already have your free nest. With Songbird you can own up to 10.</p>
         <PremiumBox token={token} profile={profile} />
         <button className="link center" onClick={() => setStarting(false)}>Back</button>
       </Modal>

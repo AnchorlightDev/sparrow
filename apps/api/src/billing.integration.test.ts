@@ -41,7 +41,7 @@ const hook = async (customer: string, o: { secret?: string; at?: number; sent?: 
 const row = async (who: string) => (await m.db.select().from(m.users).where(eq(m.users.id, id[who]!)))[0];
 const mine = async (who: string) => (await call("GET", "/me", who)).json.profile;
 
-(RUN ? describe : describe.skip)("paying for Premium", () => {
+(RUN ? describe : describe.skip)("paying for Songbird", () => {
   beforeAll(async () => {
     const { PGlite } = await import("@electric-sql/pglite");
     const { PGLiteSocketServer } = await import("@electric-sql/pglite-socket");
@@ -154,7 +154,7 @@ const mine = async (who: string) => (await call("GET", "/me", who)).json.profile
     await m.db.delete(m.workspaces).where(eq(m.workspaces.id, id2));
   });
 
-  it("gives everyone one nest, and more with Premium", async () => {
+  it("gives everyone one nest, and more with Songbird", async () => {
     await m.db.update(m.users).set({ paidUntil: null, paidStatus: null, premiumUntil: null });
     const start = (who: string, name = "Nest") => call("POST", "/nests", who, { name });
     const needs = async (who: string) => (await call("GET", "/nests", who)).json.needsPremium;
@@ -162,7 +162,7 @@ const mine = async (who: string) => (await call("GET", "/me", who)).json.profile
     // Two at once still only make one.
     const both = await Promise.all([start("bob", "One"), start("bob", "Two")]);
     expect(both.map((r) => r.status).sort()).toEqual([200, 403]);
-    expect(both.find((r) => r.status === 403)!.json.error).toMatch(/Premium/);
+    expect(both.find((r) => r.status === 403)!.json.error).toMatch(/Songbird/);
     expect(await needs("bob")).toBe(true);
     // Nor can a nest be handed to someone who has theirs.
     const adas = (await start("ada")).json.nest.id;
@@ -176,7 +176,7 @@ const mine = async (who: string) => (await call("GET", "/me", who)).json.profile
     expect((await start("bob")).json.error).toMatch(/up to 10/);
     await m.db.update(m.users).set({ paidUntil: new Date(Date.now() - 1e9), paidStatus: null }).where(eq(m.users.id, id.bob));
     expect((await call("GET", "/nests", "bob")).json.nests.filter((n: any) => n.owner)).toHaveLength(10);
-    expect((await start("bob")).json.error).toMatch(/Premium/);
+    expect((await start("bob")).json.error).toMatch(/Songbird/);
     for (let n = 0; n < 2; n++) expect((await start("boss")).status).toBe(200); // Aviary staff have no limit
   });
 

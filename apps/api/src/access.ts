@@ -19,14 +19,7 @@ export const query = (req: FastifyRequest) => (req.query ?? {}) as Record<string
 export const body = (req: FastifyRequest) => (req.body ?? {}) as Record<string, unknown>;
 export const cleanText = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) || null : null);
 
-// Premium lasts until the later of what a keeper gave and what was paid for.
-// Paid time gets a day extra, so a renewal has time to come through.
-export function premiumEnds(u: { premiumUntil: Date | null; paidUntil: Date | null }): Date | null {
-  const given = u.premiumUntil && u.premiumUntil.getTime() > Date.now() ? u.premiumUntil : null;
-  const paid = u.paidUntil && u.paidUntil.getTime() + 86_400_000 > Date.now() ? u.paidUntil : null;
-  return given && paid ? (given > paid ? given : paid) : given ?? paid;
-}
-export const isPremium = (u: { premiumUntil: Date | null; paidUntil: Date | null }) => !!premiumEnds(u);
+export { isPremium, premiumEnds } from "@sparrow/shared";
 
 export async function requireAuth(req: FastifyRequest, reply: FastifyReply): Promise<void> {
   const header = req.headers.authorization;

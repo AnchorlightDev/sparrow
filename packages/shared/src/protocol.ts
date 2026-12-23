@@ -53,7 +53,6 @@ export interface ChatMessage {
 export type PresenceStatus = "online" | "idle" | "dnd" | "invisible";
 export const PRESENCE_STATUSES: PresenceStatus[] = ["online", "idle", "dnd", "invisible"];
 
-export const MAX_MESSAGE_LENGTH = 4000;
 export const MAX_NEST_NAME = 30;
 export const MAX_DISPLAY_NAME = 50;
 export const MAX_ROLE_NAME = 40;
@@ -83,6 +82,7 @@ export type ClientMessage =
   | { type: "typing"; channelId: string }
   | { type: "presence.set"; status: PresenceStatus; customStatus: string | null }
   | { type: "presence.idle"; idle: boolean }
+  | { type: "presence.focus"; focused: boolean } // whether Sparrow is in front of them on this device
   | { type: "presence.ping" };
 
 // Messages sent from the gateway down to clients.
@@ -90,14 +90,14 @@ export type ServerMessage =
   | { type: "auth.ok"; userId: string; displayName: string; status: PresenceStatus; customStatus: string | null }
   | { type: "auth.error"; reason: string }
   | { type: "history"; channelId: string; messages: ChatMessage[]; hasMore: boolean; lastReadAt: string | null }
-  | { type: "message.new"; message: ChatMessage; nonce?: string }
+  | { type: "message.new"; message: ChatMessage; nonce?: string; notify?: boolean } // notify: they asked to be told about it
   | { type: "message.edited"; channelId: string; messageId: string; content: string; editedAt: string }
   | { type: "message.reactions"; channelId: string; messageId: string; reactions: ReactionCount[] }
   | { type: "message.poll"; channelId: string; messageId: string; poll: Poll }
   | { type: "message.pinned"; channelId: string; messageId: string; pinned: boolean }
   | { type: "message.deleted"; channelId: string; messageId: string }
   | { type: "message.thread"; channelId: string; messageId: string; thread: ThreadSummary }
-  | { type: "channel.activity"; nestId: string; channelId: string; mention: boolean; authorId: string; authorName: string; preview: string }
+  | { type: "channel.activity"; nestId: string; channelId: string; mention: boolean; notify?: boolean; system?: boolean; authorId: string; authorName: string; preview: string }
   | { type: "channel.acked"; channelId: string }
   | { type: "channels.changed" }
   | { type: "nests.changed" } // joined, left, removed, renamed or closed
