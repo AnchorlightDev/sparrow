@@ -6,6 +6,7 @@ import { pushTest, listEmojis, listEvents, type EmojiList, register, login, getM
 import { Composer, clearDrafts, draftFor, type Draft } from "./Composer";
 import { MessageList } from "./MessageList";
 import { CategoryDialog, CreateChannel } from "./Channels";
+import { deviceZone, zoneGroups, zoneLabel } from "./timezones";
 import { AuditLog, AutoModSettings, ChannelSettings, Devices, MemberPanel, PinsPopover, QuickSwitcher, SearchDialog, StatusPicker, ThreadDialog, WarningList, WarningNotice, errorText } from "./Panels";
 import { Ask, Aviary, type Question } from "./Aviary";
 import { AddNest, InviteDialog, NestRail, NestSettings, NoNest } from "./Nests";
@@ -165,7 +166,7 @@ function MfaFlow({ stage, mfaToken, email, onComplete, onBack }: {
         <label className="field">
           <span>6-digit code from your app</span>
           <input className="input" inputMode="numeric" autoComplete="one-time-code" value={code}
-            onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === "Enter" && enable()} placeholder="123456" />
+            onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === "Enter" && enable()} />
         </label>
         <button className="button block" onClick={enable} disabled={busy || !setup}>{busy ? "Please wait..." : "Verify and finish"}</button>
         {err && <p className="error small">{err}</p>}
@@ -183,8 +184,7 @@ function MfaFlow({ stage, mfaToken, email, onComplete, onBack }: {
       <label className="field">
         <span>{method === "recovery" ? "Recovery code" : "Code"}</span>
         <input className="input" inputMode={method === "recovery" ? "text" : "numeric"} autoComplete="one-time-code" value={code}
-          onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === "Enter" && verify()}
-          placeholder={method === "recovery" ? "ABCDE-FGHIJ" : "123456"} />
+          onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === "Enter" && verify()} />
       </label>
       <button className="button block" onClick={verify} disabled={busy}>{busy ? "Please wait..." : "Verify"}</button>
       {err && <p className="error small">{err}</p>}
@@ -442,13 +442,13 @@ function ResetScreen({ token }: { token: string }) {
               <h2 className="auth-title">Choose a new password</h2>
               <p className="auth-lede">Enter a new password for your account.</p>
               <label className="field">
-                <span>New password</span>
-                <input className="input" type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="At least 8 characters" />
+                <span>New password (at least 8 characters)</span>
+                <input className="input" type="password" value={pw} onChange={(e) => setPw(e.target.value)} />
               </label>
               <label className="field">
                 <span>Confirm password</span>
                 <input className="input" type="password" value={pw2} onChange={(e) => setPw2(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && submit()} placeholder="Repeat password" />
+                  onKeyDown={(e) => e.key === "Enter" && submit()} />
               </label>
               <button className="button block" onClick={submit} disabled={busy}>{busy ? "Please wait..." : "Reset password"}</button>
               {err && <p className="error small">{err}</p>}
@@ -616,7 +616,7 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
             {editingRole && (
               <div className="role-editor">
                 <h4 className="stats-h">{editingRole.id ? "Edit role" : "New role"}</h4>
-                <label className="field"><span>Name</span><input className="input" value={editingRole.label} disabled={editingRole.isSystem} onChange={(e) => setEditingRole({ ...editingRole, label: e.target.value })} placeholder="e.g. Helper" /></label>
+                <label className="field"><span>Name</span><input className="input" value={editingRole.label} disabled={editingRole.isSystem} onChange={(e) => setEditingRole({ ...editingRole, label: e.target.value })} /></label>
                 <div className="role-editor-row">
                   <label className="field role-color-field"><span>Colour</span><input className="input role-color" type="color" value={editingRole.color} onChange={(e) => setEditingRole({ ...editingRole, color: e.target.value })} /></label>
                   <label className="field"><span>Rank</span><input className="input" type="number" min={0} max={99} value={editingRole.rank} disabled={editingRole.isSystem} onChange={(e) => setEditingRole({ ...editingRole, rank: Number(e.target.value) })} /></label>
@@ -666,10 +666,10 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
             <AutoModSettings token={token} />
             <h4 className="stats-h">Blocked words</h4>
             <p className="muted small">Messages containing these words are blocked in this nest. Whole-word, case-insensitive.</p>
-            <div className="inline">
-              <input className="input" placeholder="add a word" value={newWord} onChange={(e) => setNewWord(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addW()} />
+            <div className="field"><label htmlFor="sp-new-word">Word to block</label><div className="inline">
+              <input id="sp-new-word" className="input" value={newWord} onChange={(e) => setNewWord(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addW()} />
               <button className="button" onClick={addW}>Add</button>
-            </div>
+            </div></div>
             {words.length === 0 ? <p className="muted small">No blocked words yet.</p> : (
               <ul className="word-list">
                 {words.map((w) => (<li key={w.id}><span>{w.word}</span><button className="msg-act danger" onClick={() => removeW(w.id)}>Remove</button></li>))}
@@ -682,7 +682,7 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
         {tab === "rules" && (
           <div className="filter-tab">
             <p className="muted small">Members must agree to these rules before they can post. Saving changes asks everyone to agree again. Leave blank to turn the gate off.</p>
-            <textarea className="input bio-input" rows={10} value={rulesDraft} onChange={(e) => setRulesDraft(e.target.value)} placeholder="Write the rules of your nest here." />
+            <label className="field"><span>Rules of this nest</span><textarea className="input bio-input" rows={10} value={rulesDraft} onChange={(e) => setRulesDraft(e.target.value)} /></label>
             <button className="button" onClick={async () => { try { await setRules(token, rulesDraft); setMsg("Rules saved."); } catch (e) { setMsg(errorText(e, "Could not save")); } }}>Save rules</button>
           </div>
         )}
@@ -1383,7 +1383,7 @@ export function App() {
     setSDisplay(user?.displayName ?? "");
     setSUsername(user?.username ?? "");
     setSBio(profile.bio ?? "");
-    setSTz(profile.timezone ?? "");
+    setSTz(profile.timezone ?? deviceZone()); // "" means they chose not to show one
     setSettingsMsg("");
     setSettingsErr("");
     setShowSettings(true);
@@ -1410,7 +1410,7 @@ export function App() {
   async function saveProfile() {
     setSettingsMsg(""); setSettingsErr("");
     try {
-      const { profile: next } = await updateProfile(tokenRef.current, { bio: sBio.trim() || null, timezone: sTz.trim() || null });
+      const { profile: next } = await updateProfile(tokenRef.current, { bio: sBio.trim() || null, timezone: sTz });
       setProfile((p) => ({ ...p, ...next }));
       setSettingsMsg("Profile saved.");
     } catch (err) { setSettingsErr(errorText(err, "Could not update")); }
@@ -1649,7 +1649,7 @@ export function App() {
                     <label className="field">
                       <span>Email</span>
                       <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-                        onKeyDown={(e) => e.key === "Enter" && submitForgot()} placeholder="you@example.com" />
+                        onKeyDown={(e) => e.key === "Enter" && submitForgot()} />
                     </label>
                     <button className="button block" onClick={submitForgot} disabled={busy}>{busy ? "Please wait..." : "Send reset link"}</button>
                     {error && <p className="error small">{error}</p>}
@@ -1663,24 +1663,24 @@ export function App() {
                 <p className="auth-lede">{mode === "register" ? "Join your community on Sparrow." : "Log in to your community."}</p>
                 <label className="field">
                   <span>Email</span>
-                  <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+                  <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
                 </label>
                 {mode === "register" && (
                   <>
                     <label className="field">
-                      <span>Username</span>
-                      <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="your unique handle" />
+                      <span>Username (yours alone, for mentions)</span>
+                      <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} />
                     </label>
                     <label className="field">
-                      <span>Display name <span className="muted">(optional)</span></span>
-                      <input className="input" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="How others see you" />
+                      <span>Display name, how others see you <span className="muted">(optional)</span></span>
+                      <input className="input" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
                     </label>
                   </>
                 )}
                 <label className="field">
                   <span>Password</span>
                   <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && submitAuth()} placeholder="Your password" />
+                    onKeyDown={(e) => e.key === "Enter" && submitAuth()} />
                 </label>
                 <button className="button block" onClick={submitAuth} disabled={busy}>
                   {busy ? "Please wait..." : mode === "register" ? "Create account" : "Log in"}
@@ -1867,7 +1867,7 @@ export function App() {
           </div>
         )}
         {active && <Composer key={`${active}:${composerKey}`} channelId={active} token={tokenRef.current} roster={roster} mayPingAll={can("mention_everyone")} disabled={!canPost}
-          placeholder={canPost ? `Message ${channelTitle}` : !user?.emailVerified ? "Verify your email to start chatting" : isAnnouncement ? "Only some people can post announcements" : "Your role cannot post in this channel"}
+          label={canPost ? `Message ${channelTitle}` : !user?.emailVerified ? "Verify your email to start chatting" : isAnnouncement ? "Only some people can post announcements" : "Your role cannot post in this channel"}
           onSend={sendMessage} onSticker={sendSticker} onPoll={() => setPollDraft({ channelId: active, form: newPoll() })} onTyping={typingNow} onProblem={setToast}
           onEditLast={() => { const last = [...messages].reverse().find((m) => m.authorId === user?.id && !m.system && !m.sticker && !m.poll); if (last) setEditingId(last.id); }} />}
         </NestEmojis.Provider>
@@ -1942,12 +1942,17 @@ export function App() {
               <p className="muted small">Changeable once every 30 days. When you change it, your old username is locked for 30 days.</p>
             </label>
             <label className="field">
-              <span>Timezone</span>
-              <input className="input" value={sTz} onChange={(e) => setSTz(e.target.value)} placeholder="e.g. Australia/Sydney" />
+              <span>Time zone, shown on your profile</span>
+              <select className="input" value={sTz} onChange={(e) => setSTz(e.target.value)}>
+                <option value="">Do not show</option>
+                <optgroup label="This device"><option value={deviceZone()}>{zoneLabel(deviceZone())}</option></optgroup>
+                {sTz && sTz !== deviceZone() && !zoneGroups().some((g) => g.zones.some((z) => z.zone === sTz)) && <option value={sTz}>{zoneLabel(sTz)}</option>}
+                {zoneGroups().map((g) => <optgroup key={g.region} label={g.region}>{g.zones.filter((z) => z.zone !== deviceZone()).map((z) => <option key={z.zone} value={z.zone}>{z.label}</option>)}</optgroup>)}
+              </select>
             </label>
             <label className="field">
-              <span>About you</span>
-              <textarea className="input bio-input" value={sBio} onChange={(e) => setSBio(e.target.value)} maxLength={300} rows={3} placeholder="A short bio (up to 300 characters)" />
+              <span className="field-top">About you<span className="field-count">{sBio.length}/300</span></span>
+              <textarea className="input bio-input" value={sBio} onChange={(e) => setSBio(e.target.value)} maxLength={300} rows={3} />
             </label>
             <button className="button block" onClick={saveProfile}>Save profile</button>
             {settingsMsg && <p className="small">{settingsMsg}</p>}

@@ -136,6 +136,8 @@ function inject(method: string, url: string, token?: string, body?: unknown) {
     const prof = JSON.parse(pub.body).profile;
     expect(prof.timezone).toBe("Australia/Sydney");
     expect(prof.displayName).toBe("V");
+    // Choosing not to show a time zone is remembered, unlike never having chosen.
+    expect(JSON.parse((await inject("PATCH", "/me/profile", tok(v.id, "member"), { timezone: "" })).body).profile).toEqual({ bio: "hi there", timezone: "" });
   });
   it("blocks a profile update from an unverified member", async () => {
     expect((await inject("PATCH", "/me/profile", tok(ids.member, "member"), { bio: "x" })).statusCode).toBe(403);

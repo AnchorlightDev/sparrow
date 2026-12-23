@@ -296,7 +296,8 @@ app.patch("/me/profile", { preHandler: requireVerified }, async (req, reply) => 
   const clean = (v: unknown, max: number): string | null => (typeof v === "string" ? (v.trim().slice(0, max) || null) : null);
   const set: { bio?: string | null; timezone?: string | null } = {};
   if ("bio" in body) set.bio = clean(body.bio, 300);
-  if ("timezone" in body) set.timezone = clean(body.timezone, 60);
+  // An empty time zone is kept as a choice not to show one, so the app stops suggesting the device's.
+  if ("timezone" in body) set.timezone = body.timezone === "" ? "" : clean(body.timezone, 60);
   if (Object.keys(set).length === 0) return reply.code(400).send({ error: "nothing to update" });
   const [u] = await db.update(users).set(set).where(eq(users.id, user.userId)).returning();
   return { profile: { bio: u!.bio ?? null, timezone: u!.timezone ?? null } };

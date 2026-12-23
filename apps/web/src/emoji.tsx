@@ -24,8 +24,8 @@ export function EmojiPicker({ onPick, onSticker, onClose, className = "" }: { on
       <div className="pop-backdrop" onClick={onClose} />
       <div className={`emoji-pop ${className}`} role="dialog" aria-label="Choose an emoji">
         {onSticker && <div className="emoji-tabs" role="tablist"><button role="tab" aria-selected={!stickers} onClick={() => setStickers(false)}>Emojis</button><button role="tab" aria-selected={stickers} onClick={() => setStickers(true)}>Stickers</button></div>}
-        <input className="input" autoFocus={window.matchMedia("(pointer: fine)").matches} placeholder={stickers ? "Find a sticker" : "Find an emoji"} aria-label={stickers ? "Find a sticker" : "Find an emoji"} value={q} onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Escape") onClose(); if (e.key !== "Enter") return; if (stickers) { if (added[0]) onSticker?.(added[0]); } else if (find && added[0]) onPick(`:${added[0].name}:`); else if (list[0]) onPick(list[0].char); }} />
+        <label className="field"><span>{stickers ? "Find a sticker" : "Find an emoji"}</span><input className="input" autoFocus={window.matchMedia("(pointer: fine)").matches} value={q} onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Escape") onClose(); if (e.key !== "Enter") return; if (stickers) { if (added[0]) onSticker?.(added[0]); } else if (find && added[0]) onPick(`:${added[0].name}:`); else if (list[0]) onPick(list[0].char); }} /></label>
         {stickers ? (
           <div className="sticker-grid">
             {added.map((s) => <button key={s.id} title={s.name} aria-label={s.name} onClick={() => onSticker?.(s)}><img src={fileHref(s.url)} alt="" /></button>)}

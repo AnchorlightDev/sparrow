@@ -62,7 +62,7 @@ function Pages<T>({ list, empty, children }: { list: { rows: T[] | null; more: b
 function Search({ value, label, onChange }: { value: string; label: string; onChange: (v: string) => void }) {
   const [text, setText] = useState(value);
   useEffect(() => { const t = setTimeout(() => onChange(text), 250); return () => clearTimeout(t); }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <input className="input aviary-search" type="search" placeholder={label} aria-label={label} value={text} onChange={(e) => setText(e.target.value)} />;
+  return <label className="field aviary-search"><span>{label}</span><input className="input" type="search" value={text} onChange={(e) => setText(e.target.value)} /></label>;
 }
 const handle = (p: { username: string | null; displayName: string }) => (p.username ? `@${p.username}` : p.displayName);
 
@@ -328,7 +328,7 @@ function Words({ api, stamp, changed }: Shared) {
   return (
     <div className="narrow">
       <p className="muted">Messages containing these words are blocked in every nest. Each nest can add its own on top.</p>
-      <div className="inline"><input className="input" aria-label="Word to block" placeholder="Word to block" value={word} onChange={(e) => setWord(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") add(); }} /><button className="button" onClick={add}>Block</button></div>
+      <div className="field"><label htmlFor="sp-aviary-word">Word to block</label><div className="inline"><input id="sp-aviary-word" className="input" value={word} onChange={(e) => setWord(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") add(); }} /><button className="button" onClick={add}>Block</button></div></div>
       {err && <p className="error small">{err}</p>}
       {words && (words.length ? <ul className="aviary-list tight">{words.map((w) => <li key={w.id}><span className="grow">{w.word}</span><button className="link small danger" onClick={() => void api.removeWord(w.id).then(() => changed("Word allowed again."), fail)}>Remove</button></li>)}</ul> : <p className="muted">No words blocked everywhere yet.</p>)}
     </div>

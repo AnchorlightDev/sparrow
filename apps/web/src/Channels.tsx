@@ -21,7 +21,7 @@ export function CategoryPicker({ categories, value, onChange }: { categories: st
         {!making && value && !categories.includes(value) && <option value={value}>{value}</option>}
         {categories.length < MAX_CATEGORIES && <option value={NEW}>New category...</option>}
       </select>
-      {making && <input className="input" autoFocus aria-label="New category name" placeholder="Name the new category" maxLength={MAX_CATEGORY_NAME} value={value} onChange={(e) => onChange(e.target.value)} />}
+      {making && <><label htmlFor="sp-new-category">New category name</label><input id="sp-new-category" className="input" autoFocus maxLength={MAX_CATEGORY_NAME} value={value} onChange={(e) => onChange(e.target.value)} /></>}
     </div>
   );
 }
@@ -68,7 +68,7 @@ export function CreateChannel({ token, channels, categories, category: start, ca
       </fieldset>
       <div className="field">
         <label htmlFor="sp-channel-name">Name</label>
-        <input id="sp-channel-name" className="input" autoFocus={!onTouch()} placeholder="e.g. prayer-requests" maxLength={MAX_CHANNEL_NAME} autoCapitalize="none" autoComplete="off" value={name}
+        <input id="sp-channel-name" className="input" autoFocus={!onTouch()} maxLength={MAX_CHANNEL_NAME} autoCapitalize="none" autoComplete="off" value={name}
           aria-describedby="sp-channel-hint" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void go(); }} />
         <span id="sp-channel-hint" className={clash || (name.trim() && !clean) ? "error small" : "muted small"} aria-live="polite">{hint}</span>
       </div>
@@ -109,7 +109,7 @@ export function CategoryDialog({ token, category, categories, onDone, onClose }:
       {!category && <p className="muted small">Categories group channels under a heading.</p>}
       <div className="field">
         <label htmlFor="sp-category-name">Name</label>
-        <input id="sp-category-name" className="input" autoFocus={!category || !onTouch()} placeholder="e.g. Community" maxLength={MAX_CATEGORY_NAME} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") save(); }} />
+        <input id="sp-category-name" className="input" autoFocus={!category || !onTouch()} maxLength={MAX_CATEGORY_NAME} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") save(); }} />
         {clash && <span className="error small">There is already a category with that name.</span>}
       </div>
       {category && categories.length > 1 && <div className="order-row"><span className="muted small">Position in the list</span><button className="ghost" disabled={busy || index <= 0} onClick={() => move(-1)}>Move up</button><button className="ghost" disabled={busy || index < 0 || index >= categories.length - 1} onClick={() => move(1)}>Move down</button></div>}

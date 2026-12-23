@@ -79,7 +79,7 @@ function EventForm({ token, event, onSaved, onBack, onClose }: { token: string; 
         <label className="field"><span>Name</span><input className="input" autoFocus required maxLength={100} value={f.title} onChange={(e) => set({ title: e.target.value })} /></label>
         <label className="field"><span>Starts</span><input className="input" type="datetime-local" required value={f.startsAt} onChange={(e) => set({ startsAt: e.target.value })} /></label>
         <label className="field"><span>Ends (optional)</span><input className="input" type="datetime-local" min={f.startsAt} value={f.endsAt} onChange={(e) => set({ endsAt: e.target.value })} /></label>
-        <label className="field"><span>Where (optional)</span><input className="input" maxLength={200} placeholder="A place, a channel or a link" value={f.place} onChange={(e) => set({ place: e.target.value })} /></label>
+        <label className="field"><span>Where: a place, channel or link (optional)</span><input className="input" maxLength={200} value={f.place} onChange={(e) => set({ place: e.target.value })} /></label>
         <label className="field"><span>About (optional)</span><textarea className="input bio-input" maxLength={1000} rows={4} value={f.description} onChange={(e) => set({ description: e.target.value })} /></label>
         <p className="muted small">Times are in your time zone, and everyone sees them in theirs. Anyone who answers Going or Interested is reminded 15 minutes before, if they have Sparrow open.</p>
         {err && <p className="error small">{err}</p>}

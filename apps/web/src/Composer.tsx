@@ -21,8 +21,8 @@ export function draftFor(channelId: string): Draft {
 export function clearDrafts(): void { drafts.clear(); }
 const isEmpty = (d: Draft) => !d.text.trim() && !d.uploads.length;
 
-export function Composer({ channelId, placeholder, disabled, token, roster, mayPingAll, onSend, onSticker, onPoll, onTyping, onEditLast, onProblem }: {
-  channelId: string; placeholder: string; disabled: boolean; token: string; roster: RosterMember[]; mayPingAll: boolean;
+export function Composer({ channelId, label, disabled, token, roster, mayPingAll, onSend, onSticker, onPoll, onTyping, onEditLast, onProblem }: {
+  channelId: string; label: string; disabled: boolean; token: string; roster: RosterMember[]; mayPingAll: boolean;
   onSend: (draft: Draft) => boolean; onSticker: (s: NestEmoji, draft: Draft) => boolean; onPoll: () => void; onTyping: () => void; onEditLast: () => void; onProblem: (text: string) => void;
 }) {
   const [, redraw] = useReducer((n: number) => n + 1, 0);
@@ -157,6 +157,7 @@ export function Composer({ channelId, placeholder, disabled, token, roster, mayP
           ))}
         </ul>
       )}
+      {disabled && <p className="composer-note muted small">{label}</p>}
       <div className="composer-row">
         <div className="composer-more">
           <button ref={plus} className={more ? "composer-btn open" : "composer-btn"} title="Add to your message" aria-label="Add to your message" aria-haspopup="menu" aria-expanded={more} disabled={disabled} onClick={() => setMore((v) => !v)}><IconPlus /></button>
@@ -171,7 +172,7 @@ export function Composer({ channelId, placeholder, disabled, token, roster, mayP
           )}
         </div>
         <input ref={picker} type="file" multiple hidden onChange={(e) => { if (e.target.files) addFiles([...e.target.files]); e.target.value = ""; }} />
-        <textarea ref={box} rows={1} aria-label={placeholder} placeholder={placeholder} disabled={disabled} value={d.text}
+        <textarea ref={box} rows={1} aria-label={label} disabled={disabled} value={d.text}
           onChange={(e) => { setText(e.target.value, e.target.selectionStart); if (e.target.value) onTyping(); }}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)} onKeyDown={onKey}
           onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); addFiles(e.clipboardData.files); } }} />

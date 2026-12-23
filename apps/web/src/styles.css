@@ -4,7 +4,6 @@ body { margin: 0; font-family: var(--sp-font); background: var(--sp-ui-bg); colo
 
 /* ---------- shared controls ---------- */
 .input { width: 100%; padding: 11px 13px; border-radius: var(--sp-radius-sm); border: 1px solid var(--sp-ui-border); background: var(--sp-ui-surface); color: var(--sp-ui-text); font: inherit; }
-.input::placeholder { color: var(--sp-ui-text-muted); }
 .input:focus-visible { outline: 2px solid var(--sp-ui-focus); outline-offset: 2px; }
 .button { padding: 11px 18px; border: 0; border-radius: var(--sp-radius-sm); background: var(--sp-ui-primary); color: var(--sp-ui-on-primary); font: 600 14px var(--sp-font); cursor: pointer; }
 .button:hover { filter: brightness(1.07); }
@@ -576,7 +575,6 @@ img.avatar { object-fit: cover; }
 .composer-row { display: flex; align-items: flex-end; gap: 4px; padding: 5px; border: 1px solid var(--sp-ui-border); border-radius: 12px; background: var(--sp-ui-surface); }
 .composer-row:focus-within { border-color: var(--sp-ui-focus); }
 .composer-row textarea { flex: 1; min-width: 0; padding: 9px 4px; border: 0; outline: 0; resize: none; background: none; color: inherit; font: inherit; font-size: 15px; line-height: 1.4; }
-.composer-row textarea::placeholder { color: var(--sp-ui-text-muted); }
 .composer-btn { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; flex: none; border: 0; border-radius: 8px; background: none; color: var(--sp-ui-text-muted); cursor: pointer; }
 .composer-btn:hover:not(:disabled) { color: var(--sp-ui-text); background: var(--sp-ui-selected); }
 .composer-btn.open { color: var(--sp-ui-text); background: var(--sp-ui-selected); }
@@ -862,7 +860,6 @@ button.ws-name:hover { background: var(--sp-ui-selected); }
 .check-row { display: flex; align-items: center; gap: 8px; margin: 4px 0 10px; font-size: 14px; }
 .poll-answers legend { margin-bottom: 6px; padding: 0; color: var(--sp-ui-text-muted); font-size: 13px; }
 .poll-answers .inline > :only-child { grid-column: 1 / -1; }
-.composer textarea::placeholder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------- events ---------- */
 .ch-name.with-icon { display: inline-flex; align-items: center; gap: 8px; }
@@ -901,3 +898,7 @@ button.ws-name:hover { background: var(--sp-ui-selected); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .kind-icon svg { width: 20px; height: 20px; }
 @media (max-width: 760px) { .section-label:has(.add-ch) { margin: 8px 0 0; } }
+.composer-note { margin: 0 0 8px; }
+.emoji-pop .field { margin-bottom: 8px; }
+.poll-answers .field { margin-bottom: 8px; }
+.poll-answers .inline { margin-bottom: 0; }

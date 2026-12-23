@@ -24,10 +24,10 @@ export function PollDialog({ start, onSend, onClose }: { start: PollForm; onSend
         <label className="field"><span>Question</span><input className="input" autoFocus maxLength={MAX_POLL_QUESTION} value={p.question} onChange={(e) => set({ question: e.target.value })} /></label>
         <fieldset className="poll-answers"><legend>Answers</legend>
           {p.options.map((o, i) => (
-            <div className="inline" key={i}>
-              <input className="input" maxLength={MAX_POLL_OPTION_LENGTH} aria-label={`Answer ${i + 1}`} placeholder={`Answer ${i + 1}`} value={o} onChange={(e) => set({ options: p.options.map((x, j) => (j === i ? e.target.value : x)) })} />
+            <div className="field" key={i}><label htmlFor={`sp-answer-${i}`}>Answer {i + 1}</label><div className="inline">
+              <input className="input" maxLength={MAX_POLL_OPTION_LENGTH} id={`sp-answer-${i}`} value={o} onChange={(e) => set({ options: p.options.map((x, j) => (j === i ? e.target.value : x)) })} />
               {p.options.length > 2 && <button type="button" className="ghost" aria-label={`Remove answer ${i + 1}`} onClick={() => set({ options: p.options.filter((_, j) => j !== i) })}>Remove</button>}
-            </div>
+            </div></div>
           ))}
           {p.options.length < MAX_POLL_OPTIONS && <button type="button" className="link small" onClick={() => set({ options: [...p.options, ""] })}>Add an answer</button>}
         </fieldset>

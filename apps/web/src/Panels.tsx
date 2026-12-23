@@ -71,11 +71,11 @@ export function StatusPicker({ status, custom, onSave, onClose }: { status: Pres
             <span className={`status-dot inline ${s}`} /><span>{STATUS_LABEL[s]}</span>{notes[s] && <span className="muted small">{notes[s]}</span>}
           </button>
         ))}
-        <div className="inline">
-          <input className="input" maxLength={80} placeholder="Status note" aria-label="Custom status" value={text} onChange={(e) => setText(e.target.value)}
+        <div className="field"><label htmlFor="sp-status-note">Status note</label><div className="inline">
+          <input id="sp-status-note" className="input" maxLength={80} value={text} onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter") { onSave(status, text.trim() || null); onClose(); } if (e.key === "Escape") onClose(); }} />
           <button className="button sm" onClick={() => { onSave(status, text.trim() || null); onClose(); }}>Save</button>
-        </div>
+        </div></div>
       </div>
     </>
   );
@@ -133,7 +133,7 @@ export function ChannelSettings({ token, channel, channels, categories, canStaff
     <Modal title={thread ? "Thread settings" : `#${channel.name} settings`} onClose={onClose}>
       <label className="field"><span>Name</span><input className="input" value={name} disabled={general} maxLength={thread ? 80 : 60} onChange={(e) => setName(e.target.value)} /></label>
       {!thread && <>
-        <label className="field"><span>Topic</span><textarea className="input" rows={2} maxLength={300} value={topic} placeholder="What is this channel for?" onChange={(e) => setTopic(e.target.value)} /></label>
+        <label className="field"><span>Topic, what this channel is for</span><textarea className="input" rows={2} maxLength={300} value={topic} onChange={(e) => setTopic(e.target.value)} /></label>
         {!general && <CategoryPicker categories={categories} value={category} onChange={setCategory} />}
         <label className="field"><span>Type</span><select className="input" value={kind} onChange={(e) => setKind(e.target.value)}><option value="text">Text</option><option value="announcement">Announcement</option></select></label>
       </>}
@@ -184,8 +184,8 @@ export function QuickSwitcher({ channels, onPick, onClose }: { channels: Channel
   const pick = (c?: Channel) => { if (c) { onPick(c.id); onClose(); } };
   return (
     <Modal title="Jump to a channel" onClose={onClose}>
-      <input className="input" autoFocus placeholder="Channel or thread name" value={q} onChange={(e) => { setQ(e.target.value); setAt(0); }}
-        onKeyDown={(e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setAt((at + (e.key === "ArrowDown" ? 1 : Math.max(1, list.length) - 1)) % Math.max(1, list.length)); } if (e.key === "Enter") pick(list[at]); }} />
+      <label className="field"><span>Channel or thread name</span><input className="input" autoFocus value={q} onChange={(e) => { setQ(e.target.value); setAt(0); }}
+        onKeyDown={(e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setAt((at + (e.key === "ArrowDown" ? 1 : Math.max(1, list.length) - 1)) % Math.max(1, list.length)); } if (e.key === "Enter") pick(list[at]); }} /></label>
       <ul className="switch-list">
         {list.map((c, i) => <li key={c.id}><button className={i === at ? "active" : ""} onMouseEnter={() => setAt(i)} onClick={() => pick(c)}><span>{channelLabel(c, channels)}</span>{!!c.mentions && <span className="badge">{c.mentions}</span>}</button></li>)}
         {!list.length && <li className="muted small">No channel by that name.</li>}
@@ -208,10 +208,10 @@ export function SearchDialog({ token, onOpen, onClose }: { token: string; onOpen
   };
   return (
     <Modal title="Search messages" onClose={onClose} className="wide">
-      <div className="inline">
-        <input className="input" autoFocus placeholder="Search every channel you can see" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void go(); }} />
+      <div className="field"><label htmlFor="sp-search">Search every channel you can see</label><div className="inline">
+        <input id="sp-search" className="input" autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void go(); }} />
         <button className="button" onClick={go} disabled={state.busy}>{state.busy ? "Searching" : "Search"}</button>
-      </div>
+      </div></div>
       <div className="filter-hints"><span className="muted small">Narrow it down:</span>
         {["from:", "in:", "has:image", "has:file", "has:link", "before:", "after:"].map((f) => <button key={f} className="ghost" title={f === "before:" || f === "after:" ? "Date as YYYY-MM-DD" : undefined} onClick={() => setQ((v) => `${v.trimEnd()} ${f}`.trimStart())}>{f}</button>)}
       </div>

@@ -88,7 +88,7 @@ export function AddNest({ token, code: startCode, canCreate, profile, onDone, on
       <Modal title="Start a nest" onClose={onClose}>
         <p className="muted small">A nest is a place of its own, with its own channels, members and rules. You will be its owner. Everyone can have one for free.</p>
         <label className="field"><span className="field-top">Name<span className="field-count">{name.length}/{MAX_NEST_NAME}</span></span>
-          <input className="input" autoFocus maxLength={MAX_NEST_NAME} value={name} placeholder="Sunday builders" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && name.trim()) void run(async () => onDone((await createNest(token, name)).id)); }} /></label>
+          <input className="input" autoFocus maxLength={MAX_NEST_NAME} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && name.trim()) void run(async () => onDone((await createNest(token, name)).id)); }} /></label>
         {err && <p className="error small">{err}</p>}
         <button className="button block" disabled={busy || !name.trim()} onClick={() => void run(async () => onDone((await createNest(token, name)).id))}>Start nest</button>
         <button className="link center" onClick={() => { setStarting(false); setErr(""); }}>Back</button>
@@ -98,7 +98,7 @@ export function AddNest({ token, code: startCode, canCreate, profile, onDone, on
   return (
     <Modal title="Join a nest" onClose={onClose}>
       <label className="field"><span>Invite link or code</span>
-        <input className="input" autoFocus value={text} placeholder={linkFor("Ab3dE6gH9jK2")} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && code) void look(); }} /></label>
+        <input className="input" autoFocus value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && code) void look(); }} /></label>
       {err && <p className="error small">{err}</p>}
       <button className="button block" disabled={busy || !code} onClick={() => void look()}>Look inside</button>
       {canCreate && <button className="link center" onClick={() => { setStarting(true); setErr(""); }}>Start a nest of your own</button>}
@@ -170,7 +170,7 @@ export function NestSettings({ token, nest, roster, myId, canEdit, onDone, onGon
       {canEdit && (
         <>
           <label className="field"><span className="field-top">Name<span className="field-count">{name.length}/{MAX_NEST_NAME}</span></span><input className="input" maxLength={MAX_NEST_NAME} value={name} onChange={(e) => setName(e.target.value)} /></label>
-          <label className="field"><span>Description</span><textarea className="input bio-input" maxLength={300} rows={3} value={description} placeholder="Shown to people you invite" onChange={(e) => setDescription(e.target.value)} /></label>
+          <label className="field"><span>Description, shown to people you invite</span><textarea className="input bio-input" maxLength={300} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
           <button className="button block" disabled={!name.trim()} onClick={() => void run(() => updateNest(token, nest.id, { name, description }), () => { onDone("Nest updated."); onClose(); })}>Save</button>
         </>
       )}
