@@ -417,6 +417,42 @@ const half = async (email: string) => (await call("POST", "/auth/login", { email
     expect((await call("GET", "/me/export", undefined, me.token)).status).toBe(429);
   });
 
+  it("deletes an account for good, and only with the password", async () => {
+    const me = await member("leaver"), other = await member("stayer");
+    const go = (password: unknown = PASSWORD, token = me.token) => call("POST", "/me/delete", { password }, token);
+    const [room] = await m.db.select().from(m.channels).where(eq(m.channels.workspaceId, home));
+    const [said] = await m.db.insert(m.messages).values({ channelId: room.id, authorId: me.id, content: "bye" }).returning();
+    const [kept] = await m.db.insert(m.messages).values({ channelId: room.id, authorId: other.id, content: "stay", replyToId: said.id }).returning();
+    const [icon] = await m.db.insert(m.attachments).values({ uploaderId: me.id, kind: "nest", filename: "n.png", mime: "image/png", size: 4 }).returning();
+    await m.db.update(m.workspaces).set({ iconId: icon.id }).where(eq(m.workspaces.id, home));
+    await m.db.insert(m.reports).values({ workspaceId: home, reportedUserId: me.id, reporterId: other.id, reason: "rude", snapshot: "bye" });
+    expect((await call("POST", "/me/delete", { password: PASSWORD })).status).toBe(401);
+    expect((await go("wrong one")).status).toBe(403);
+    expect((await go({ a: 1 })).status).toBe(403);
+    const [nest] = await m.db.insert(m.workspaces).values({ name: "Mine", slug: "leaver-nest", ownerId: me.id }).returning();
+    expect(await go()).toMatchObject({ status: 409, json: { error: expect.stringMatching(/you own Mine/) } });
+    await m.db.delete(m.workspaces).where(eq(m.workspaces.id, nest.id));
+    // The only keeper has to stay.
+    const [boss] = await m.db.select().from(m.users).where(eq(m.users.email, "founder@t.co"));
+    await m.db.update(m.users).set({ appRole: "member" }).where(eq(m.users.id, boss.id));
+    await m.db.update(m.users).set({ appRole: "keeper" }).where(eq(m.users.id, me.id));
+    expect((await go()).json.error).toMatch(/only keeper/);
+    await m.db.update(m.users).set({ appRole: boss.appRole }).where(eq(m.users.id, boss.id));
+    expect(await m.db.select().from(m.messages).where(eq(m.messages.id, said.id))).toHaveLength(1); // nothing gone so far
+
+    expect((await go()).status).toBe(200);
+    expect(await m.db.select().from(m.users).where(eq(m.users.id, me.id))).toEqual([]);
+    expect(await m.db.select().from(m.messages).where(eq(m.messages.authorId, me.id))).toEqual([]);
+    expect(await m.db.select().from(m.messages).where(eq(m.messages.id, kept.id))).toHaveLength(1);
+    expect((await m.db.select().from(m.workspaces).where(eq(m.workspaces.id, home)))[0].iconId).toBeNull();
+    expect(await m.db.select().from(m.reports).where(eq(m.reports.reporterId, other.id))).toEqual([expect.objectContaining({ reportedUserId: null, snapshot: "bye" })]);
+    expect((await call("GET", "/me", undefined, me.token)).status).toBe(401);
+    expect((await call("POST", "/auth/login", { email: "leaver@t.co", password: PASSWORD })).status).toBe(401);
+    // The name is held, but they may come back with the same address.
+    expect((await register({ email: "leaver@t.co", username: "leaver" })).status).toBe(409);
+    expect((await register({ email: "leaver@t.co", username: "leaver_again" })).status).toBe(200);
+  });
+
   it("keeps the rules to a sensible length", async () => {
     const boss = await member("boss3", "admin");
     expect((await call("PUT", "/rules", { rules: "r".repeat(20_000) }, boss.token)).status).toBe(200);

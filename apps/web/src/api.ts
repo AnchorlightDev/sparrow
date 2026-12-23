@@ -89,6 +89,7 @@ export interface SignIn { id: string; device: string; createdAt: string; lastSee
 export async function listSignIns(token: string): Promise<SignIn[]> { return (await request<{ sessions: SignIn[] }>("/me/sessions", { token })).sessions; }
 export function endSignIn(token: string, id: string): Promise<{ ok: boolean }> { return request(`/me/sessions/${id}`, { method: "DELETE", token }); }
 export function endOtherSignIns(token: string): Promise<{ ok: boolean }> { return request("/me/sessions/end-others", { method: "POST", token }); }
+export function deleteMyAccount(token: string, password: string): Promise<unknown> { return request("/me/delete", { method: "POST", token, body: { password } }); }
 // What Sparrow keeps about you, saved as a file on this device.
 export async function downloadMyData(token: string): Promise<void> {
   const data = await request<unknown>("/me/export", { token });

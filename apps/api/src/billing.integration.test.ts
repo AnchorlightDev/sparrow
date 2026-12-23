@@ -189,4 +189,18 @@ const mine = async (who: string) => (await call("GET", "/me", who)).json.profile
     expect((await call("POST", "/me/premium/checkout", "ada")).status).toBe(200);
     expect((await row("ada")).stripeCustomerId).not.toBe(old);
   });
+
+  it("stops payments before deleting an account, and deletes nothing if it cannot", async () => {
+    const { hashPassword } = await import("./auth.js");
+    await m.db.update(m.users).set({ passwordHash: hashPassword("a good password") }).where(eq(m.users.id, id.ada));
+    await m.db.update(m.workspaces).set({ ownerId: null }).where(eq(m.workspaces.ownerId, id.ada));
+    const go = () => call("POST", "/me/delete", "ada", { password: "a good password" });
+    fake.subs = [sub()]; fake.open = ["cs_open"]; fake.down = true;
+    expect((await go()).status).toBe(502);
+    expect(await row("ada")).toBeTruthy();
+    fake.down = false; fake.calls = [];
+    expect((await go()).status).toBe(200);
+    expect(fake.calls.filter((c) => c.method === "POST").map((c) => [c.path, c.form.get("cancel_at_period_end")])).toEqual([["/checkout/sessions/cs_open/expire", null], ["/subscriptions/sub_1", "true"]]);
+    expect(await row("ada")).toBeUndefined();
+  });
 });

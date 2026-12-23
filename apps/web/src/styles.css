@@ -1078,8 +1078,42 @@ img.nest-mark { border: 0; object-fit: cover; }
 .modal .ghost.block + .ghost.block, .modal .button.block + .ghost.block, .ghost.block + .button.block { margin-top: 8px; }
 .security-now { margin: 0 0 16px; line-height: 1.5; }
 .security-left { margin: 20px 0 8px; }
+.plain-list { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 6px; font-size: 14px; line-height: 1.45; }
 .account-row { flex-wrap: wrap; }
 .account-row > button { min-height: 40px; }
 .account-row > .wide { flex-basis: 100%; }
 .report-quote { max-height: 120px; margin: 0 0 12px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .modal .choices { margin: 16px 0; }
+
+/* Menus and windows grow in from where they were opened, and fade when they
+   close (see motion.ts). Only "scale", "translate" and "opacity" move, which
+   phones can do smoothly, and which leave "transform" free for placing things. */
+.ctx-menu, .nest-menu, .pin-pop, .emoji-pop, .status-pop { animation: menu-in 0.17s cubic-bezier(0.2, 0.9, 0.3, 1); }
+.nest-menu, .pin-pop, .emoji-pop { transform-origin: top left; }
+.nest-menu.right, .pin-pop, .me .status-pop { transform-origin: top right; }
+.emoji-pop.above, .status-pop { transform-origin: bottom right; }
+@keyframes menu-in { from { opacity: 0; scale: 0.92; } }
+.modal-backdrop { animation: fade-in 0.18s ease-out; }
+.modal-backdrop > .modal { animation: window-in 0.22s cubic-bezier(0.2, 0.9, 0.3, 1); }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes window-in { from { opacity: 0; translate: 0 14px; scale: 0.98; } }
+.toast { animation: toast-in 0.22s cubic-bezier(0.2, 0.9, 0.3, 1); }
+@keyframes toast-in { from { opacity: 0; translate: 0 10px; } }
+[data-leaving] { pointer-events: none; animation: fade-out 0.14s ease-in forwards; }
+[data-leaving] > .ctx-menu, [data-leaving] > .modal { animation: shrink-out 0.14s ease-in forwards; }
+[data-leaving]:is(.nest-menu, .pin-pop, .emoji-pop, .status-pop) { animation: menu-out 0.14s ease-in forwards; }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes shrink-out { to { scale: 0.97; } }
+@keyframes menu-out { to { opacity: 0; scale: 0.96; } }
+.ctx-item { transition: background-color 0.12s ease; }
+.ctx-item:active { background: var(--sp-ui-selected); }
+@media (prefers-reduced-motion: reduce) {
+  .ctx-menu, .nest-menu, .pin-pop, .emoji-pop, .status-pop, .modal-backdrop, .modal-backdrop > .modal, .toast { animation: none; }
+}
+/* Holding a message on a phone opens its menu, which can copy the text. Without
+   this the phone also selects a word and puts its handles over the menu. */
+@media (pointer: coarse) {
+  .msg, .member-row { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .msg :is(input, textarea) { user-select: text; -webkit-user-select: text; }
+  .ctx-menu .ctx-item { min-height: 44px; font-size: 15px; }
+}

@@ -1,11 +1,13 @@
 // Two-factor sign-in: the parts shared by signing in and by the Sign-in security
-// page, where someone changes how they get their codes.
+// page, where someone changes how they get their codes or deletes their account.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { and, eq, gt, isNull, sql } from "drizzle-orm";
-import { db, mfaEmailCodes, mfaRecoveryCodes, users } from "@sparrow/db";
+import { and, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
+import { db, attachments, channels, memberships, messages, mfaEmailCodes, mfaRecoveryCodes, publish, usernameLocks, users, workspaces } from "@sparrow/db";
 import { body, requireAuth, userId } from "./access.js";
 import { verifyPassword } from "./auth.js";
-import { mfaCodeEmail, securityChangedEmail, sendMail } from "./email.js";
+import { endBilling } from "./billing.js";
+import { deleteFromDisk } from "./community.js";
+import { accountDeletedEmail, mfaCodeEmail, securityChangedEmail, sendMail } from "./email.js";
 import { limiter } from "./limits.js";
 import { emailCode, generateSecret, otpauthURL, recoveryCode, sha256, verifyTotp } from "./totp.js";
 
@@ -102,5 +104,39 @@ export function registerSecurity(app: FastifyInstance): void {
     const recoveryCodes = await newRecoveryCodes(user.id);
     tell(user, "You made new recovery codes. The old ones no longer work.");
     return { recoveryCodes };
+  });
+
+  // Deletes someone's account for good, with everything they wrote or uploaded.
+  // The database removes what belongs to the account along with it.
+  app.post("/me/delete", signedIn, async (req, reply) => {
+    const user = await withPassword(req, reply);
+    if (!user) return reply;
+    const owned = await db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.ownerId, user.id));
+    if (owned.length) return reply.code(409).send({ error: `you own ${owned.map((n) => n.name).join(", ")}. Hand over or delete ${owned.length === 1 ? "that nest" : "those nests"} first, in Nest settings` });
+    if (user.appRole === "keeper" && !(await db.select({ id: users.id }).from(users).where(and(eq(users.appRole, "keeper"), ne(users.id, user.id), eq(users.banned, false))).limit(1)).length) {
+      return reply.code(409).send({ error: "you are the only keeper. Make someone else a keeper first" });
+    }
+    try { await endBilling(user); } catch (e) {
+      req.log.error(e);
+      return reply.code(502).send({ error: "we could not stop your Songbird payments, so nothing was deleted. Please try again later" });
+    }
+    const nests = await db.select({ id: memberships.workspaceId }).from(memberships).where(eq(memberships.userId, user.id));
+    // Enough to clear the screens of people who are reading right now.
+    const recent = await db.select({ id: messages.id, channelId: messages.channelId }).from(messages).innerJoin(channels, eq(messages.channelId, channels.id)).where(and(eq(messages.authorId, user.id), isNull(messages.deletedAt))).orderBy(desc(messages.createdAt)).limit(200);
+    const files = await db.transaction(async (tx) => {
+      const theirs = await tx.delete(attachments).where(eq(attachments.uploaderId, user.id)).returning({ id: attachments.id });
+      // Nobody can take the name and pass themselves off as this person for a while.
+      const lock = { lockedUntil: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), releasedBy: null };
+      if (user.username) await tx.insert(usernameLocks).values({ username: user.username, ...lock }).onConflictDoUpdate({ target: usernameLocks.username, set: lock });
+      await tx.delete(users).where(eq(users.id, user.id));
+      return theirs.map((f) => f.id);
+    });
+    await deleteFromDisk(files);
+    for (const m of recent) await publish({ type: "message.removed", channelId: m.channelId, messageId: m.id });
+    await publish({ type: "sessions", userId: user.id });
+    for (const n of nests) for (const type of ["nest", "emojis", "events"] as const) await publish({ type, nestId: n.id });
+    await publish({ type: "roster" });
+    void sendMail({ to: user.email, ...accountDeletedEmail() }).catch((e) => app.log.error(e));
+    return { ok: true };
   });
 }

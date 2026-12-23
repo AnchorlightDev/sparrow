@@ -76,6 +76,16 @@ export function securityChangedEmail(what: string): { subject: string; html: str
   };
 }
 
+export function accountDeletedEmail(): { subject: string; html: string } {
+  return {
+    subject: "Your Sparrow account was deleted",
+    html: shell("Your account was deleted", [
+      "Your Sparrow account, messages and files are gone, as you asked. This cannot be undone.",
+      "If you had Songbird, it will not renew. You are welcome back any time with a new account."
+    ], { href: env.APP_URL, label: "Open Sparrow" })
+  };
+}
+
 export function newDeviceEmail(device: string, at: Date, timezone: string | null): { subject: string; html: string } {
   const say = (timeZone: string) => `${at.toLocaleString("en-AU", { dateStyle: "long", timeStyle: "short", timeZone })} (${timeZone.replace(/_/g, " ")} time)`;
   let when: string;

@@ -5,6 +5,7 @@ import { registerSW } from "virtual:pwa-register";
 import "@sparrow/tokens/tokens.css";
 import "./styles.css";
 import { App } from "./App";
+import { fadeOutWhenClosed } from "./motion";
 
 // Seamless updates, no hard refresh required.
 //
@@ -23,7 +24,7 @@ if ("serviceWorker" in navigator) {
     reloaded = true;
     window.location.reload();
   };
-  const isBusy = () => !!(window as unknown as { __sparrowBusy?: boolean }).__sparrowBusy || !!document.querySelector(".modal, .edit-box, .auth-card");
+  const isBusy = () => !!(window as unknown as { __sparrowBusy?: boolean }).__sparrowBusy || !!document.querySelector(".modal-backdrop:not([data-leaving]) .modal, .edit-box, .auth-card");
   const reloadWhenSafe = () => {
     if (!isBusy()) { reloadNow(); return; }
     const timer = window.setInterval(() => { if (!isBusy()) { window.clearInterval(timer); reloadNow(); } }, 2000);
@@ -47,6 +48,7 @@ const updateSW = registerSW({
 });
 void updateSW;
 
+fadeOutWhenClosed(document.getElementById("root")!);
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <App />

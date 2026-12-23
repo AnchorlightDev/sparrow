@@ -16,7 +16,7 @@ import { AddNest, InviteDialog, NestRail, NestSettings, NoNest } from "./Nests";
 import { NotificationsDialog } from "./Notifications";
 import { PremiumBox } from "./Premium";
 import { ReportDialog, type ReportTarget } from "./Report";
-import { APP_CODE_LABEL, AppKey, RecoveryCodes, SecurityDialog } from "./Security";
+import { APP_CODE_LABEL, AppKey, DeleteAccount, RecoveryCodes, SecurityDialog } from "./Security";
 import { NestEmojis } from "./customEmoji";
 import { EmojiManager } from "./NestEmojis";
 import { EventsDialog, whenText } from "./Events";
@@ -758,6 +758,13 @@ function typingLabel(names: string[]): string {
   return "Several people are typing...";
 }
 
+// Keeps a menu on the screen, and grows it from where the finger or pointer is.
+function menuPlace(x: number, y: number, items: number) {
+  const row = window.matchMedia("(pointer: coarse)").matches ? 44 : 34; // the same as in styles.css
+  const left = Math.max(8, Math.min(x, window.innerWidth - 220)), top = Math.max(8, Math.min(y, window.innerHeight - (items * row + 20)));
+  return { left, top, transformOrigin: `${x - left}px ${y - top}px` };
+}
+
 export function App() {
   const [mode, setMode] = useState<"login" | "register" | "forgot">("login");
   const [email, setEmail] = useState("");
@@ -826,6 +833,7 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showDevices, setShowDevices] = useState(false);
   const [showSecurity, setShowSecurity] = useState(false);
+  const [showDelete, setShowDelete] = useState(false);
   const [gettingData, setGettingData] = useState(false);
   const [dataErr, setDataErr] = useState("");
   async function getMyData() {
@@ -1473,6 +1481,9 @@ export function App() {
   // Loads the page afresh, so nothing of this account is left for the next person.
   async function signOut() {
     try { await logout(tokenRef.current); } catch { /* offline: still forget it here */ }
+    forgetAccount();
+  }
+  function forgetAccount() {
     localStorage.removeItem("sparrow.token"); localStorage.removeItem("sparrow.nest"); clearDrafts();
     window.location.assign("/login");
   }
@@ -2006,7 +2017,7 @@ export function App() {
       {toastBox}
       {ctx && (
         <div className="ctx-backdrop" onClick={() => setCtx(null)} onContextMenu={(e) => { e.preventDefault(); setCtx(null); }}>
-          <div className="ctx-menu" style={{ left: Math.min(ctx.x, window.innerWidth - 220), top: Math.min(ctx.y, window.innerHeight - (ctx.items.length * 34 + 16)) }} onClick={(e) => e.stopPropagation()}>
+          <div className="ctx-menu" style={menuPlace(ctx.x, ctx.y, ctx.items.length)} onClick={(e) => e.stopPropagation()}>
             {ctx.items.map((it, i) => (
               <button key={i} className={it.danger ? "ctx-item danger" : "ctx-item"} onClick={() => { it.onClick(); setCtx(null); }}>{it.label}</button>
             ))}
@@ -2090,12 +2101,14 @@ export function App() {
             <PremiumBox token={tokenRef.current} profile={profile} />
             <div className="account-row"><button className="ghost wide" onClick={() => { setShowSettings(false); setShowSecurity(true); }}>Sign-in security</button><button className="ghost" onClick={() => { setShowSettings(false); setShowDevices(true); }}>Your devices</button><button className="ghost" disabled={gettingData} onClick={() => void getMyData()}>{gettingData ? "Collecting..." : "Download my data"}</button><button className="ghost wide" onClick={() => void signOut()}>Sign out</button></div>
             {dataErr && <p className="error small">{dataErr}</p>}
+            <button className="link danger center" onClick={() => { setShowSettings(false); setShowDelete(true); }}>Delete my account</button>
             <button className="link center" onClick={() => setShowSettings(false)}>Close</button>
           </div>
         </div>
       )}
       {reporting && <ReportDialog token={tokenRef.current} about={reporting} onClose={() => setReporting(null)} onSent={() => { setReporting(null); setToast("Thank you. Staff have been told."); }} />}
       {showSecurity && <SecurityDialog token={tokenRef.current} onClose={() => setShowSecurity(false)} />}
+      {showDelete && <DeleteAccount token={tokenRef.current} onDeleted={forgetAccount} onClose={() => setShowDelete(false)} />}
       {showDevices && <Devices token={tokenRef.current} onClose={() => setShowDevices(false)} />}
       {viewProfile && (
         <div className="modal-backdrop" onClick={() => setViewProfile(null)}>

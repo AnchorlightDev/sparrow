@@ -33,7 +33,10 @@ const onDisk = (id: string) => path.join(env.UPLOAD_DIR, id);
 export async function removeFiles(ids: string[]): Promise<void> {
   if (!ids.length) return;
   await db.delete(attachments).where(inArray(attachments.id, ids));
-  await Promise.all(ids.map((id) => rm(onDisk(id), { force: true })));
+  await deleteFromDisk(ids);
+}
+export async function deleteFromDisk(ids: string[]): Promise<void> {
+  for (let i = 0; i < ids.length; i += 50) await Promise.all(ids.slice(i, i + 50).map((id) => rm(onDisk(id), { force: true })));
 }
 
 // Swap a nest's picture and delete the old file. Returns the nest's name.

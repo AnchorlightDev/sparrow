@@ -29,12 +29,14 @@ async function stripe<T>(method: "GET" | "POST", path: string, fields: Record<st
   return data as T;
 }
 
+// The customer was deleted in Stripe, or belongs to the test keys used before.
+const gone = (e: unknown) => e instanceof StripeError && e.code === "resource_missing";
 const subscriptions = async (customer: string) => (await stripe<{ data: Subscription[] }>("GET", "/subscriptions", { customer, limit: "100" })).data;
 
 // Copy what Stripe says someone has onto their account.
 async function sync(user: Pick<User, "id" | "stripeCustomerId">): Promise<string | null> {
   let paidUntil: Date | null = null, paidStatus: string | null = null;
-  const found = user.stripeCustomerId ? await subscriptions(user.stripeCustomerId).catch((e) => { if (e instanceof StripeError && e.code === "resource_missing") return []; throw e; }) : [];
+  const found = user.stripeCustomerId ? await subscriptions(user.stripeCustomerId).catch((e) => { if (gone(e)) return []; throw e; }) : [];
   for (const s of found) {
     // Newer Stripe versions keep the dates on the item instead.
     const start = (s.current_period_start ?? s.items.data[0]?.current_period_start ?? 0) * 1000, end = (s.current_period_end ?? s.items.data[0]?.current_period_end ?? 0) * 1000;
@@ -55,10 +57,21 @@ async function customerFor(user: User): Promise<string> {
   return id;
 }
 
+const closeCheckouts = async (customer: string) => {
+  for (const s of (await stripe<{ data: { id: string }[] }>("GET", "/checkout/sessions", { customer, status: "open" })).data) await stripe("POST", `/checkout/sessions/${s.id}/expire`);
+};
+// Before an account is deleted: nothing may charge them, now or later.
+export async function endBilling(user: Pick<User, "id" | "stripeCustomerId">): Promise<void> {
+  if (!user.stripeCustomerId || !env.STRIPE_SECRET_KEY) return;
+  await closeCheckouts(user.stripeCustomerId).catch((e) => { if (!gone(e)) throw e; });
+  await stopRenewal(user);
+}
+
 // Someone who is suspended cannot sign in to cancel, so stop charging them.
 export async function stopRenewal(user: Pick<User, "id" | "stripeCustomerId">): Promise<void> {
   if (!user.stripeCustomerId || !env.STRIPE_SECRET_KEY) return;
-  for (const s of await subscriptions(user.stripeCustomerId)) if (!s.cancel_at_period_end) await stripe("POST", `/subscriptions/${s.id}`, { cancel_at_period_end: "true" });
+  const theirs = await subscriptions(user.stripeCustomerId).catch((e) => { if (gone(e)) return []; throw e; });
+  for (const s of theirs) if (!s.cancel_at_period_end) await stripe("POST", `/subscriptions/${s.id}`, { cancel_at_period_end: "true" });
   await sync(user);
 }
 
@@ -97,14 +110,13 @@ export function registerBilling(app: FastifyInstance): void {
       try {
         const customer = await customerFor(user);
         // An older checkout page left open could otherwise be paid as well.
-        for (const s of (await stripe<{ data: { id: string }[] }>("GET", "/checkout/sessions", { customer, status: "open" })).data) await stripe("POST", `/checkout/sessions/${s.id}/expire`);
+        await closeCheckouts(customer);
         return (await stripe<{ url: string }>("POST", "/checkout/sessions", {
           mode: "subscription", customer, "line_items[0][price]": env.STRIPE_PRICE_ID, "line_items[0][quantity]": "1",
           success_url: `${env.APP_URL}/?premium=paid`, cancel_url: env.APP_URL
         })).url;
       } catch (e) {
-        // The customer was deleted in Stripe, or belongs to the test keys used before.
-        if (again || !user.stripeCustomerId || !(e instanceof StripeError) || e.code !== "resource_missing") throw e;
+        if (again || !user.stripeCustomerId || !gone(e)) throw e;
         await db.update(users).set({ stripeCustomerId: null }).where(eq(users.id, user.id));
         return start(true);
       }

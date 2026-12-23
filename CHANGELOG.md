@@ -16,6 +16,7 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 - An email when a device you have not used before signs in to your account.
 - A picture for each nest, set in the nest's settings by its owner or anyone who can change them. It shows in the bar along the top and on invites. The Aviary can take one down.
 - Download my data, in your profile: a file with your account, messages, links to your files, sign-ins, warnings and more.
+- Delete my account, in your profile. It asks for your password, then removes your messages, files and everything else tied to you, and stops Songbird from renewing. Your username is held for 30 days so nobody can pose as you.
 - Modules, in the staff tools of each nest: switch the word filter, link filter, shouting and spam checks on or off, each with its own settings.
 - The word and link filters are on in every nest unless its staff turn them off. The word filter comes with a list of slurs and a list of swear words, each with its own switch, and catches disguised spellings such as numbers for letters. It all runs on your own server. The link filter blocks sites that secretly record where people are, plus any the nest adds, or every link except to allowed sites.
 - The Aviary's word filter is now the System list: words and sites blocked in every nest, and Sparrow's built-in lists, where any entry can be allowed everywhere.
@@ -27,6 +28,7 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 - A new look, in forest greens or on warm paper. Your nests and your picture sit in a bar along the top, channels are a list of conversations that shows the latest message in each, and your own messages are on the right.
 - On phones, that list is a screen of its own, and the back button takes you to it.
 - Your profile, status, and light or dark colours are in one menu, behind your picture. Threads, pinned messages and channel settings are in one menu too.
+- Menus, windows and pop-ups open and close smoothly, and the menu for a message has bigger buttons on phones. Devices set to reduce motion skip this.
 - Your time zone is only on your profile if you turn it on, and turning it off removes it from Sparrow. Before, saving your profile added the one your device uses.
 - Premium is now called Songbird.
 - Messages can be up to 1,000 words, or 3,000 with Songbird. The limit was 4,000 characters.
@@ -35,6 +37,7 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 ### Fixed
 
 - Location and other hidden details are now removed from PNG and WebP pictures and MP4 and MOV videos too, not only JPEG photos. This applies to files uploaded from now on.
+- Holding a message on a phone no longer selects its text behind the menu. Copy text is in the menu.
 - The newest messages stay in view while the message box grows.
 
 ## 0.1.0 (2026-12-24)

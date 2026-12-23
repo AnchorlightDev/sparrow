@@ -1,8 +1,8 @@
 // Two-factor sign-in: the screens shared with signing up, and the Sign-in
-// security page where someone changes how they get their codes.
+// security page where someone changes how they get their codes. Also deleting an account.
 import QRCode from "qrcode";
 import { useEffect, useState, type FormEvent } from "react";
-import { finishSecurity, getSecurity, newRecoveryCodes, startSecurity, type Security } from "./api";
+import { deleteMyAccount, finishSecurity, getSecurity, newRecoveryCodes, startSecurity, type Security } from "./api";
 import { Modal } from "./Panels";
 import { errorText } from "./text";
 
@@ -42,6 +42,36 @@ export function RecoveryCodes({ codes, byEmail, done, onDone }: { codes: string[
     <CopyButton value={codes.join("\n")} label="Copy all the codes" done="Copied" />
     <button type="button" className="button block" onClick={onDone}>{done}</button>
   </>;
+}
+
+export function DeleteAccount({ token, onDeleted, onClose }: { token: string; onDeleted: () => void; onClose: () => void }) {
+  const [password, setPassword] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true); setErr("");
+    try { await deleteMyAccount(token, password); onDeleted(); }
+    catch (e2) { setErr(errorText(e2, "Could not delete your account")); setBusy(false); }
+  }
+  return (
+    <Modal title="Delete your account" onClose={busy ? () => {} : onClose}>
+      <form onSubmit={(e) => void submit(e)}>
+        <p className="auth-lede"><strong>This is for good.</strong> There is no way to get your account back.</p>
+        <ul className="plain-list">
+          <li>Every message, picture and file you sent is deleted, along with emojis, stickers and nest pictures you added.</li>
+          <li>You leave every nest. If you own one, hand it over or delete it first.</li>
+          <li>If you pay for Songbird, it stops renewing.</li>
+          <li>Reports about you and the staff log are kept, to keep people safe.</li>
+        </ul>
+        <p className="muted small">Want a copy first? Close this and choose Download my data.</p>
+        <label className="field"><span>Your password</span><input className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+        {err && <p className="error small" role="alert">{err}</p>}
+        <button className="button danger block" disabled={busy || !password}>{busy ? "Deleting..." : "Delete my account for good"}</button>
+        <button type="button" className="link center" disabled={busy} onClick={onClose}>Keep my account</button>
+      </form>
+    </Modal>
+  );
 }
 
 type Task = "app" | "email" | "recovery";

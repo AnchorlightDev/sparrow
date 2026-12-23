@@ -421,6 +421,18 @@ const unread = async (who: string, channelId: string) => (await call("GET", "/ch
     expect(await shown()).toBeNull();
   });
 
+  it("removes someone's files from the disk when they delete their account", async () => {
+    const { hashPassword } = await import("../../api/src/auth.js");
+    const [u] = await m.db.insert(m.users).values({ email: "gone@t.co", username: "gone_1", displayName: "Gone", passwordHash: hashPassword("a good password"), emailVerified: true }).returning();
+    await m.db.insert(m.memberships).values({ workspaceId: id.home, userId: u.id });
+    id.gone = u.id;
+    const file = (await call("POST", "/uploads?filename=g.png", "gone", Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]), true)).json.attachment;
+    const { readdirSync } = await import("node:fs");
+    expect(readdirSync(process.env.UPLOAD_DIR!)).toContain(file.id);
+    expect((await call("POST", "/me/delete", "gone", { password: "a good password" })).status).toBe(200);
+    expect(readdirSync(process.env.UPLOAD_DIR!)).not.toContain(file.id);
+  });
+
   it("shows a banner on profiles, and lets Aviary staff take pictures down", async () => {
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]);
     const up = async (b: Buffer) => (await call("POST", "/uploads?filename=wide.png", "ada", b, true)).json.attachment.id;
