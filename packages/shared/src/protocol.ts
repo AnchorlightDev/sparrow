@@ -54,6 +54,7 @@ export type PresenceStatus = "online" | "idle" | "dnd" | "invisible";
 export const PRESENCE_STATUSES: PresenceStatus[] = ["online", "idle", "dnd", "invisible"];
 
 export const MAX_MESSAGE_LENGTH = 4000;
+export const MAX_NEST_NAME = 30;
 export const MAX_ATTACHMENTS = 10;
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 

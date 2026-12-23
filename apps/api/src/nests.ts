@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, gt, isNull, lt, or, sql, inArray } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { db, accessTo, appSettings, channels, invites, loadAccess, memberships, publish, roles, users, workspaces } from "@sparrow/db";
-import { canViewChannel, hasPerm, isAviaryStaff } from "@sparrow/shared";
+import { MAX_NEST_NAME, canViewChannel, hasPerm, isAviaryStaff } from "@sparrow/shared";
 import { isPremium, HOME_SLUG, UUID, accessOf, appRoleOf, audit, auditAviary, body, cleanText, enterNest, homeNest, params, requireAuth, requirePermission, requireVerified, userId } from "./access.js";
 
 const FREE_NESTS = 1, MAX_OWNED = 10; // the second is for Premium
@@ -117,7 +117,7 @@ export function registerNests(app: FastifyInstance): void {
 
   app.post("/nests", { preHandler: requireVerified }, async (req, reply) => {
     const me = userId(req);
-    const name = cleanText(body(req).name, 60);
+    const name = cleanText(body(req).name, MAX_NEST_NAME);
     if (!name) return reply.code(400).send({ error: "give your nest a name" });
     const staff = isAviaryStaff(appRoleOf(req));
     if (!staff) {
@@ -148,7 +148,7 @@ export function registerNests(app: FastifyInstance): void {
     const b = body(req);
     const set: Partial<typeof workspaces.$inferInsert> = {};
     if ("name" in b) {
-      const name = cleanText(b.name, 60);
+      const name = b.name === ws.name ? ws.name : cleanText(b.name, MAX_NEST_NAME); // an older, longer name may stay
       if (!name) return reply.code(400).send({ error: "a nest needs a name" });
       set.name = name;
     }

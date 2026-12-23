@@ -141,6 +141,19 @@ const mine = async (who: string) => (await call("GET", "/me", who)).json.profile
     await call("POST", `/aviary/people/${id.ada}/restore`, "boss");
   });
 
+  it("keeps nest names to 30 characters, but leaves an older long one alone", async () => {
+    const made = await call("POST", "/nests", "boss", { name: "x".repeat(45) });
+    expect(made.json.nest.name).toHaveLength(30);
+    const id2 = made.json.nest.id, old = "o".repeat(50);
+    const named = async () => (await m.db.select().from(m.workspaces).where(eq(m.workspaces.id, id2)))[0].name;
+    await m.db.update(m.workspaces).set({ name: old }).where(eq(m.workspaces.id, id2));
+    expect((await call("PATCH", `/nests/${id2}`, "boss", { name: old, description: "New words" })).status).toBe(200);
+    expect(await named()).toBe(old);
+    await call("PATCH", `/nests/${id2}`, "boss", { name: "y".repeat(50) });
+    expect(await named()).toHaveLength(30);
+    await m.db.delete(m.workspaces).where(eq(m.workspaces.id, id2));
+  });
+
   it("gives everyone one nest, and more with Premium", async () => {
     await m.db.update(m.users).set({ paidUntil: null, paidStatus: null, premiumUntil: null });
     const start = (who: string, name = "Nest") => call("POST", "/nests", who, { name });

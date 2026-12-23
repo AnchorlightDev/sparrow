@@ -1,11 +1,11 @@
-import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent } from "react";
 import { MAX_ATTACHMENTS, MAX_MESSAGE_LENGTH, type Attachment, type ChatMessage, type NestEmoji } from "@sparrow/shared";
 import { NestEmojis } from "./customEmoji";
 import { discardUpload, fileHref, type RosterMember } from "./api";
 import { EmojiPicker, findEmoji } from "./emoji";
 import { errorText } from "./text";
 import { prepareAndUpload } from "./upload";
-import { Avatar, IconAttach, IconClose, IconFile, IconPoll, IconSmile, sizeOf } from "./ui";
+import { Avatar, IconAttach, IconClose, IconFile, IconPlus, IconPoll, IconSmile, sizeOf } from "./ui";
 
 interface Upload { key: string; name: string; size: number; preview?: string; done?: Attachment; error?: string; }
 export interface Draft { text: string; uploads: Upload[]; reply: ChatMessage | null; replyPing: boolean; }
@@ -34,6 +34,8 @@ export function Composer({ channelId, placeholder, disabled, token, roster, mayP
   const [pick, setPick] = useState(0);
   const [hidden, setHidden] = useState(-1); // caret position where suggestions were dismissed
   const [emoji, setEmoji] = useState(false);
+  const [more, setMore] = useState(false);
+  const plus = useRef<HTMLButtonElement>(null);
   const [dragging, setDragging] = useState(false);
 
   // main.tsx holds back automatic reloads while something is being written.
@@ -100,7 +102,7 @@ export function Composer({ channelId, placeholder, disabled, token, roster, mayP
     setText("");
   }
 
-  function onKey(e: React.KeyboardEvent) {
+  function onKey(e: KeyboardEvent) {
     if (e.nativeEvent.isComposing) return;
     if (options.length) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setPick((pick + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length); return; }
@@ -110,6 +112,16 @@ export function Composer({ channelId, placeholder, disabled, token, roster, mayP
     if (e.key === "Enter" && !e.shiftKey && window.matchMedia("(pointer: fine)").matches) { e.preventDefault(); submit(); }
     else if (e.key === "ArrowUp" && !d.text) { e.preventDefault(); onEditLast(); }
     else if (e.key === "Escape" && d.reply) { d.reply = null; redraw(); }
+  }
+
+  // The plus menu: arrow keys move, Escape closes and goes back to the button.
+  function onMenuKey(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.key === "Escape") { e.preventDefault(); setMore(false); plus.current?.focus(); return; }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const items = [...e.currentTarget.querySelectorAll("button")];
+    const next = items.indexOf(document.activeElement as HTMLButtonElement) + (e.key === "ArrowDown" ? 1 : -1);
+    items[(next + items.length) % items.length]?.focus();
   }
 
   return (
@@ -146,8 +158,18 @@ export function Composer({ channelId, placeholder, disabled, token, roster, mayP
         </ul>
       )}
       <div className="composer-row">
-        <button className="composer-btn" title="Attach files" aria-label="Attach files" disabled={disabled} onClick={() => picker.current?.click()}><IconAttach /></button>
-        <button className="composer-btn" title="Start a poll" aria-label="Start a poll" disabled={disabled} onClick={onPoll}><IconPoll /></button>
+        <div className="composer-more">
+          <button ref={plus} className={more ? "composer-btn open" : "composer-btn"} title="Add to your message" aria-label="Add to your message" aria-haspopup="menu" aria-expanded={more} disabled={disabled} onClick={() => setMore((v) => !v)}><IconPlus /></button>
+          {more && !disabled && (
+            <>
+              <div className="pop-backdrop" onClick={() => setMore(false)} />
+              <div className="composer-menu" role="menu" aria-label="Add to your message" onKeyDown={onMenuKey}>
+                <button role="menuitem" autoFocus onClick={() => { setMore(false); picker.current?.click(); }}><IconAttach />Upload files</button>
+                <button role="menuitem" onClick={() => { setMore(false); onPoll(); }}><IconPoll />Start a poll</button>
+              </div>
+            </>
+          )}
+        </div>
         <input ref={picker} type="file" multiple hidden onChange={(e) => { if (e.target.files) addFiles([...e.target.files]); e.target.value = ""; }} />
         <textarea ref={box} rows={1} aria-label={placeholder} placeholder={placeholder} disabled={disabled} value={d.text}
           onChange={(e) => { setText(e.target.value, e.target.selectionStart); if (e.target.value) onTyping(); }}

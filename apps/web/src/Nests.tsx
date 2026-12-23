@@ -1,3 +1,4 @@
+import { MAX_NEST_NAME } from "@sparrow/shared";
 import { useEffect, useState } from "react";
 import {
   cancelInvite, createInvite, createNest, deleteNest, getInvite, joinByInvite, leaveNest, listInvites, listNests, transferNest, updateNest,
@@ -86,8 +87,8 @@ export function AddNest({ token, code: startCode, canCreate, profile, onDone, on
     return (
       <Modal title="Start a nest" onClose={onClose}>
         <p className="muted small">A nest is a place of its own, with its own channels, members and rules. You will be its owner. Everyone can have one for free.</p>
-        <label className="field"><span>Name</span>
-          <input className="input" autoFocus maxLength={60} value={name} placeholder="Sunday builders" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && name.trim()) void run(async () => onDone((await createNest(token, name)).id)); }} /></label>
+        <label className="field"><span className="field-top">Name<span className="field-count">{name.length}/{MAX_NEST_NAME}</span></span>
+          <input className="input" autoFocus maxLength={MAX_NEST_NAME} value={name} placeholder="Sunday builders" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && name.trim()) void run(async () => onDone((await createNest(token, name)).id)); }} /></label>
         {err && <p className="error small">{err}</p>}
         <button className="button block" disabled={busy || !name.trim()} onClick={() => void run(async () => onDone((await createNest(token, name)).id))}>Start nest</button>
         <button className="link center" onClick={() => { setStarting(false); setErr(""); }}>Back</button>
@@ -168,7 +169,7 @@ export function NestSettings({ token, nest, roster, myId, canEdit, onDone, onGon
     <Modal title="Nest settings" onClose={onClose}>
       {canEdit && (
         <>
-          <label className="field"><span>Name</span><input className="input" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} /></label>
+          <label className="field"><span className="field-top">Name<span className="field-count">{name.length}/{MAX_NEST_NAME}</span></span><input className="input" maxLength={MAX_NEST_NAME} value={name} onChange={(e) => setName(e.target.value)} /></label>
           <label className="field"><span>Description</span><textarea className="input bio-input" maxLength={300} rows={3} value={description} placeholder="Shown to people you invite" onChange={(e) => setDescription(e.target.value)} /></label>
           <button className="button block" disabled={!name.trim()} onClick={() => void run(() => updateNest(token, nest.id, { name, description }), () => { onDone("Nest updated."); onClose(); })}>Save</button>
         </>

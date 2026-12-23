@@ -788,6 +788,8 @@ export function App() {
   const reconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const keepaliveRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const reconnectAttempts = useRef(0);
+  const heard = useRef(0); // when the gateway last said anything
+  const checkAlive = useRef(() => {});
   const [connectSlow, setConnectSlow] = useState(false);
 
   // ---------- reading position ----------
@@ -1086,13 +1088,17 @@ export function App() {
     const socket = new WebSocket(GATEWAY_URL);
     socketRef.current = socket;
     old?.close();
+    heard.current = Date.now();
+    // A phone changing networks can leave an attempt hanging for minutes.
+    const giveUp = setTimeout(lost, 10000);
     const slowTimer = setTimeout(() => { if (!everConnectedRef.current) { setConnectSlow(true); setBooting(false); } }, 10000);
     socket.onopen = () => socket.send(JSON.stringify({ type: "auth", token } satisfies ClientMessage));
     socket.onmessage = (event) => {
       if (socketRef.current !== socket) return;
+      heard.current = Date.now();
       const msg: ServerMessage = JSON.parse(event.data);
       if (msg.type === "auth.ok") {
-        clearTimeout(slowTimer);
+        clearTimeout(slowTimer); clearTimeout(giveUp);
         setConnected(true);
         setConnectSlow(false);
         setBooting(false);
@@ -1105,7 +1111,7 @@ export function App() {
         if (activeRef.current) socket.send(JSON.stringify({ type: "channel.join", channelId: activeRef.current } satisfies ClientMessage));
         void syncNests().then(() => syncChannels(token));
         if (keepaliveRef.current) clearInterval(keepaliveRef.current);
-        keepaliveRef.current = setInterval(() => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "presence.ping" } satisfies ClientMessage)); }, 25000);
+        keepaliveRef.current = setInterval(checkAlive.current, 25000);
       } else if (msg.type === "auth.error") { if (/suspend|banned/i.test(msg.reason)) setBanned(true); setError(errorText(null, msg.reason)); localStorage.removeItem("sparrow.token"); everConnectedRef.current = false; clearDrafts(); setUser(null); socket.close(); if (!/suspend|banned/i.test(msg.reason)) { setMode("login"); navigate("/login"); } }
       else if (msg.type === "history") {
         if (msg.channelId !== activeRef.current) return;
@@ -1167,9 +1173,21 @@ export function App() {
       else if (msg.type === "typing") { if (msg.channelId === activeRef.current) { const uid = msg.userId, dn = msg.displayName; setTyping((t) => ({ ...t, [uid]: dn })); clearTimeout(typingTimers.current[uid]); typingTimers.current[uid] = setTimeout(() => setTyping((t) => { const n = { ...t }; delete n[uid]; return n; }), 4000); } }
       else if (msg.type === "error") { if (msg.nonce) restoreDraft(msg.nonce); if (/muted/i.test(msg.reason)) { setMutedNotice(errorText(null, msg.reason)); setTimeout(() => setMutedNotice(""), 8000); } else setToast(errorText(null, msg.reason)); }
     };
-    socket.onclose = () => {
-      clearTimeout(slowTimer);
+    socket.onclose = lost;
+    checkAlive.current = () => {
       if (socketRef.current !== socket) return;
+      if (socket.readyState !== WebSocket.OPEN) return lost();
+      // The gateway answers every ping. Silence means the connection is dead,
+      // even though the browser still calls it open.
+      const asked = Date.now();
+      socket.send(JSON.stringify({ type: "presence.ping" } satisfies ClientMessage));
+      setTimeout(() => { if (heard.current < asked) lost(); }, 6000);
+    };
+    function lost() {
+      clearTimeout(slowTimer); clearTimeout(giveUp);
+      if (socketRef.current !== socket) return;
+      socketRef.current = null; // so nothing late from this one counts
+      socket.close();
       setConnected(false);
       if (keepaliveRef.current) { clearInterval(keepaliveRef.current); keepaliveRef.current = null; }
       if (tokenRef.current && localStorage.getItem("sparrow.token")) {
@@ -1177,8 +1195,23 @@ export function App() {
         reconnectAttempts.current += 1;
         reconnectRef.current = setTimeout(() => connect(tokenRef.current), delay);
       }
-    };
+    }
   }
+
+  // Coming back to the app, or back online: do not sit out the rest of the
+  // wait, and check a connection that slept in the background still works.
+  const wake = useRef(() => {});
+  wake.current = () => {
+    if (document.visibilityState !== "visible") return;
+    if (socketRef.current?.readyState === WebSocket.OPEN) return checkAlive.current();
+    // An attempt begun in the background may never finish, so start a fresh one.
+    if (tokenRef.current && everConnectedRef.current) { reconnectAttempts.current = 0; connect(tokenRef.current); }
+  };
+  useEffect(() => {
+    const onWake = () => wake.current();
+    document.addEventListener("visibilitychange", onWake); window.addEventListener("online", onWake);
+    return () => { document.removeEventListener("visibilitychange", onWake); window.removeEventListener("online", onWake); };
+  }, []);
 
   // Load the channel list with automatic retry. An empty list is abnormal
   // (general always exists), so we treat empty or a failed request the same:
@@ -1656,7 +1689,7 @@ export function App() {
         <div className="sidebar-head">
           {nest ? (
             <div className="pin-anchor nest-anchor">
-              <button className="ws-name" aria-haspopup="menu" aria-expanded={nestMenu} title={nest.name} onClick={() => setNestMenu((v) => !v)}><span>{nest.name}</span><span className="caret" aria-hidden="true">&#8964;</span></button>
+              <button className={nest.name.length > 14 ? "ws-name long" : "ws-name"} aria-haspopup="menu" aria-expanded={nestMenu} title={nest.name} onClick={() => setNestMenu((v) => !v)}><span>{nest.name}</span><span className="caret" aria-hidden="true">&#8964;</span></button>
               {nestMenu && (
                 <>
                   <div className="pop-backdrop" onClick={() => setNestMenu(false)} />

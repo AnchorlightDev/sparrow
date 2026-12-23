@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type MutableRefObject } from "react";
 import type { Attachment, ChatMessage } from "@sparrow/shared";
-import { customEmojiName } from "@sparrow/shared";
+import { customEmojiName, splitJoinMessage } from "@sparrow/shared";
 import { fileHref } from "./api";
 import { CustomEmoji, StickerView } from "./customEmoji";
 import { EmojiPicker } from "./emoji";
@@ -114,7 +114,8 @@ export function MessageList(p: {
               {newDay && <div className="day-line"><span>{dayOf(m.createdAt)}</span></div>}
               {isNew && <div className="day-line new"><span>New</span></div>}
             </>);
-            if (m.system) return <div key={m.id} data-id={m.id}>{lines}<div className="sys-msg"><span className="sys-arrow">&#8594;</span><span className="sys-text">{m.content}</span><span className="sys-time">{timeOf(m.createdAt)}</span></div></div>;
+            const joined = m.system ? splitJoinMessage(m.content) : null;
+            if (m.system) return <div key={m.id} data-id={m.id}>{lines}<div className="sys-msg"><span className="sys-arrow">&#8594;</span><span className="sys-text">{joined ? <>{joined.before}<button className="sys-name" aria-label={`${joined.name}'s profile`} onClick={() => p.onProfile(m.authorId)} onContextMenu={(e) => p.onUserMenu(e, m.authorId, m.authorName)}>{joined.name}</button>{joined.after}</> : m.content}</span><span className="sys-time">{timeOf(m.createdAt)}</span></div></div>;
             if (p.ignored.includes(m.authorId)) return <div key={m.id} data-id={m.id}>{lines}<div className="ignored-msg"><span className="muted small">Message hidden.</span> <button className="link small" onClick={() => p.onUnignore(m.authorId)}>Show {m.authorName}</button></div></div>;
             const mine = m.authorId === me?.id;
             const grouped = !!prev && !newDay && !isNew && !m.replyTo && !prev.system && prev.authorId === m.authorId && Date.parse(m.createdAt) - Date.parse(prev.createdAt) < GROUP_MS;

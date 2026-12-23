@@ -163,7 +163,7 @@ export const IconShield = () => <Svg><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8
 export const IconPin = () => <Svg><path d="M9 4h6l-1 5 3 3v2h-4v5l-1 1-1-1v-5H6v-2l3-3-1-5z" /></Svg>;
 export const IconClock = () => <Svg><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15 14" /></Svg>;
 export const IconMegaphone = () => <Svg><path d="M3 11v2l11 4V7L3 11z" /><path d="M14 9a3 3 0 0 1 0 6" /></Svg>;
-export const IconGear = () => <Svg><circle cx="12" cy="12" r="3" /><path d="M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M19.1 4.9l-2.1 2.1 M7 17l-2.1 2.1" /></Svg>;
+export const IconGear = () => <Svg><circle cx="12" cy="12" r="3" /><path d="M10.4 5.0 L10.5 2.1 L13.5 2.1 L13.6 5.0 L15.8 5.9 L17.9 4.0 L20.0 6.1 L18.1 8.2 L19.0 10.4 L21.9 10.5 L21.9 13.5 L19.0 13.6 L18.1 15.8 L20.0 17.9 L17.9 20.0 L15.8 18.1 L13.6 19.0 L13.5 21.9 L10.5 21.9 L10.4 19.0 L8.2 18.1 L6.1 20.0 L4.0 17.9 L5.9 15.8 L5.0 13.6 L2.1 13.5 L2.1 10.5 L5.0 10.4 L5.9 8.2 L4.0 6.1 L6.1 4.0 L8.2 5.9z" /></Svg>;
 export const IconSmile = () => <Svg><circle cx="12" cy="12" r="9" /><path d="M8 14s1.5 2 4 2 4-2 4-2" /><line x1="9" y1="9" x2="9.01" y2="9" /><line x1="15" y1="9" x2="15.01" y2="9" /></Svg>;
 export const IconPencil = () => <Svg><path d="M11 4H4v16h16v-7" /><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></Svg>;
 export const IconTrash = () => <Svg><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6 M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></Svg>;
@@ -173,6 +173,7 @@ export const IconEyeOff = () => <Svg><path d="M17.94 17.94A10.07 10.07 0 0 1 12 
 export const IconReply = () => <Svg><polyline points="9 17 4 12 9 7" /><path d="M20 18v-2a4 4 0 0 0-4-4H4" /></Svg>;
 export const IconThread = () => <Svg><path d="M21 11.5a8.4 8.4 0 0 1-12 7.6L3 21l1.9-6A8.4 8.4 0 1 1 21 11.5z" /></Svg>;
 export const IconPeople = () => <Svg><circle cx="9" cy="8" r="4" /><path d="M2 21v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1" /><path d="M16 4a4 4 0 0 1 0 8 M22 21v-1a6 6 0 0 0-4-5.6" /></Svg>;
+export const IconPlus = () => <Svg size={20}><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></Svg>;
 export const IconAttach = () => <Svg size={20}><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l9-9a3.7 3.7 0 0 1 5.2 5.2l-8.9 8.9a1.8 1.8 0 0 1-2.6-2.6l8-8" /></Svg>;
 export const IconPoll = () => <Svg size={20}><line x1="6" y1="20" x2="6" y2="12" /><line x1="12" y1="20" x2="12" y2="4" /><line x1="18" y1="20" x2="18" y2="9" /></Svg>;
 export const IconCalendar = () => <Svg><rect x="3" y="5" width="18" height="16" rx="2" /><line x1="3" y1="10" x2="21" y2="10" /><line x1="8" y1="2.5" x2="8" y2="7" /><line x1="16" y1="2.5" x2="16" y2="7" /></Svg>;

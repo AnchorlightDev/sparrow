@@ -24,7 +24,7 @@ export function EmojiPicker({ onPick, onSticker, onClose, className = "" }: { on
       <div className="pop-backdrop" onClick={onClose} />
       <div className={`emoji-pop ${className}`} role="dialog" aria-label="Choose an emoji">
         {onSticker && <div className="emoji-tabs" role="tablist"><button role="tab" aria-selected={!stickers} onClick={() => setStickers(false)}>Emojis</button><button role="tab" aria-selected={stickers} onClick={() => setStickers(true)}>Stickers</button></div>}
-        <input className="input" autoFocus placeholder={stickers ? "Find a sticker" : "Find an emoji"} aria-label={stickers ? "Find a sticker" : "Find an emoji"} value={q} onChange={(e) => setQ(e.target.value)}
+        <input className="input" autoFocus={window.matchMedia("(pointer: fine)").matches} placeholder={stickers ? "Find a sticker" : "Find an emoji"} aria-label={stickers ? "Find a sticker" : "Find an emoji"} value={q} onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Escape") onClose(); if (e.key !== "Enter") return; if (stickers) { if (added[0]) onSticker?.(added[0]); } else if (find && added[0]) onPick(`:${added[0].name}:`); else if (list[0]) onPick(list[0].char); }} />
         {stickers ? (
           <div className="sticker-grid">
