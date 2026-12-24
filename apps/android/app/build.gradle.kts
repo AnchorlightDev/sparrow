@@ -4,7 +4,7 @@ plugins {
 
 // Set by the GitHub workflow. Without them the app still builds, but unsigned.
 val keyFile: String? = System.getenv("ANDROID_KEY_FILE")
-val keyPassword: String? = System.getenv("ANDROID_KEY_PASSWORD")
+val uploadPassword: String? = System.getenv("ANDROID_KEY_PASSWORD")
 
 android {
     namespace = "dev.anchorlight.sparrow"
@@ -22,9 +22,9 @@ android {
     signingConfigs {
         if (keyFile != null) create("upload") {
             storeFile = file(keyFile)
-            storePassword = keyPassword
+            storePassword = uploadPassword
             keyAlias = "upload"
-            this.keyPassword = keyPassword
+            keyPassword = uploadPassword
         }
     }
 

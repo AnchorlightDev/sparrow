@@ -5,7 +5,8 @@
       "namespace": "android_app",
       "package_name": "dev.anchorlight.sparrow",
       "sha256_cert_fingerprints": [
-        "68:C5:3E:86:8B:92:AC:E4:D0:2A:D1:D5:6A:73:73:49:A5:84:CB:1C:49:C0:70:DE:28:DC:AF:C1:7F:06:D1:BA"
+        "68:C5:3E:86:8B:92:AC:E4:D0:2A:D1:D5:6A:73:73:49:A5:84:CB:1C:49:C0:70:DE:28:DC:AF:C1:7F:06:D1:BA",
+        "91:31:BF:59:3B:9C:C9:E2:75:26:65:02:7D:98:B9:3D:F9:B4:5D:E5:8C:F6:1D:53:DA:74:85:D8:63:D7:3B:B4"
       ]
     }
   }

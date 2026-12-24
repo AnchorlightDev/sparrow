@@ -27,13 +27,14 @@ Build and sign on GitHub, not on a personal PC. Whoever holds the signing keys c
 | Contact details in the app | 1.2 | | Done: in Terms and Privacy |
 | Subscriptions sold through the store | 3.1.1 | Required | Songbird is not offered in the store apps. Selling it there means adding store payments |
 | Age | Age rating questions | Age screen if not for children | **Decision needed**, see below |
-| New personal developer accounts | | 12 testers for 14 days in a row | Not needed for an organisation account |
+| New personal developer accounts | | 12 testers for 14 days in a row | **Needed**: the Google account is a personal one |
+| Trader status | | Declared by 1 February 2027 | To do, in Play Console |
 | Recent Android version | | API level 36 | Done |
 
 ## Decisions still needed
 
 1. **Minimum age.** The Terms allow under 18s with a parent's permission, and sign-up does not ask for an age. Australia's Social Media Minimum Age rules, both stores' age questions and Google's age screen all depend on this. Get legal advice before choosing.
-2. **Developer accounts.** Organisation accounts show the business name and skip Google's 12 tester rule, but need proof of the organisation.
+2. **Apple developer account.** An organisation account shows the business name, but needs proof of the organisation. The Google account stays personal (decided December 2026).
 3. **Songbird on phones.** Leave it off, or add store payments, where each store keeps a share.
 
 ## Listing text
@@ -80,7 +81,8 @@ Reviewers need a working account with two-factor put off, in a nest with a few m
 - [x] Google developer account
 - [ ] Apple developer account
 - [x] Android project, in `apps/android`, built by GitHub
-- [ ] Upload key, first upload to Google Play, and `.well-known/assetlinks.json` (steps below)
+- [x] Upload key, saved in GitHub
+- [ ] First upload to Google Play, and `.well-known/assetlinks.json` (steps below)
 - [ ] iPhone project, Apple notifications, and `.well-known/apple-app-site-association`
 - [ ] Store screenshots
 - [ ] Test on a real Android phone and a real iPhone
@@ -108,6 +110,7 @@ The app is only a frame, in `apps/android`. Everything people see comes from the
    ```
 
 6. **Try it on a phone** from the internal testing link: signing in, a notification with the app closed, tapping it, an invite link, sending a photo, and that Songbird is not offered.
+7. **Run a closed test**: at least 12 people opted in for 14 days in a row. Then ask Google for production access from the Dashboard.
 
 ## Sources
 
