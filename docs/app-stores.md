@@ -98,7 +98,7 @@ The app is only a frame, in `apps/android`. Everything people see comes from the
 2. **Run the Android workflow again** with Re-run all jobs on its last run. The Releases page then also has `Sparrow-google-play.aab`, which is signed.
 3. **Create the app in Play Console**, and upload the `.aab` to Internal testing.
 4. **Copy Google's fingerprint** from App integrity, App signing. Google signs what people install with its own key, so this one is different from the upload key's.
-5. **Link the website to the app**: put both fingerprints in `apps/web/public/.well-known/assetlinks.json` and deploy. Until then the app works, but shows the website's address along the top, and links do not open in it by themselves.
+5. **Link the website to the app**: put both fingerprints in `apps/web/public/.well-known/assetlinks.json` and deploy. An app signed with any other key still works, but shows the website's address along the top, and links do not open in it by themselves. The fingerprint there now is only for test build 4 (every test build has a new key), so take it out at this step.
 
    ```json
    [{

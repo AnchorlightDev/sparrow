@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "dev.anchorlight.sparrow",
+      "sha256_cert_fingerprints": [
+        "68:C5:3E:86:8B:92:AC:E4:D0:2A:D1:D5:6A:73:73:49:A5:84:CB:1C:49:C0:70:DE:28:DC:AF:C1:7F:06:D1:BA"
+      ]
+    }
+  }
+]
