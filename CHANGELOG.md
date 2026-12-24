@@ -36,6 +36,8 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 - Your profile, status, and light or dark colours are in one menu, behind your picture. Threads, pinned messages and channel settings are in one menu too.
 - Menus, windows and pop-ups open and close smoothly, and the menu for a message has bigger buttons on phones. Devices set to reduce motion skip this.
 - Your time zone is only on your profile if you turn it on, and turning it off removes it from Sparrow. Before, saving your profile added the one your device uses.
+- Deleted messages are removed from the server for good after 30 days, unless a report about one is still open. Before, they were hidden but kept.
+- The Privacy Policy explains how long deleted messages and reports are kept, and how to download your data or delete your account yourself.
 - Premium is now called Songbird.
 - Messages can be up to 1,000 words, or 3,000 with Songbird. The limit was 4,000 characters.
 - On phones, a longer message gets the full width of the screen, with the buttons underneath.

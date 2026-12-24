@@ -417,6 +417,35 @@ const half = async (email: string) => (await call("POST", "/auth/login", { email
     expect((await call("GET", "/me/export", undefined, me.token)).status).toBe(429);
   });
 
+  it("removes deleted messages for good after 30 days, but not while a report is open", async () => {
+    const { clearDeletedMessages, KEEP_DELETED_DAYS } = await import("./cleanup.js");
+    const me = await member("tidy"), other = await member("tidy2");
+    const [room] = await m.db.select().from(m.channels).where(eq(m.channels.workspaceId, home));
+    const ago = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const say = async (content: string, deletedAt: Date | null, over: object = {}) => (await m.db.insert(m.messages).values({ channelId: room.id, authorId: me.id, content, deletedAt, createdAt: ago(90), ...over }).returning())[0].id as string;
+    const kept = await say("still here", null), recent = await say("just deleted", ago(KEEP_DELETED_DAYS - 1)), old = await say("long gone", ago(KEEP_DELETED_DAYS + 1));
+    const open = await say("being looked at", ago(60)), done = await say("dealt with", ago(60)), answer = await say("a reply", null, { replyToId: old });
+    await m.db.insert(m.messageReactions).values({ messageId: old, userId: other.id, emoji: "👍" });
+    const report = async (messageId: string, over: object) => (await m.db.insert(m.reports).values({ workspaceId: home, messageId, reportedUserId: me.id, reporterId: other.id, reason: "rude", ...over }).returning())[0].id as string;
+    const openReport = await report(open, {}), doneReport = await report(done, { status: "resolved" });
+    const left = async () => (await m.db.select({ id: m.messages.id }).from(m.messages).where(eq(m.messages.authorId, me.id))).map((x: { id: string }) => x.id).sort();
+
+    expect(await clearDeletedMessages()).toBe(2);
+    expect(await left()).toEqual([kept, recent, open, answer].sort());
+    expect(await m.db.select().from(m.messageReactions).where(eq(m.messageReactions.userId, other.id))).toEqual([]);
+    const [closed] = await m.db.select().from(m.reports).where(eq(m.reports.id, doneReport));
+    expect(closed).toMatchObject({ messageId: null, snapshot: "dealt with" });
+
+    // The channel still loads, and the reply says its message is gone.
+    const page = (await call("GET", `/channels/${room.id}/messages`, undefined, other.token)).json;
+    expect(page.messages.find((x: { id: string }) => x.id === answer).replyTo).toMatchObject({ content: "", deleted: true });
+
+    await m.db.update(m.reports).set({ status: "resolved" }).where(eq(m.reports.id, openReport));
+    expect(await clearDeletedMessages()).toBe(1);
+    expect(await clearDeletedMessages()).toBe(0);
+    expect(await left()).toEqual([kept, recent, answer].sort());
+  });
+
   it("blocks people for the account, whatever the device", async () => {
     const me = await member("blocker"), them = await member("blockee");
     const list = async () => (await call("GET", "/me/blocks", undefined, me.token)).json.people;

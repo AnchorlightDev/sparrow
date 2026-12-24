@@ -69,7 +69,7 @@ For Google's Data safety form and Apple's privacy labels:
 - **Collected and linked to the person:** email address, name and username, messages, photos, videos, files, and an ID for each device they sign in on.
 - **Used for:** running the app, account security and safety. Never advertising.
 - **Tracking across other apps:** none. **Sold:** no.
-- **Encrypted while being sent:** yes. **Can be deleted:** yes.
+- **Encrypted while being sent:** yes. **Can be deleted:** yes. Deleted messages are gone from the server after 30 days.
 
 ## Notes for reviewers
 

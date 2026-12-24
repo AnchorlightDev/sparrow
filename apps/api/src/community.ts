@@ -13,6 +13,7 @@ import { canPostIn, canViewChannel, cleanChannelName, hasPerm, isNotifyLevel, is
 import { fileUrl, verifyFileUrl } from "@sparrow/shared/token";
 import { UUID, accessOf, audit, auditAviary, aviarySubject, body, cleanText, enterNest, isPremium, nameOf, params, query, requireAuth, requireAviary, requireMember, requirePermission, requireVerified, userId } from "./access.js";
 import { categoriesFor, useCategory } from "./categories.js";
+import { clearDeletedMessages } from "./cleanup.js";
 import { env } from "./env.js";
 import { cleanFilename, isInline, sniffMime, stripMetadata } from "./media.js";
 
@@ -400,6 +401,7 @@ export function registerCommunity(app: FastifyInstance): void {
     // Pictures of nests that were deleted.
     const bare = await db.select({ id: attachments.id }).from(attachments).leftJoin(workspaces, eq(workspaces.iconId, attachments.id)).where(and(eq(attachments.kind, "nest"), isNull(workspaces.id)));
     await removeFiles([...old, ...lost, ...bare].map((o) => o.id));
+    await clearDeletedMessages(); // after their files, which are found through them
   }
   const timer = setInterval(() => void sweep().catch((err) => app.log.error(err)), 60 * 60 * 1000);
   timer.unref();
