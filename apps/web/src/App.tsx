@@ -386,10 +386,10 @@ function LegalPage({ doc, onHome, onLogin }: { doc: LegalDoc; onHome: () => void
 
 function MarketingLanding({ onLogin, onTerms, onPrivacy }: { onLogin: () => void; onTerms: () => void; onPrivacy: () => void }) {
   const features = [
-    { t: "Private by design", d: "End-to-end encryption is on the roadmap. Your data stays on your own box, never ours." },
-    { t: "No ads, no tracking", d: "No pixels, no fingerprinting, no analytics SDKs. Nothing about your members is sold or shipped off-box." },
-    { t: "Built for communities", d: "Channels, roles, real moderation and voice (coming), designed for people, not engagement metrics." },
-    { t: "Yours to run", d: "Self-hosted and single-tenant. One install, one community, one owner. You hold the keys." }
+    { t: "Private by design", d: "Your messages are never sold or used for advertising, and you can download or delete your data yourself." },
+    { t: "No ads, no tracking", d: "No pixels, no fingerprinting, no analytics SDKs. Nothing about you is sold." },
+    { t: "Built for communities", d: "Channels, events, roles and real moderation, designed for people, not engagement metrics." },
+    { t: "Yours to run", d: "Each community has its own nest, where its owner picks the channels, roles, rules and staff." }
   ];
   return (
     <div className="mk">
@@ -401,12 +401,12 @@ function MarketingLanding({ onLogin, onTerms, onPrivacy }: { onLogin: () => void
         <SkyBackground />
         <div className="mk-hero-inner">
           <h1 className="mk-title">Every voice matters.</h1>
-          <p className="mk-sub">A private, self-hosted home for your community. Your people, your conversations, your freedom.</p>
+          <p className="mk-sub">A private home for your community. Your people, your conversations, your freedom.</p>
           <div className="mk-cta">
             <button className="button mk-primary" onClick={onLogin}>Open Sparrow</button>
             <a className="button mk-ghost" href="#features">See what is different</a>
           </div>
-          <p className="mk-note">No ads. No trackers. Nothing leaves your server.</p>
+          <p className="mk-note">No ads. No trackers. Your data is never sold.</p>
         </div>
       </header>
       <section className="mk-features" id="features">
@@ -1828,11 +1828,11 @@ export function App() {
             <h1 className="hero-title">Every voice matters.</h1>
             <p className="hero-sub">Your people. Your conversations. Your freedom.</p>
             <ul className="hero-points">
-              <li><span className="hero-ic">&#9679;</span> Private by design, end to end on the roadmap</li>
-              <li><span className="hero-ic">&#9679;</span> Self-hosted, your data stays on your box</li>
+              <li><span className="hero-ic">&#9679;</span> Private by design, with no ads or tracking</li>
+              <li><span className="hero-ic">&#9679;</span> Download or delete your data whenever you like</li>
               <li><span className="hero-ic">&#9679;</span> Built for communities, not engagement metrics</li>
             </ul>
-            <p className="hero-foot">A self-hosted home for your community.</p>
+            <p className="hero-foot">A private home for your community.</p>
             <img className="hero-pip" src="/sparrow/pip/svg/pip-welcome.svg" alt="" aria-hidden="true" />
           </div>
         </section>

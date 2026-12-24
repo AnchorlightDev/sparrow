@@ -26,6 +26,7 @@ Build and sign on GitHub, not on a personal PC. Whoever holds the signing keys c
 | Agree to terms before posting | | Required | Done: at sign-up |
 | Contact details in the app | 1.2 | | Done: in Terms and Privacy |
 | Subscriptions sold through the store | 3.1.1 | Required | Songbird is not offered in the store apps. Selling it there means adding store payments |
+| Published child safety standards | | Required for the Social category | Draft written, not published yet |
 | Age | Age rating questions | Age screen if not for children | **Decision needed**, see below |
 | New personal developer accounts | | 12 testers for 14 days in a row | **Needed**: the Google account is a personal one |
 | Trader status | | Declared by 1 February 2027 | To do, in Play Console |
@@ -39,28 +40,7 @@ Build and sign on GitHub, not on a personal PC. Whoever holds the signing keys c
 
 ## Listing text
 
-- **Name:** Sparrow: Community Chat
-- **Short description (80 characters at most):** A private home for your community. No ads, no tracking.
-- **Category:** Social (Google Play), Social Networking (App Store)
-- **Privacy policy:** https://sparrowapp.au/privacy
-- **Account deletion:** https://sparrowapp.au/delete-account
-- **Support:** hello@sparrowapp.au
-
-**Full description**
-
-> Sparrow is a calm place for your community to talk.
->
-> Start a nest for your church, club, class or group of friends, then invite people with a link. Each nest has its own channels, events, polls, emojis and stickers.
->
-> - Channels and threads that keep conversations easy to follow
-> - Events with replies and reminders
-> - Photos, videos and files, with location details removed from most photos and videos
-> - Notifications you choose for each nest and channel
-> - Reporting, blocking, and word and link filters
-> - Two-factor sign-in
-> - Download your data or delete your account whenever you like
->
-> Sparrow has no ads and does not track you.
+Google Play's text, pictures and form answers are in [store/google-play/listing.md](store/google-play/listing.md). The App Store can use the same description, in the category Social Networking.
 
 ## Privacy answers
 
@@ -73,7 +53,7 @@ For Google's Data safety form and Apple's privacy labels:
 
 ## Notes for reviewers
 
-Reviewers need a working account with two-factor put off, in a nest with a few messages. Make it just before submitting, and enter it in each store's review form. Do not keep it in this repository.
+Reviewers need a working account in a nest with a few messages. Make it just before submitting, and enter it in each store's review form. Do not keep it in this repository. Two-factor can only be put off three times, so reviewers need a way around that first.
 
 ## Still to do
 

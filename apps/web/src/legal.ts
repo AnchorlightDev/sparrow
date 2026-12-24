@@ -1,4 +1,5 @@
-// Legal content for the Sparrow community operated by Anchorlight.
+// The Terms and Privacy Policy shown inside the app. The website has its own copies in
+// apps/web/site/terms and apps/web/site/privacy: change both together, so they always match.
 // This is a starting template, not legal advice. Have an Australian solicitor
 // review it, and fill the [bracketed] placeholders, before relying on it.
 
@@ -53,15 +54,15 @@ export const TERMS: LegalDoc = {
 
 export const PRIVACY: LegalDoc = {
   title: "Privacy Policy",
-  updated: UPDATED,
+  updated: "24 December 2026",
   intro: [
-    `This policy explains how ${OPERATOR} ("we", "us") handles personal information for our community on Sparrow. We handle personal information in line with the Privacy Act 1988 (Cth) and the Australian Privacy Principles (APPs). Sparrow is self-hosted, so your information is stored on our own server, not on a central Sparrow service.`
+    "This policy explains how Anchorlight (\"we\", \"us\") handles personal information for our community on Sparrow. We handle personal information in line with the Privacy Act 1988 (Cth) and the Australian Privacy Principles (APPs). Sparrow is self-hosted, so your information is stored on our own server, not on a central Sparrow service."
   ],
   sections: [
     { h: "What we collect", body: [
       "Account information: your email address, username, display name, and a securely hashed version of your password.",
-      "Content you create: messages, reactions and the channels you take part in.",
-      "Security information: your two-factor authentication secret and hashed recovery codes (used only to verify your sign-in), and limited technical information such as connection details, used to keep the service secure and prevent abuse.",
+      "Content you create: messages, reactions, pictures and files, answers to polls and events, and the channels you take part in.",
+      "Security information: your two-factor authentication secret and hashed recovery codes (used only to verify your sign-in), the kind of browser you sign in with, a random code your browser keeps so we can recognise a device you have used before and email you about one you have not, and limited technical information such as connection details, used to keep the service secure and prevent abuse.",
       "We collect only what we need to run the community and keep it safe. We do not use advertising trackers, pixels, fingerprinting or third-party analytics."
     ] },
     { h: "How we use it", body: [
@@ -76,17 +77,20 @@ export const PRIVACY: LegalDoc = {
       "Australian law in this area is developing. We are monitoring the Children\u2019s Online Privacy Code, registered by the OAIC in December 2026, which sets additional rules for online services likely to be accessed by children, and the Social Media Minimum Age framework under the Online Safety Act. We will adjust our practices and this policy as those obligations take effect."
     ] },
     { h: "How we protect it", body: [
-      "Passwords are stored hashed, multi-factor authentication is required, and traffic to the service is encrypted in transit. We restrict who can access member information to what is needed for moderation and support."
+      "Passwords are stored hashed, accounts are protected with two-factor authentication (setting it up can be put off up to three times), and traffic to the service is encrypted in transit. We restrict who can access member information to what is needed for moderation and support."
     ] },
     { h: "Automated decisions and AI", body: [
       "We do not use AI or automated decision-making to make decisions that significantly affect your rights. Our safety tools, such as the word filter and slow mode, apply simple pre-set rules, and moderation decisions (mutes, suspensions, bans and content removal) are made by our staff.",
       "If we ever introduce automated or AI-assisted decision-making that could significantly affect a member, we will update this policy to describe the kinds of personal information used and the nature of those decisions, in line with the automated decision-making transparency obligation that applies under the Privacy Act from 10 December 2026."
     ] },
     { h: "Access and correction", body: [
-      `You can ask to see the personal information we hold about you, and to correct it if it is wrong, in line with APPs 12 and 13. Contact us at ${CONTACT}. You can update your display name yourself in the app.`
+      "You can ask to see the personal information we hold about you, and to correct it if it is wrong, in line with APPs 12 and 13. Contact us at hello@sparrowapp.au. You can change your profile yourself in the app, and Download my data, in your profile, gives you a copy of your information at any time."
     ] },
     { h: "Keeping and deleting information", body: [
-      "We keep your information while your account is active and for as long as needed to run the community or meet legal obligations. You can ask us to delete your account and associated personal information, and we will do so unless we are required to keep some of it."
+      "We keep your information while your account is active and for as long as needed to run the community or meet legal obligations.",
+      "When you delete a message, it disappears for everyone straight away. Files sent with it are removed after about a day. We keep a hidden copy of the words for 30 days, so staff can act on a report about it, and then remove it for good. If a report about it is still open, we keep it until the report is dealt with.",
+      "You can delete your account yourself, with Delete my account in your profile, or ask us to. This removes your messages, files and the other information tied to you straight away. Your username is held for 30 days so nobody can pose as you.",
+      "If someone reports a message, the report keeps a copy of what it said, even after the message or an account is deleted. We keep reports to look after the safety of the community."
     ] },
     { h: "Data breaches", body: [
       "We follow the Notifiable Data Breaches scheme. If a data breach is likely to cause serious harm, we will notify the affected members and the Office of the Australian Information Commissioner (OAIC) as required."
@@ -95,7 +99,7 @@ export const PRIVACY: LegalDoc = {
       "We may update this policy from time to time and will update the date above."
     ] },
     { h: "Contact and complaints", body: [
-      `For any privacy question or concern, contact us at ${CONTACT}. If you are not satisfied with our response, you can complain to the OAIC at oaic.gov.au.`
+      "For any privacy question or concern, contact us at hello@sparrowapp.au. If you are not satisfied with our response, you can complain to the OAIC at oaic.gov.au."
     ] }
   ]
 };
