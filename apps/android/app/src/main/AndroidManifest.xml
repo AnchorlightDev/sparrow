@@ -10,6 +10,7 @@
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:manageSpaceActivity="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity"
         android:supportsRtl="true"
         android:theme="@style/Launch">
 
@@ -45,6 +46,14 @@
                 <data android:scheme="https" />
                 <data android:host="app.sparrowapp.au" />
             </intent-filter>
+        </activity>
+
+        <!-- Opens the browser's settings for Sparrow. The library turns this on every
+             time the app opens, and the app stops if it is missing. -->
+        <activity
+            android:name="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity"
+            android:exported="false">
+            <meta-data android:name="android.support.customtabs.trusted.MANAGE_SPACE_URL" android:value="https://app.sparrowapp.au/" />
         </activity>
 
         <!-- Brings the open app forward when a notification is tapped. -->
