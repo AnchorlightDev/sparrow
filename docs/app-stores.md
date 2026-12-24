@@ -7,7 +7,7 @@ What Google Play and the App Store need, what is done, and what is left. Checked
 | | Google Play | App Store |
 | --- | --- | --- |
 | Kind of app | A thin Android app that shows app.sparrowapp.au full screen (a Trusted Web Activity) | An iPhone app around the same web app (Capacitor), with Apple's own notifications |
-| ID | `au.sparrowapp.app` (cannot be changed after the first upload) | `au.sparrowapp.app` |
+| ID | `dev.anchorlight.sparrow` (cannot be changed after the first upload) | `dev.anchorlight.sparrow` |
 | Notifications | The ones Sparrow already sends | New work: Apple does not pass web notifications to apps like this |
 | Built on | GitHub's Linux machines | GitHub's Mac machines, with Xcode 26 or later |
 | Main risk | Low | Apple rejects apps that are only a website (rule 4.2), so it needs real phone features |
@@ -77,7 +77,8 @@ Reviewers need a working account with two-factor put off, in a nest with a few m
 ## Still to do
 
 - [ ] Decide the minimum age and update sign-up and the Terms
-- [ ] Open the developer accounts
+- [x] Google developer account
+- [ ] Apple developer account
 - [x] Android project, in `apps/android`, built by GitHub
 - [ ] Upload key, first upload to Google Play, and `.well-known/assetlinks.json` (steps below)
 - [ ] iPhone project, Apple notifications, and `.well-known/apple-app-site-association`
@@ -86,7 +87,7 @@ Reviewers need a working account with two-factor put off, in a nest with a few m
 
 ## Putting the Android app on Google Play
 
-The app is only a frame, in `apps/android`. Everything people see comes from the website, so most updates never need a new upload. GitHub builds it when that folder changes: see the Android workflow under Actions, and download the files from the bottom of a run's page.
+The app is only a frame, in `apps/android`. Everything people see comes from the website, so most updates never need a new upload. GitHub builds it when that folder changes: see the Android workflow under Actions. The newest files are on the repository's Releases page, under Android test build.
 
 1. **Make the upload key**, once, from the repository folder. It saves the key in GitHub, shows no secrets, and prints a fingerprint.
 
@@ -94,7 +95,7 @@ The app is only a frame, in `apps/android`. Everything people see comes from the
    ./scripts/android-upload-key.ps1
    ```
 
-2. **Run the Android workflow again.** The files now include a signed `.aab`.
+2. **Run the Android workflow again** with Re-run all jobs on its last run. The Releases page then also has `Sparrow-google-play.aab`, which is signed.
 3. **Create the app in Play Console**, and upload the `.aab` to Internal testing.
 4. **Copy Google's fingerprint** from App integrity, App signing. Google signs what people install with its own key, so this one is different from the upload key's.
 5. **Link the website to the app**: put both fingerprints in `apps/web/public/.well-known/assetlinks.json` and deploy. Until then the app works, but shows the website's address along the top, and links do not open in it by themselves.
@@ -102,7 +103,7 @@ The app is only a frame, in `apps/android`. Everything people see comes from the
    ```json
    [{
      "relation": ["delegate_permission/common.handle_all_urls"],
-     "target": { "namespace": "android_app", "package_name": "au.sparrowapp.app", "sha256_cert_fingerprints": ["GOOGLE'S", "UPLOAD KEY'S"] }
+     "target": { "namespace": "android_app", "package_name": "dev.anchorlight.sparrow", "sha256_cert_fingerprints": ["GOOGLE'S", "UPLOAD KEY'S"] }
    }]
    ```
 

@@ -6,7 +6,7 @@ export function storeOf(at: { search: string; referrer: string; agent: string; s
   const named = new URLSearchParams(at.search).get("store");
   if (named === "android" || named === "ios") return named;
   if (at.agent.includes("SparrowApp/ios")) return "ios";
-  if (at.referrer.startsWith("android-app://au.sparrowapp")) return "android";
+  if (at.referrer.startsWith("android-app://dev.anchorlight.sparrow")) return "android";
   // A tapped notification opens the app without either sign. The Play app shares
   // its storage with Chrome, so what was saved only counts outside a browser tab.
   return at.standalone && at.saved === "android" ? "android" : null;

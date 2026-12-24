@@ -7,11 +7,11 @@ val keyFile: String? = System.getenv("ANDROID_KEY_FILE")
 val keyPassword: String? = System.getenv("ANDROID_KEY_PASSWORD")
 
 android {
-    namespace = "au.sparrowapp.app"
+    namespace = "dev.anchorlight.sparrow"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "au.sparrowapp.app" // can never change once the app is on Google Play
+        applicationId = "dev.anchorlight.sparrow" // can never change once the app is on Google Play
         minSdk = 26
         targetSdk = 36
         // Google Play refuses a number it has seen before, so this counts up with every GitHub build.
