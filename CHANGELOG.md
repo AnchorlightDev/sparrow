@@ -9,6 +9,7 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 - Choose what you are notified about in each nest: all messages, only mentions, or nothing, with a different choice for any channel. It is under Notifications in the nest's menu.
 - Nest owners are notified about every message, and when someone joins, unless they choose otherwise. Everyone else still starts on mentions.
 - Repeating events: every week, every two weeks, or every month by date or by weekday, such as the first Sunday. The next one appears once the last is over, at the same local time when daylight saving changes. Cancel just one, or all of them.
+- A calendar in the Events window: a month at a time, with a dot for each event and the coming dates of repeating ones. Tap a day to see what is on, or to start a new event on it.
 - Set up two-factor sign-in with emailed codes, with nothing to install. An authenticator app is still there for people who use one, and can now be opened, or its key copied, on the same phone, with links to install one.
 - Setting up two-factor can be put off three times. After that it is needed to log in. Keepers and wardens cannot put it off.
 - Staff get a notification when someone reports something, even with Sparrow closed, and tapping it opens the reports. If a nest has nobody else to deal with it, keepers and wardens are told instead.

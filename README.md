@@ -83,7 +83,7 @@ Nests, the Aviary and Songbird:
 
 ### New in 0.2.0
 
-- Events that repeat every week, every two weeks or every month
+- Events that repeat every week, every two weeks or every month, and a calendar to see them on
 - Notification choices for each nest and channel: all messages, only mentions, or nothing
 - Staff are notified as soon as someone reports a message or a member, even with Sparrow closed
 - Two-factor sign-in by email or with an app, and a page to switch between them or get new recovery codes
@@ -91,7 +91,6 @@ Nests, the Aviary and Songbird:
 
 ### Community and events
 
-- A calendar view
 - Reaction roles (members self-assign roles by reacting)
 
 ### Safety and moderation

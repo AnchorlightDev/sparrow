@@ -917,6 +917,21 @@ button.ws-name:hover { background: var(--sp-ui-selected); }
 .event-answers { display: flex; gap: 6px; margin: 10px 0 8px; }
 .event-answers button[aria-pressed="true"] { background: var(--sp-ui-primary); color: var(--sp-ui-on-primary); }
 .event-manage { display: flex; gap: 14px; }
+.modal.events > .seg { display: flex; align-self: stretch; margin-top: 12px; }
+.modal.events > .seg button { flex: 1; }
+.calendar { margin-top: 12px; }
+.calendar h4 { margin: 0; font-size: 15px; }
+.calendar-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.calendar-top .ghost { min-width: 40px; font-size: 18px; line-height: 1; }
+.calendar-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; margin-bottom: 16px; text-align: center; }
+.calendar-days button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 44px; padding: 0; border: 1px solid transparent; border-radius: 10px; background: none; color: var(--sp-ui-text); font: 500 14px var(--sp-font); font-variant-numeric: tabular-nums; cursor: pointer; }
+.calendar-days button:hover { background: var(--ctl-fill); }
+.calendar-days .other { color: var(--sp-ui-text-muted); opacity: .6; }
+.calendar-days .today { border-color: var(--sp-ui-primary); }
+.calendar-days button[aria-pressed="true"] { background: var(--sp-ui-primary); color: var(--sp-ui-on-primary); opacity: 1; }
+.calendar-dots { display: flex; gap: 3px; height: 5px; }
+.calendar-dots i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.calendar .event-list { margin-top: 6px; }
 
 /* ---------- making channels and categories ---------- */
 .field > label { font-size: 13px; color: var(--sp-ui-text-muted); }

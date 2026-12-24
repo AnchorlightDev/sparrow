@@ -1,8 +1,9 @@
 // What is coming up in a nest.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { repeatChoices, repeatText, type EventAnswer, type EventRepeat, type NestEvent } from "@sparrow/shared";
 import { answerEvent, cancelEvent, saveEvent } from "./api";
 import { Modal, errorText } from "./Panels";
+import { datesByDay, dayKey, monthGrid, weekStart, type EventDate } from "./calendar";
 import { deviceZone } from "./timezones";
 import { inlineRender, renderRich } from "./ui";
 
@@ -28,44 +29,107 @@ export function EventsDialog({ token, list, canManage, nameOf, onChanged, onClos
   token: string; list: NestEvent[] | null; canManage: boolean; nameOf: (id: string) => string; onChanged: () => Promise<void>; onClose: () => void;
 }) {
   const [editing, setEditing] = useState<NestEvent | "new" | null>(null);
+  const [view, setView] = useState<"list" | "calendar">(() => { try { return localStorage.getItem("sparrow.events") === "calendar" ? "calendar" : "list"; } catch { return "list"; } });
+  const [day, setDay] = useState(() => new Date());
+  function show(next: typeof view) { setView(next); try { localStorage.setItem("sparrow.events", next); } catch { /* storage is off, so it only lasts until you leave */ } }
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   async function run(work: () => Promise<unknown>) {
     setBusy(true); setErr("");
     try { await work(); await onChanged(); return true; } catch (e) { setErr(errorText(e, "That did not work")); return false; } finally { setBusy(false); }
   }
-  if (editing) return <EventForm token={token} event={editing === "new" ? null : editing} onSaved={() => { setEditing(null); void onChanged(); }} onBack={() => setEditing(null)} onClose={onClose} />;
+  if (editing) return <EventForm token={token} event={editing === "new" ? null : editing} day={view === "calendar" ? day : null} onSaved={() => { setEditing(null); void onChanged(); }} onBack={() => setEditing(null)} onClose={onClose} />;
+  const item = (e: NestEvent) => (
+    <li key={e.id} className={e.cancelled ? "cancelled" : ""}>
+      <p className="event-when">{whenText(e.startsAt, e.endsAt)}{!e.cancelled && Date.parse(e.startsAt) <= Date.now() && <span className="note">on now</span>}</p>
+      <h4>{e.title}</h4>
+      {e.repeats && <p className="muted small">{repeatText(e.repeats, e.startsAt, e.timezone ?? deviceZone())}</p>}
+      {e.cancelled ? <p className="error small">This event was cancelled.</p> : <>
+        {e.place && <p>{inlineRender(e.place, null)}</p>}
+        {e.description && <div className="event-about">{renderRich(e.description, null)}</div>}
+        <div className="event-answers" role="group" aria-label={`Your answer for ${e.title}`}>
+          {ANSWERS.map(([a, label]) => <button key={a} className="ghost" aria-pressed={e.mine === a} disabled={busy} onClick={() => void run(() => answerEvent(token, e.id, e.mine === a ? null : a))}>{label}</button>)}
+        </div>
+        {e.going.length > 0 && <p className="muted small">{e.going.length} going: <Names ids={e.going} nameOf={nameOf} /></p>}
+        {e.interested.length > 0 && <p className="muted small">{e.interested.length} interested: <Names ids={e.interested} nameOf={nameOf} /></p>}
+        {canManage && <p className="event-manage"><button className="link small" onClick={() => setEditing(e)}>Edit</button><button className="link small danger" disabled={busy} onClick={() => { if (window.confirm(e.repeats ? `Cancel ${e.title} on this date only? The next one still goes ahead. This cannot be undone.` : `Cancel ${e.title}? This cannot be undone.`)) void run(() => cancelEvent(token, e.id, false)); }}>{e.repeats ? "Cancel this one" : "Cancel event"}</button>
+          {e.repeats && <button className="link small danger" disabled={busy} onClick={() => { if (window.confirm(`Cancel ${e.title} for good, this one and every one after it? This cannot be undone.`)) void run(() => cancelEvent(token, e.id, true)); }}>Cancel all</button>}</p>}
+      </>}
+    </li>
+  );
   return (
     <Modal title="Events" className="events" onClose={onClose}>
       {canManage && <button className="button block" onClick={() => setEditing("new")}>New event</button>}
+      <div className="seg">{(["list", "calendar"] as const).map((v) => <button key={v} className={view === v ? "active" : ""} aria-pressed={view === v} onClick={() => show(v)}>{v === "list" ? "List" : "Calendar"}</button>)}</div>
       {err && <p className="error small">{err}</p>}
-      {!list ? <p className="muted">Loading...</p> : !list.length ? <p className="muted">Nothing is planned yet.</p> : (
-        <ul className="event-list">{list.map((e) => (
-          <li key={e.id} className={e.cancelled ? "cancelled" : ""}>
-            <p className="event-when">{whenText(e.startsAt, e.endsAt)}{!e.cancelled && Date.parse(e.startsAt) <= Date.now() && <span className="note">on now</span>}</p>
-            <h4>{e.title}</h4>
-            {e.repeats && <p className="muted small">{repeatText(e.repeats, e.startsAt, e.timezone ?? deviceZone())}</p>}
-            {e.cancelled ? <p className="error small">This event was cancelled.</p> : <>
-              {e.place && <p>{inlineRender(e.place, null)}</p>}
-              {e.description && <div className="event-about">{renderRich(e.description, null)}</div>}
-              <div className="event-answers" role="group" aria-label={`Your answer for ${e.title}`}>
-                {ANSWERS.map(([a, label]) => <button key={a} className="ghost" aria-pressed={e.mine === a} disabled={busy} onClick={() => void run(() => answerEvent(token, e.id, e.mine === a ? null : a))}>{label}</button>)}
-              </div>
-              {e.going.length > 0 && <p className="muted small">{e.going.length} going: <Names ids={e.going} nameOf={nameOf} /></p>}
-              {e.interested.length > 0 && <p className="muted small">{e.interested.length} interested: <Names ids={e.interested} nameOf={nameOf} /></p>}
-              {canManage && <p className="event-manage"><button className="link small" onClick={() => setEditing(e)}>Edit</button><button className="link small danger" disabled={busy} onClick={() => { if (window.confirm(e.repeats ? `Cancel ${e.title} on this date only? The next one still goes ahead. This cannot be undone.` : `Cancel ${e.title}? This cannot be undone.`)) void run(() => cancelEvent(token, e.id, false)); }}>{e.repeats ? "Cancel this one" : "Cancel event"}</button>
-                {e.repeats && <button className="link small danger" disabled={busy} onClick={() => { if (window.confirm(`Cancel ${e.title} for good, this one and every one after it? This cannot be undone.`)) void run(() => cancelEvent(token, e.id, true)); }}>Cancel all</button>}</p>}
-            </>}
-          </li>
-        ))}</ul>
+      {list && view === "calendar" ? <Calendar list={list} day={day} onDay={setDay} item={item} /> : !list ? <p className="muted">Loading...</p> : !list.length ? <p className="muted">Nothing is planned yet.</p> : (
+        <ul className="event-list">{list.map(item)}</ul>
       )}
       <button className="link center" onClick={onClose}>Close</button>
     </Modal>
   );
 }
 
-function EventForm({ token, event, onSaved, onBack, onClose }: { token: string; event: NestEvent | null; onSaved: () => void; onBack: () => void; onClose: () => void }) {
-  const [f, setF] = useState({ title: event?.title ?? "", startsAt: boxTime(event?.startsAt ?? null), endsAt: boxTime(event?.endsAt ?? null), place: event?.place ?? "", description: event?.description ?? "", repeats: (event?.repeats ?? "") as EventRepeat | "" });
+function Calendar({ list, day, onDay, item }: { list: NestEvent[]; day: Date; onDay: (day: Date) => void; item: (e: NestEvent) => ReactNode }) {
+  const [month, setMonth] = useState(() => new Date(day.getFullYear(), day.getMonth(), 1));
+  const now = new Date(), today = dayKey(now), first = weekStart(navigator.language);
+  const days = monthGrid(month.getFullYear(), month.getMonth(), first), dates = datesByDay(list, days, deviceZone());
+  const chosen = dates.get(dayKey(day)) ?? [];
+  // Moving to a month opens its first day with something on, or today, or the 1st.
+  function go(by: number) {
+    const to = new Date(month.getFullYear(), month.getMonth() + by, 1), inside = monthGrid(to.getFullYear(), to.getMonth(), first).filter((d) => d.getMonth() === to.getMonth());
+    const byDay = datesByDay(list, inside, deviceZone());
+    setMonth(to);
+    onDay(inside.find((d) => byDay.get(dayKey(d))!.length) ?? inside.find((d) => dayKey(d) === today) ?? to);
+  }
+  const past = month.getFullYear() === now.getFullYear() && month.getMonth() === now.getMonth(); // events that are over are not kept in the list
+  return (
+    <div className="calendar">
+      <div className="calendar-top">
+        <button className="ghost" aria-label="Month before" disabled={past} onClick={() => go(-1)}>&lsaquo;</button>
+        <h4 aria-live="polite">{month.toLocaleDateString([], { month: "long", year: "numeric" })}</h4>
+        <button className="ghost" aria-label="Month after" onClick={() => go(1)}>&rsaquo;</button>
+      </div>
+      <div className="calendar-days">
+        {days.slice(0, 7).map((d) => <span key={d.getDay()} className="muted small" aria-hidden="true">{d.toLocaleDateString([], { weekday: "short" })}</span>)}
+        {days.map((d) => {
+          const key = dayKey(d), on = dates.get(key)!.filter((x) => !x.event.cancelled).length;
+          return (
+            <button key={key} className={`${d.getMonth() === month.getMonth() ? "" : "other"}${key === today ? " today" : ""}`} aria-pressed={key === dayKey(day)} aria-current={key === today ? "date" : undefined}
+              aria-label={`${d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}${on ? `, ${on} ${on === 1 ? "event" : "events"}` : ""}`} onClick={() => onDay(d)}>
+              {d.getDate()}<span className="calendar-dots" aria-hidden="true">{Array.from({ length: Math.min(on, 3) }, (_, i) => <i key={i} />)}</span>
+            </button>
+          );
+        })}
+      </div>
+      <h4>{day.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}</h4>
+      {!chosen.length ? <p className="muted">Nothing is planned.</p> : <ul className="event-list">{chosen.map((x) => (x.later ? <Later key={`${x.event.id} ${x.startsAt}`} date={x} /> : item(x.event)))}</ul>}
+    </div>
+  );
+}
+
+// A date of a repeating event that is still to come.
+function Later({ date: { event: e, startsAt, endsAt } }: { date: EventDate }) {
+  return (
+    <li>
+      <p className="event-when">{whenText(startsAt, endsAt)}</p>
+      <h4>{e.title}</h4>
+      <p className="muted small">{repeatText(e.repeats!, e.startsAt, e.timezone ?? deviceZone())}. You can answer once the one before it is over.</p>
+      {e.place && <p>{inlineRender(e.place, null)}</p>}
+    </li>
+  );
+}
+
+// A new event on a chosen day starts at 10 in the morning, or on the next hour today.
+function startOn(day: Date | null): string {
+  if (!day) return "";
+  const now = new Date(), d = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 10);
+  if (d <= now) { if (dayKey(d) !== dayKey(now)) return ""; d.setHours(now.getHours() + 1); }
+  return boxTime(d.toISOString());
+}
+
+function EventForm({ token, event, day, onSaved, onBack, onClose }: { token: string; event: NestEvent | null; day: Date | null; onSaved: () => void; onBack: () => void; onClose: () => void }) {
+  const [f, setF] = useState({ title: event?.title ?? "", startsAt: event ? boxTime(event.startsAt) : startOn(day), endsAt: boxTime(event?.endsAt ?? null), place: event?.place ?? "", description: event?.description ?? "", repeats: (event?.repeats ?? "") as EventRepeat | "" });
   const zone = deviceZone(), starts = new Date(f.startsAt), dated = !Number.isNaN(starts.getTime());
   const choices: EventRepeat[] = dated ? repeatChoices(starts, zone) : ["weekly", "fortnightly"];
   if (f.repeats && !choices.includes(f.repeats)) choices.push(f.repeats);
