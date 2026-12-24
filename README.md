@@ -68,7 +68,7 @@ Sparrow is built to be a safe space for communities, including families and youn
 ## Security
 
 - Accounts use scrypt-hashed passwords (8 characters minimum) and HMAC-signed session tokens. Each token belongs to a sign-in recorded in the database, so signing out or resetting a password ends it at once. The database keeps only the kind of browser, the hash (a one-way scramble) of a random key the browser made up, and the times. It never keeps a network address.
-- The API's log, which is separate from the database, does record the web address of each request. That includes the words people search for.
+- The API's log, which is separate from the database, records the path of each request, but never the part after the `?`. That part can hold the words someone searched for or the code from an emailed link. The web server's log leaves it out too.
 - Signing in allows 10 wrong passwords per account in 15 minutes, and 50 per network address behind Cloudflare. A browser that has signed in to the account before has its own 10, so guessing cannot lock the owner out. The address is only held in memory. A sign-in from a browser the account has not seen sends an email.
 - Email verification on signup and self-service password reset, sent via the owner's configured mail provider.
 - Mandatory multi-factor authentication for every account: emailed one-time codes or an authenticator app (TOTP), with single-use recovery codes as a fallback. People can put setting it up off three times, except keepers and wardens. Login is two-step and never issues a session token on a password alone.

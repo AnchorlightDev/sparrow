@@ -6,15 +6,22 @@ import { fileHref } from "./api";
 import { CustomEmoji, StickerView } from "./customEmoji";
 import { EmojiPicker } from "./emoji";
 import { PollCard } from "./Polls";
-import { Avatar, IconFile, IconFlag, IconMore, IconPencil, IconReply, IconSmile, IconThread, IconTrash, dayOf, mentionsMe, renderRich, roleStyle, sizeOf, timeOf, whenOf } from "./ui";
+import { Avatar, IconEyeOff, IconFile, IconFlag, IconMore, IconPencil, IconReply, IconSmile, IconThread, IconTrash, dayOf, mentionsMe, renderRich, roleStyle, sizeOf, timeOf, whenOf } from "./ui";
 
 const GROUP_MS = 7 * 60 * 1000;
 
 function Files({ files, onZoom }: { files: Attachment[]; onZoom: (a: Attachment) => void }) {
+  const [shown, setShown] = useState<string[]>([]);
   return (
     <div className="files">
       {files.map((a) => {
         const src = fileHref(a.url);
+        // Not even downloaded until someone asks to see it.
+        if (a.hidden && !shown.includes(a.id)) return (
+          <button key={a.id} className="file-hidden" onClick={() => setShown((ids) => [...ids, a.id])}>
+            <IconEyeOff /><strong>Hidden {a.mime.startsWith("video/") ? "video" : "picture"}</strong><span className="small">Tap to show</span>
+          </button>
+        );
         if (a.mime.startsWith("image/")) return (
           <button key={a.id} className="file-image" onClick={() => onZoom(a)} title={a.filename}
             style={a.width && a.height ? { aspectRatio: `${a.width} / ${a.height}`, width: Math.min(a.width, 400, (320 * a.width) / a.height) } : undefined}>

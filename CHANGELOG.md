@@ -2,6 +2,23 @@
 
 What changed in each release of Sparrow, newest first. Versions follow [semantic versioning](https://semver.org): before 1.0, a minor version may change how things work.
 
+## Unreleased
+
+### Added
+
+- Add an event to Google Calendar, or save a file that phone and computer calendars can open. For a repeating event, each date can be added on its own.
+- Hide a picture or video when you send it. It stays covered, and is not downloaded, until someone taps it.
+
+### Changed
+
+- The Privacy Policy says that keepers and wardens can open any channel, that each time is logged, and that keepers can see account email addresses.
+
+### Fixed
+
+- Server logs no longer keep the words people search for, or the codes in emailed links.
+- The event form no longer says reminders only arrive while Sparrow is open.
+- The screen for a suspended account says who to contact.
+
 ## 0.2.0 (2026-12-24)
 
 ### Added

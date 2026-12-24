@@ -4,6 +4,7 @@ import { repeatChoices, repeatText, type EventAnswer, type EventRepeat, type Nes
 import { answerEvent, cancelEvent, saveEvent } from "./api";
 import { Modal, errorText } from "./Panels";
 import { datesByDay, dayKey, monthGrid, weekStart, type EventDate } from "./calendar";
+import { googleCalendarUrl, saveCalendarFile } from "./calendarFile";
 import { deviceZone } from "./timezones";
 import { inlineRender, renderRich } from "./ui";
 
@@ -50,6 +51,7 @@ export function EventsDialog({ token, list, canManage, nameOf, onChanged, onClos
         <div className="event-answers" role="group" aria-label={`Your answer for ${e.title}`}>
           {ANSWERS.map(([a, label]) => <button key={a} className="ghost" aria-pressed={e.mine === a} disabled={busy} onClick={() => void run(() => answerEvent(token, e.id, e.mine === a ? null : a))}>{label}</button>)}
         </div>
+        <AddToCalendar event={e} startsAt={e.startsAt} endsAt={e.endsAt} />
         {e.going.length > 0 && <p className="muted small">{e.going.length} going: <Names ids={e.going} nameOf={nameOf} /></p>}
         {e.interested.length > 0 && <p className="muted small">{e.interested.length} interested: <Names ids={e.interested} nameOf={nameOf} /></p>}
         {canManage && <p className="event-manage"><button className="link small" onClick={() => setEditing(e)}>Edit</button><button className="link small danger" disabled={busy} onClick={() => { if (window.confirm(e.repeats ? `Cancel ${e.title} on this date only? The next one still goes ahead. This cannot be undone.` : `Cancel ${e.title}? This cannot be undone.`)) void run(() => cancelEvent(token, e.id, false)); }}>{e.repeats ? "Cancel this one" : "Cancel event"}</button>
@@ -108,6 +110,19 @@ function Calendar({ list, day, onDay, item }: { list: NestEvent[]; day: Date; on
   );
 }
 
+function AddToCalendar({ event, startsAt, endsAt }: { event: NestEvent; startsAt: string; endsAt: string | null }) {
+  return (
+    <details className="event-copy">
+      <summary aria-label={`Add ${event.title} to your calendar`}>Add to your calendar</summary>
+      <div>
+        <a className="ghost" href={googleCalendarUrl(event, startsAt, endsAt)} target="_blank" rel="noopener noreferrer">Google Calendar</a>
+        <button className="ghost" onClick={() => saveCalendarFile(event, startsAt, endsAt)}>Phone or other calendar</button>
+      </div>
+      <p className="muted small">{event.repeats ? "This adds this date only. " : ""}If the event changes later, your copy will not.</p>
+    </details>
+  );
+}
+
 // A date of a repeating event that is still to come.
 function Later({ date: { event: e, startsAt, endsAt } }: { date: EventDate }) {
   return (
@@ -116,6 +131,7 @@ function Later({ date: { event: e, startsAt, endsAt } }: { date: EventDate }) {
       <h4>{e.title}</h4>
       <p className="muted small">{repeatText(e.repeats!, e.startsAt, e.timezone ?? deviceZone())}. You can answer once the one before it is over.</p>
       {e.place && <p>{inlineRender(e.place, null)}</p>}
+      <AddToCalendar event={e} startsAt={startsAt} endsAt={endsAt} />
     </li>
   );
 }
@@ -162,7 +178,7 @@ function EventForm({ token, event, day, onSaved, onBack, onClose }: { token: str
         {f.repeats && <p className="muted small">The next one appears once this one is over, and people answer each one. {f.repeats === "monthly_date" && dated && starts.getDate() > 28 && "Months without that date are skipped. "}{event?.repeats && "Changes here apply to this one and every one after it."}</p>}
         <label className="field"><span>Where: a place, channel or link (optional)</span><input className="input" maxLength={200} value={f.place} onChange={(e) => set({ place: e.target.value })} /></label>
         <label className="field"><span>About (optional)</span><textarea className="input bio-input" maxLength={1000} rows={4} value={f.description} onChange={(e) => set({ description: e.target.value })} /></label>
-        <p className="muted small">Times are in your time zone, and everyone sees them in theirs. Anyone who answers Going or Interested is reminded 15 minutes before, if they have Sparrow open.</p>
+        <p className="muted small">Times are in your time zone, and everyone sees them in theirs. Anyone who answers Going or Interested is reminded 15 minutes before. If Sparrow is closed, they need notifications turned on.</p>
         {err && <p className="error small">{err}</p>}
         <button className="button block" disabled={busy}>{busy ? "Saving..." : event ? "Save" : "Create event"}</button>
       </form>

@@ -9,6 +9,7 @@ import {
 import { signToken, verifyToken, fileUrl } from "@sparrow/shared/token";
 import type { User } from "@sparrow/shared";
 import { hasPerm, canViewChannel, cleanAutoMod, cleanPermissions, isAviaryStaff, roleKey, stickerLabel, MAX_BLOCKED_WORD, MAX_DISPLAY_NAME, MAX_ROLE_NAME, MAX_RULES, RESERVED_USERNAMES } from "@sparrow/shared";
+import { loggerOptions, quietNotFound } from "./log.js";
 import { UUID, accessOf, appRoleOf, audit, body, cleanText, dropMember, guardTarget, homeNest, loadNest, nameOf, requireAnyStaff, requireAuth, requireMember, requirePermission, requireVerified, userId, isPremium, premiumEnds } from "./access.js";
 import { registerAviary } from "./aviary.js";
 import { registerBilling } from "./billing.js";
@@ -32,7 +33,8 @@ import { randomBytes } from "node:crypto";
 import { sendMail, verificationEmail, resetEmail } from "./email.js";
 import { generateSecret, verifyTotp, otpauthURL, sha256 } from "./totp.js";
 
-const app = Fastify({ logger: true });
+const app = Fastify({ logger: loggerOptions });
+quietNotFound(app);
 await app.register(cors, { origin: true });
 
 const COOLDOWN = 30 * 24 * 60 * 60 * 1000;

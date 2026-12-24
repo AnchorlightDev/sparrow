@@ -302,7 +302,7 @@ function BannedScreen({ onBack }: { onBack: () => void }) {
         <div className="auth-card">
           <img className="auth-pip" src="/sparrow/moderation/mascot/svg/pip-banned.svg" alt="" aria-hidden="true" />
           <h2 className="auth-title">Your account is suspended</h2>
-          <p className="auth-lede">Access to this community has been suspended by its staff. If you think this is a mistake, reach out to the people who run your server.</p>
+          <p className="auth-lede">Your account has been suspended by the staff who run Sparrow. If you think this is a mistake, email hello@sparrowapp.au.</p>
           <button className="button block" onClick={onBack}>Back to log in</button>
         </div>
       </section>
@@ -1732,7 +1732,7 @@ export function App() {
     const ok = wsSend({
       type: "message.send", channelId, content: d.text, nonce,
       ...(d.reply ? { replyToId: d.reply.id, replyPing: d.replyPing } : {}),
-      ...(d.uploads.length ? { attachmentIds: d.uploads.flatMap((u) => (u.done ? [u.done.id] : [])) } : {})
+      ...(d.uploads.length ? { attachmentIds: d.uploads.flatMap((u) => (u.done ? [u.done.id] : [])), hiddenIds: d.uploads.flatMap((u) => (u.done && u.hidden ? [u.done.id] : [])) } : {})
     });
     if (ok) sending.current.set(nonce, { channelId, draft: d }); else setToast("You are offline. Your message is still in the box.");
     return ok;

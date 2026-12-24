@@ -163,6 +163,7 @@ const statements = [
     position integer NOT NULL DEFAULT 0,
     created_at timestamptz NOT NULL DEFAULT now()
   )`,
+  `ALTER TABLE attachments ADD COLUMN IF NOT EXISTS hidden boolean NOT NULL DEFAULT false`,
   `CREATE INDEX IF NOT EXISTS attachments_message ON attachments (message_id)`,
   `CREATE TABLE IF NOT EXISTS read_states (
     user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,

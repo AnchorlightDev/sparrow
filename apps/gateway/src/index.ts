@@ -275,6 +275,7 @@ async function handleSend(session: Session, msg: Extract<ClientMessage, { type: 
 
   const content = typeof msg.content === "string" ? msg.content.trim() : "";
   const fileIds = [...new Set(Array.isArray(msg.attachmentIds) ? msg.attachmentIds.filter((x) => typeof x === "string" && UUID.test(x)) : [])];
+  const hiddenIds = Array.isArray(msg.hiddenIds) ? fileIds.filter((id) => msg.hiddenIds!.includes(id)) : [];
   const stickerId = typeof msg.stickerId === "string" && UUID.test(msg.stickerId) ? msg.stickerId : null;
   if (!content && ((!fileIds.length && !stickerId) || msg.poll)) return refuse("write something first");
   const long = await tooLong(session, content);
@@ -327,7 +328,7 @@ async function handleSend(session: Session, msg: Extract<ClientMessage, { type: 
       const [row] = await tx.insert(messages).values({ channelId: channel.id, authorId: session.userId, content, replyToId, pingsAll: pings.pingsAll, stickerId: sticker?.id, stickerName: sticker?.name }).returning({ id: messages.id });
       if (poll) await tx.insert(polls).values({ messageId: row!.id, options: poll.options, multiple: poll.multiple, closesAt: new Date(Date.now() + poll.hours * 3_600_000) });
       if (fileIds.length) {
-        const claimed = await tx.update(attachments).set({ messageId: row!.id, position: sql`array_position(string_to_array(${fileIds.join(",")}, ',')::uuid[], ${attachments.id})` })
+        const claimed = await tx.update(attachments).set({ messageId: row!.id, position: sql`array_position(string_to_array(${fileIds.join(",")}, ',')::uuid[], ${attachments.id})`, hidden: hiddenIds.length ? sql`${inArray(attachments.id, hiddenIds)}` : false })
           .where(and(inArray(attachments.id, fileIds), eq(attachments.uploaderId, session.userId), eq(attachments.kind, "file"), isNull(attachments.messageId)))
           .returning({ id: attachments.id });
         if (claimed.length !== fileIds.length) throw new Error("attachment unavailable");

@@ -77,7 +77,8 @@ export const PRIVACY: LegalDoc = {
       "Australian law in this area is developing. We are monitoring the Children\u2019s Online Privacy Code, registered by the OAIC in December 2026, which sets additional rules for online services likely to be accessed by children, and the Social Media Minimum Age framework under the Online Safety Act. We will adjust our practices and this policy as those obligations take effect."
     ] },
     { h: "How we protect it", body: [
-      "Passwords are stored hashed, accounts are protected with two-factor authentication (setting it up can be put off up to three times), and traffic to the service is encrypted in transit. We restrict who can access member information to what is needed for moderation and support."
+      "Passwords are stored hashed, accounts are protected with two-factor authentication (setting it up can be put off up to three times), and traffic to the service is encrypted in transit. We restrict who can access member information to what is needed for moderation and support.",
+      "Our staff who run Sparrow as a whole, called keepers and wardens, can open any channel in any nest, including private ones, to moderate and to deal with reports. Each time is recorded in a log that only they can read, and the people who run the nest are not told. Keepers can also see the email address on an account."
     ] },
     { h: "Automated decisions and AI", body: [
       "We do not use AI or automated decision-making to make decisions that significantly affect your rights. Our safety tools, such as the word filter and slow mode, apply simple pre-set rules, and moderation decisions (mutes, suspensions, bans and content removal) are made by our staff.",

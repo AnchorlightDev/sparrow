@@ -378,6 +378,13 @@ const unread = async (who: string, channelId: string) => (await call("GET", "/ch
     const [one, two] = [(await call("POST", "/uploads?filename=1.png", "ada", png, true)).json.attachment.id, (await call("POST", "/uploads?filename=2.png", "ada", png, true)).json.attachment.id];
     expect((await ada.say(id.general, "", { attachmentIds: [two, one] })).message.attachments.map((a: any) => a.filename)).toEqual(["2.png", "1.png"]);
     expect((await call("GET", "/search?q=has:image", "bob")).json.results.map((r: any) => r.id)).toContain(sent.id);
+    // Hidden ones say so to everyone, and only files in the message can be marked.
+    const [cover, open] = [(await call("POST", "/uploads?filename=3.png", "ada", png, true)).json.attachment.id, (await call("POST", "/uploads?filename=4.png", "ada", png, true)).json.attachment.id];
+    const mixed = (await ada.say(id.general, "", { attachmentIds: [cover, open], hiddenIds: [cover, file.id] })).message;
+    expect(mixed.attachments.map((a: any) => a.hidden)).toEqual([true, false]);
+    const history = (await bob.join(id.general)).messages;
+    expect(history.find((m: any) => m.id === mixed.id).attachments.map((a: any) => a.hidden)).toEqual([true, false]);
+    expect(history.find((m: any) => m.id === sent.id).attachments[0].hidden).toBe(false);
     const html = (await call("POST", "/uploads?filename=x.png", "ada", Buffer.from("<script>1</script>"), true)).json.attachment;
     expect((await call("GET", html.url)).res.headers["content-disposition"]).toMatch(/^attachment/);
     ada.send({ type: "message.delete", channelId: id.general, messageId: sent.id });

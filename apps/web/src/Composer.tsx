@@ -169,6 +169,7 @@ export function Composer({ channelId, label, disabled, token, roster, mayPingAll
               {u.preview ? <img src={u.preview} alt="" /> : <IconFile />}
               <span className="upload-name">{u.name}</span>
               <span className="muted small">{u.error ?? (u.done ? sizeOf(u.done.size) : "Uploading...")}</span>
+              {u.done && /^(image|video)\//.test(u.done.mime) && <label className="small"><input type="checkbox" checked={!!u.hidden} onChange={(e) => { u.hidden = e.target.checked; redraw(); }} /> Hide until tapped</label>}
               <button className="msg-act" aria-label={`Remove ${u.name}`} onClick={() => dropUpload(u)}><IconClose /></button>
             </li>
           ))}

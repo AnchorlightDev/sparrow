@@ -17,6 +17,7 @@ export interface Attachment {
   width: number | null;
   height: number | null;
   url: string; // signed path on the API
+  hidden: boolean; // the sender wants it covered until someone chooses to see it
 }
 
 export interface ReplyPreview {
@@ -72,7 +73,7 @@ export type ClientMessage =
   | { type: "auth"; token: string }
   | { type: "channel.join"; channelId: string }
   | { type: "channel.ack"; channelId: string; messageId: string }
-  | { type: "message.send"; channelId: string; content: string; nonce?: string; replyToId?: string; replyPing?: boolean; attachmentIds?: string[]; stickerId?: string; poll?: PollDraft }
+  | { type: "message.send"; channelId: string; content: string; nonce?: string; replyToId?: string; replyPing?: boolean; attachmentIds?: string[]; hiddenIds?: string[]; stickerId?: string; poll?: PollDraft }
   | { type: "poll.vote"; channelId: string; messageId: string; options: number[] } // all of your choices, [] to take them back
   | { type: "poll.end"; channelId: string; messageId: string }
   | { type: "message.edit"; channelId: string; messageId: string; content: string }

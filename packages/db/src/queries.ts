@@ -68,7 +68,7 @@ export async function publish(event: BusEvent): Promise<void> {
 
 export type AttachmentRow = typeof attachments.$inferSelect;
 export function toAttachment(a: AttachmentRow, secret: string): Attachment {
-  return { id: a.id, filename: a.filename, mime: a.mime, size: a.size, width: a.width, height: a.height, url: fileUrl(a.id, secret) };
+  return { id: a.id, filename: a.filename, mime: a.mime, size: a.size, width: a.width, height: a.height, url: fileUrl(a.id, secret), hidden: a.hidden };
 }
 
 const messageColumns = {

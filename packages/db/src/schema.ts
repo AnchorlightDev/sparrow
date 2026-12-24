@@ -276,6 +276,7 @@ export const attachments = pgTable("attachments", {
   width: integer("width"),
   height: integer("height"),
   position: integer("position").notNull().default(0), // order within its message
+  hidden: boolean("hidden").notNull().default(false), // covered until someone chooses to see it
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 
