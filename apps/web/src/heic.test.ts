@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asJpegName, isHeic } from "./upload";
+import { asJpegName, isHeic } from "./text";
 
 describe("iPhone photos", () => {
   it("are recognised, and named as the JPEGs they become", () => {

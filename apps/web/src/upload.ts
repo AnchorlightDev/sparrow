@@ -1,5 +1,6 @@
 import { EMOJI_MAX_BYTES, MAX_UPLOAD_BYTES, type Attachment, type EmojiKind } from "@sparrow/shared";
 import { uploadFile } from "./api";
+import { asJpegName, isHeic } from "./text";
 
 // iPhones refuse to draw anything bigger than this, in dots.
 const MAX_CANVAS = 16_777_216;
@@ -35,9 +36,6 @@ export async function prepareAndUpload(token: string, file: File): Promise<Attac
   if (blob.size > MAX_UPLOAD_BYTES) throw new Error("files can be up to 25 MB");
   return uploadFile(token, blob, name, dims);
 }
-
-export const isHeic = (type: string) => /^image\/hei[cf]$/.test(type);
-export const asJpegName = (name: string) => name.replace(/\.hei[cf]$/i, "") + ".jpg";
 
 // Emojis and stickers: made small with nothing cut off. Moving pictures are left
 // alone, because redrawing one would keep only its first frame.

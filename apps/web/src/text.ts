@@ -29,3 +29,7 @@ export function agoOf(iso: string, now = new Date()): string {
   if (midnight.getTime() - d.getTime() < 6 * 86_400_000) return d.toLocaleDateString([], { weekday: "short" });
   return d.toLocaleDateString([], { day: "numeric", month: "short", ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
 }
+
+// iPhone photos, and the name one gets once it has been redrawn as a JPEG.
+export const isHeic = (type: string) => /^image\/hei[cf]$/.test(type);
+export const asJpegName = (name: string) => name.replace(/\.hei[cf]$/i, "") + ".jpg";
