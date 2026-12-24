@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { ClientMessage, NestEmoji, NestEvent, ServerMessage, ChatMessage, PresenceEntry, PresenceStatus } from "@sparrow/shared";
 import { hasPerm, isAviaryStaff, isStaff as permIsStaff, MAX_DISPLAY_NAME, MAX_ROLE_NAME, MAX_RULES, PERMISSIONS, stickerLabel } from "@sparrow/shared";
 import { canPush, clearNotices, needsHomeScreen, pushWanted, showNotice, turnPushOff, turnPushOn } from "./push";
-import { listBlocks, setBlock, downloadMyData, pushTest, verifyEmail, listEmojis, listEvents, type EmojiList, register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaLater, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, refreshPremium, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
+import { answerRequest, listRequests, type JoinRequest, listBlocks, setBlock, downloadMyData, pushTest, verifyEmail, listEmojis, listEvents, type EmojiList, register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaLater, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, refreshPremium, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
 import { Composer, clearDrafts, draftFor } from "./Composer";
 import { version } from "../package.json";
 import { putBack, type Draft } from "./drafts";
@@ -23,7 +23,7 @@ import { EmojiManager } from "./NestEmojis";
 import { EventsDialog, whenText } from "./Events";
 import { PollDialog, newPoll, type PollForm } from "./Polls";
 import { cropPicture } from "./upload";
-import { agoOf, Avatar, IconBack, IconCalendar, IconChevron, IconFeather, IconLock, IconMegaphone, IconMore, IconPeople, IconPlus, IconSearch, IconShield, IconThread, Spark } from "./ui";
+import { agoOf, Avatar, IconBack, IconCalendar, IconChevron, IconFeather, IconLock, IconMegaphone, IconMore, IconPeople, IconPlus, IconSearch, IconShield, IconThread, Spark, whenOf } from "./ui";
 import { TERMS, PRIVACY, type LegalDoc } from "./legal";
 
 function resolveGateway(): string {
@@ -523,9 +523,10 @@ const warnQuestion = (token: string, id: string, name: string): Question => ({
   label: "Reason, shown to them", button: "Send warning", run: (v) => warnMember(token, id, v), done: `Warned ${name}.`
 });
 
-function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: string[]; owner: boolean; onClose: () => void }) {
+function AdminPanel({ token, perms, owner, start, onClose }: { token: string; perms: string[]; owner: boolean; start?: "requests"; onClose: () => void }) {
   const can = (k: string) => hasPerm(perms, k);
-  const [tab, setTab] = useState<"reports" | "members" | "roles" | "stats" | "filter" | "rules" | "audit">(can("view_reports") ? "reports" : "members");
+  const [tab, setTab] = useState<"reports" | "requests" | "members" | "roles" | "stats" | "filter" | "rules" | "audit">(start ?? (can("view_reports") ? "reports" : "members"));
+  const [requests, setRequests] = useState<JoinRequest[] | null>(null);
   const [roles, setRoles] = useState<Role[]>([]);
   const [editingRole, setEditingRole] = useState<null | { id?: string; label: string; color: string; rank: number; permissions: string[]; isSystem: boolean }>(null);
   const [rulesDraft, setRulesDraft] = useState("");
@@ -539,6 +540,11 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
   const [msg, setMsg] = useState("");
 
   async function loadReports() { try { setReports(await adminReports(token)); } catch { /* ignore */ } }
+  async function loadRequests() { try { setRequests(await listRequests(token)); } catch (e) { setMsg(errorText(e, "Could not load requests")); } }
+  async function answer(r: JoinRequest, how: "approve" | "decline") {
+    if (how === "decline" && !window.confirm(`Turn down ${r.displayName}? They are not told, and cannot ask again for a week.`)) return;
+    await act(() => answerRequest(token, r.id, how), how === "approve" ? `${r.displayName} is in.` : `Turned down ${r.displayName}.`); void loadRequests();
+  }
   async function loadMembers() { try { setMembers(await adminMembers(token)); } catch { /* ignore */ } }
   async function loadStats() { try { setStats(await adminStats(token)); } catch { /* ignore */ } }
   async function loadWords() { try { setWords(await adminWords(token)); } catch { /* ignore */ } }
@@ -546,6 +552,7 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
 
   useEffect(() => {
     if (tab === "reports") loadReports();
+    else if (tab === "requests") void loadRequests();
     else if (tab === "members") { loadMembers(); loadRoles(); }
     else if (tab === "roles") loadRoles();
     else if (tab === "stats") loadStats();
@@ -592,6 +599,7 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
       <div className="modal admin" onClick={(e) => e.stopPropagation()}>
         <div className="admin-tabs">
           {can("view_reports") && <button className={tab === "reports" ? "active" : ""} onClick={() => setTab("reports")}>Reports</button>}
+          {can("manage_invites") && <button className={tab === "requests" ? "active" : ""} onClick={() => setTab("requests")}>Requests</button>}
           <button className={tab === "members" ? "active" : ""} onClick={() => setTab("members")}>Members</button>
           {can("manage_roles") && <button className={tab === "roles" ? "active" : ""} onClick={() => setTab("roles")}>Roles</button>}
           {can("view_analytics") && <button className={tab === "stats" ? "active" : ""} onClick={() => setTab("stats")}>Analytics</button>}
@@ -612,6 +620,23 @@ function AdminPanel({ token, perms, owner, onClose }: { token: string; perms: st
                 <div className="admin-actions">
                   {can("mute_members") && r.reportedUserId && <button className="button sm" onClick={() => warn(r.reportedUserId!, r.reportedName ?? "this member")}>Warn</button>}
                   <button className="button sm" onClick={() => resolve(r.id)}>Resolve</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ))}
+        {tab === "requests" && requests && (requests.length === 0 ? <p className="muted small">Nobody is waiting to join. To approve new members, turn it on in Nest settings.</p> : (
+          <ul className="admin-list">
+            {requests.map((r) => (
+              <li key={r.id}>
+                <div className="admin-row-main">
+                  <span className="admin-row-title">{r.displayName} {r.username && <span className="muted">@{r.username}</span>}</span>
+                  <p className="muted small">Asked {whenOf(r.at)}. On Sparrow since {whenOf(r.joinedAt)}.</p>
+                  {r.note && <p className="quote">{r.note}</p>}
+                </div>
+                <div className="admin-actions">
+                  <button className="button sm" onClick={() => void answer(r, "approve")}>Let in</button>
+                  <button className="button sm danger" onClick={() => void answer(r, "decline")}>Turn down</button>
                 </div>
               </li>
             ))}
@@ -810,9 +835,9 @@ export function App() {
   const [adding, setAdding] = useState<{ category: string } | null>(null); // the category it starts in
   const [editCat, setEditCat] = useState<{ name?: string } | null>(null); // no name: a new one
   const [navOpen, setNavOpen] = useState(false);
-  const [showAdmin, setShowAdmin] = useState(false);
+  const [showAdmin, setShowAdmin] = useState<boolean | "requests">(false);
   const [reporting, setReporting] = useState<ReportTarget | null>(null);
-  const [openFirst, setOpenFirst] = useState<{ nest: string; what: "reports" | "events" } | null>(null); // from a tapped notification
+  const [openFirst, setOpenFirst] = useState<{ nest: string; what: "reports" | "requests" | "events" } | null>(null); // from a tapped notification
   const [toast, setToast] = useState("");
   const [banned, setBanned] = useState(false);
   const [mutedNotice, setMutedNotice] = useState("");
@@ -828,6 +853,7 @@ export function App() {
     } catch (e) { setToast(errorText(e, on ? "Could not block them." : "Could not unblock them.")); }
   }
   const [reportCount, setReportCount] = useState(0);
+  const [waitingCount, setWaitingCount] = useState(0); // people asking to join
   const [editingId, setEditingId] = useState("");
   const [typing, setTyping] = useState<Record<string, string>>({});
   const [showPins, setShowPins] = useState(false);
@@ -990,7 +1016,7 @@ export function App() {
 
   // While Sparrow is in front of you, unread markers are enough for anything but a mention.
   const worthAlert = (a: Extract<ServerMessage, { type: "channel.activity" }>) => !!a.notify && (a.mention || !document.hasFocus()) && !live.current.ignored.includes(a.authorId);
-  function alertUser(title: string, text: string, tag: string, to: { nestId: string; channelId?: string; events?: boolean; reports?: boolean }) {
+  function alertUser(title: string, text: string, tag: string, to: { nestId: string; channelId?: string; events?: boolean; reports?: boolean; requests?: boolean }) {
     // Out of view, the server's own notification arrives instead.
     if (live.current.status.status === "dnd" || (pushRef.current && !document.hasFocus())) return;
     void showNotice(title, text, tag, to).catch(() => { /* not allowed here */ });
@@ -1031,9 +1057,9 @@ export function App() {
   // Tapping a notification while Sparrow is open somewhere.
   useEffect(() => {
     const onOpen = (e: MessageEvent) => {
-      const to = e.data as { sparrow?: string; nestId?: string; channelId?: string; events?: boolean; reports?: boolean } | null;
+      const to = e.data as { sparrow?: string; nestId?: string; channelId?: string; events?: boolean; reports?: boolean; requests?: boolean } | null;
       if (to?.sparrow !== "open" || !to.nestId) return;
-      if (to.channelId) goTo(to.nestId, to.channelId); else if (to.events) void openEvents(to.nestId); else if (to.reports) void openReports(to.nestId);
+      if (to.channelId) goTo(to.nestId, to.channelId); else if (to.events) void openEvents(to.nestId); else if (to.reports || to.requests) void openReports(to.nestId, to.requests ? "requests" : true); else openNest(to.nestId);
     };
     navigator.serviceWorker?.addEventListener("message", onOpen);
     return () => navigator.serviceWorker?.removeEventListener("message", onOpen);
@@ -1059,13 +1085,18 @@ export function App() {
     if (inNest !== nestRef.current.id && next) await enterNest(next);
     setNestDialog("events");
   }
+  function openNest(id: string) {
+    const next = live.current.nests.find((n) => n.id === id);
+    if (window.location.pathname === "/aviary") navigate("/");
+    if (next && id !== nestRef.current.id) void enterNest(next);
+  }
   // Keepers and wardens can be told about a nest they are not in. Theirs open in the Aviary.
-  async function openReports(inNest: string) {
+  async function openReports(inNest: string, what: true | "requests" = true) {
     const next = live.current.nests.find((n) => n.id === inNest);
     if (!next) return navigate("/aviary");
     if (window.location.pathname === "/aviary") navigate("/");
     if (inNest !== nestRef.current.id) await enterNest(next);
-    setShowAdmin(true);
+    setShowAdmin(what);
   }
   async function loadRoster() {
     const at = nestRef.current.id;
@@ -1172,7 +1203,7 @@ export function App() {
     const [toNest, toChannel] = (params.get("open") ?? "").split(".");
     if (toNest) {
       localStorage.setItem("sparrow.nest", toNest);
-      if (toChannel === "reports" || toChannel === "events") setOpenFirst({ nest: toNest, what: toChannel });
+      if (toChannel === "reports" || toChannel === "requests" || toChannel === "events") setOpenFirst({ nest: toNest, what: toChannel });
       else if (toChannel) lastChannel.current[toNest] = toChannel;
       window.history.replaceState({}, "", "/");
     }
@@ -1213,7 +1244,7 @@ export function App() {
     if (!connected || !nestsReady) return;
     const code = localStorage.getItem("sparrow.invite");
     if (code) { localStorage.removeItem("sparrow.invite"); setAddNest({ code }); }
-    if (openFirst) { setOpenFirst(null); void (openFirst.what === "reports" ? openReports : openEvents)(openFirst.nest); }
+    if (openFirst) { setOpenFirst(null); void (openFirst.what === "events" ? openEvents(openFirst.nest) : openReports(openFirst.nest, openFirst.what === "requests" ? "requests" : true)); }
   }, [connected, nestsReady]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!connected || !backFromPaying) return;
@@ -1244,6 +1275,12 @@ export function App() {
     const id = setInterval(load, 45000);
     return () => { active = false; clearInterval(id); };
   }, [perms, showAdmin]);
+  const loadWaiting = useCallback(async () => {
+    const at = nestRef.current.id;
+    if (!at) return;
+    try { const n = (await listRequests(tokenRef.current)).length; if (nestRef.current.id === at) setWaitingCount(n); } catch { /* the next one catches up */ }
+  }, []);
+  useEffect(() => { if (hasPerm(perms, "manage_invites")) void loadWaiting(); else setWaitingCount(0); }, [perms, showAdmin, loadWaiting]);
 
   useEffect(() => {
     if (!ctx) return;
@@ -1335,6 +1372,15 @@ export function App() {
         if (msg.nestId === nestRef.current.id) void reportsCount(tokenRef.current).then(setReportCount, () => {});
         setToast(`New report in ${msg.nestName}.`);
         alertUser(`New report in ${msg.nestName}`, "Tap to see it.", `reports-${msg.nestId}`, { nestId: msg.nestId, reports: true });
+      }
+      else if (msg.type === "request.new") {
+        if (msg.nestId === nestRef.current.id) void loadWaiting();
+        setToast(`Someone wants to join ${msg.nestName}.`);
+        alertUser(`New request to join ${msg.nestName}`, "Tap to see it.", `requests-${msg.nestId}`, { nestId: msg.nestId, requests: true });
+      }
+      else if (msg.type === "request.approved") {
+        setToast(`You're in: ${msg.nestName}.`);
+        alertUser(`You're in: ${msg.nestName}`, "Your request to join was approved.", `joined-${msg.nestId}`, { nestId: msg.nestId });
       }
       else if (msg.type === "me.changed") { void refreshMe(); void loadWarnings(); }
       else if (msg.type === "message.edited") { patchChannel(msg.channelId, (c) => (c.last?.id === msg.messageId ? { last: { ...c.last, text: msg.content.slice(0, 120) } } : {})); if (msg.channelId === activeRef.current) setMessages((prev) => prev.map((m) => (m.id === msg.messageId ? { ...m, content: msg.content, editedAt: msg.editedAt } : m))); }
@@ -1889,7 +1935,7 @@ export function App() {
           ) : <span className="ws-name">Sparrow</span>}
           <div className="head-actions">
             {nest && !nest.closed && <button className="ghost icon" title="Search" onClick={() => setShowSearch(true)}><IconSearch /></button>}
-            {isStaff && <button className="ghost icon has-badge" title="Staff tools" onClick={() => setShowAdmin(true)}><IconShield />{reportCount > 0 && <span className="report-badge">{reportCount}</span>}</button>}
+            {isStaff && <button className="ghost icon has-badge" title="Staff tools" onClick={() => setShowAdmin(waitingCount && !reportCount ? "requests" : true)}><IconShield />{reportCount + waitingCount > 0 && <span className="report-badge">{reportCount + waitingCount}</span>}</button>}
           </div>
         </div>
         {nest && !nest.closed && <button className="channel events-row" onClick={() => setNestDialog("events")}><span className="ch-name with-icon"><IconCalendar /> Events</span>{!!events?.some((e) => !e.cancelled) && <span className="muted small">{events.filter((e) => !e.cancelled).length} coming up</span>}</button>}
@@ -2050,7 +2096,7 @@ export function App() {
           </div>
         </div>
       )}
-      {showAdmin && user && <AdminPanel token={tokenRef.current} perms={perms} owner={!!nest?.owner} onClose={() => setShowAdmin(false)} />}
+      {showAdmin && user && <AdminPanel key={String(showAdmin)} token={tokenRef.current} perms={perms} owner={!!nest?.owner} start={showAdmin === "requests" ? "requests" : undefined} onClose={() => setShowAdmin(false)} />}
       {asking && <Ask q={asking} onDone={(text) => { setAsking(null); setToast(text); }} onClose={() => setAsking(null)} />}
       {warnings[0] && <WarningNotice key={warnings[0].id} warning={warnings[0]} onRead={async () => { const { id } = warnings[0]!; await acknowledgeWarning(tokenRef.current, id); setWarnings((w) => w.filter((x) => x.id !== id)); }} />}
       {addNest && <AddNest token={tokenRef.current} code={addNest.code} canCreate={canStartNest} profile={profile} onClose={() => setAddNest(null)}

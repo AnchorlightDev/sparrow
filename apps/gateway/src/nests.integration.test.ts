@@ -369,6 +369,66 @@ async function login(who: string) {
       expect((await call("GET", `/invites/${id.code}`, "warden")).status).toBe(404);
       expect((await call("POST", "/admin/invites", "cat", {}, id.nest)).status).toBe(403);
     });
+    it("makes people wait for approval in nests that ask for it", async () => {
+      const nest = (await call("POST", "/nests", "keeper", { name: "Careful" })).json.nest.id;
+      const code = (await call("POST", "/admin/invites", "keeper", { maxUses: 3 }, nest)).json.code;
+      const uses = async () => (await m.db.select().from(m.invites).where(eq(m.invites.code, code)))[0].uses;
+      const join = (who: string, body: object = {}) => call("POST", `/invites/${code}/join`, who, body);
+      const waiting = async (who = "keeper") => (await call("GET", "/admin/requests", who, undefined, nest)).json.requests;
+      expect((await call("PATCH", `/nests/${id.home}`, "keeper", { approval: true })).status).not.toBe(200);
+      expect((await call("PATCH", `/nests/${nest}`, "keeper", { approval: "yes" })).status).toBe(400);
+      expect((await join("bob")).json).toEqual({ nest: { id: nest, name: "Careful" } }); // off until someone turns it on
+      expect((await call("PATCH", `/nests/${nest}`, "bob", { approval: true })).status).toBe(403);
+      expect((await call("PATCH", `/nests/${nest}`, "keeper", { approval: true })).status).toBe(200);
+      expect((await call("GET", "/nests", "keeper")).json.nests.find((n: any) => n.id === nest).approval).toBe(true);
+
+      const keeper = await login("keeper"), cat = await login("cat");
+      expect((await call("GET", `/invites/${code}`, "cat")).json.nest).toMatchObject({ approval: true, waiting: false, joined: false });
+      expect((await join("cat", { note: ` ${"n".repeat(300)}` })).json.waiting).toBe(true);
+      await gateway.onBusEvent({ type: "request", nestId: nest, userId: id.cat, approved: false });
+      expect(await keeper.wait((x) => x.type === "request.new")).toEqual({ type: "request.new", nestId: nest, nestName: "Careful" });
+      expect(cat.seen.some((x) => x.type === "request.new")).toBe(false);
+      expect((await join("cat")).json.waiting).toBe(true); // asking twice is one request, and one use of the link
+      expect(await uses()).toBe(2);
+      expect((await call("GET", `/invites/${code}`, "cat")).json.nest).toMatchObject({ waiting: true, joined: false });
+      expect((await call("GET", "/channels", "cat", undefined, nest)).status).toBe(403); // still outside
+      expect((await call("GET", "/nests", "cat")).json.nests.some((n: any) => n.id === nest)).toBe(false);
+      expect(await waiting()).toEqual([expect.objectContaining({ id: id.cat, displayName: "cat", note: "n".repeat(200) })]);
+      expect(JSON.stringify(await waiting())).not.toContain("@t.co");
+
+      // Only people who can manage this nest's invites may answer, and never from another nest.
+      for (const who of ["bob", "cat"]) expect((await call("POST", `/admin/requests/${id.cat}/approve`, who, {}, nest)).status).toBe(403);
+      expect((await call("GET", "/admin/requests", "bob", undefined, nest)).status).toBe(403);
+      expect((await call("POST", `/admin/requests/${id.cat}/approve`, "ada", {}, id.nest)).status).toBe(404);
+      for (const who of ["junk", id.dan]) for (const how of ["approve", "decline"]) expect((await call("POST", `/admin/requests/${who}/${how}`, "keeper", {}, nest)).status).toBe(404);
+
+      expect((await call("POST", `/admin/requests/${id.cat}/approve`, "keeper", {}, nest)).status).toBe(200);
+      await gateway.onBusEvent({ type: "request", nestId: nest, userId: id.cat, approved: true });
+      expect(await cat.wait((x) => x.type === "request.approved")).toEqual({ type: "request.approved", nestId: nest, nestName: "Careful" });
+      expect((await call("GET", "/channels", "cat", undefined, nest)).status).toBe(200);
+      expect((await call("POST", `/admin/requests/${id.cat}/approve`, "keeper", {}, nest)).status).toBe(404);
+      expect(await waiting()).toEqual([]);
+
+      // Taking it back, then asking again and being turned down.
+      expect((await join("dan")).json.waiting).toBe(true);
+      expect((await call("DELETE", `/nests/${nest}/request`, "dan")).status).toBe(200);
+      expect(await waiting()).toEqual([]);
+      await m.db.update(m.invites).set({ maxUses: null }).where(eq(m.invites.code, code));
+      expect((await join("dan")).json.waiting).toBe(true);
+      expect((await call("POST", `/admin/requests/${id.dan}/decline`, "keeper", {}, nest)).status).toBe(200);
+      await call("DELETE", `/nests/${nest}/request`, "dan"); // not a way round it
+      expect((await join("dan")).status).toBe(403);
+      expect((await call("POST", `/admin/requests/${id.dan}/approve`, "keeper", {}, nest)).status).toBe(404);
+      await m.db.update(m.joinRequests).set({ declinedAt: new Date(Date.now() - 8 * 86_400_000) }).where(eq(m.joinRequests.userId, id.dan));
+      expect((await join("dan")).json.waiting).toBe(true);
+      // Once the nest stops asking, a link works as before, even for someone who was waiting.
+      await call("PATCH", `/nests/${nest}`, "keeper", { approval: false });
+      expect((await join("dan")).json.waiting).toBeUndefined();
+      expect((await call("GET", "/channels", "dan", undefined, nest)).status).toBe(200);
+      expect(await m.db.select().from(m.joinRequests)).toEqual([]);
+      expect((await call("GET", "/admin/audit", "keeper", undefined, nest)).status).toBeLessThan(500);
+      await call("DELETE", `/nests/${nest}`, "keeper", { confirm: "Careful" });
+    });
     it("keeps a mute for someone who leaves and comes back", async () => {
       const code = (await call("POST", "/admin/invites", "ada", { days: "soon" }, id.nest)).json.code;
       const [made] = await m.db.select().from(m.invites).where(eq(m.invites.code, code));

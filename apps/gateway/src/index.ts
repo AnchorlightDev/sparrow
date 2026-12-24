@@ -488,6 +488,18 @@ async function tellStaff(reportId: string): Promise<void> {
   void notifyPeople(staff, { title: `New report in ${r.nestName}`, body: `Someone reported ${r.messageId && r.about ? `a message from ${r.about}` : r.about ?? what}.`, tag: `reports-${r.nestId}`, nestId: r.nestId, reports: true });
 }
 
+// Someone wants to join a nest that approves its members, or was just let in.
+async function tellAboutRequest(nestId: string, who: string, approved: boolean): Promise<void> {
+  const [nest] = await db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.id, nestId));
+  const [person] = await db.select({ name: users.displayName }).from(users).where(eq(users.id, who));
+  if (!nest || !person) return;
+  const to = approved ? [who] : (await loadAccess({ workspaceId: nestId })).filter((a) => a.active && hasPerm(a.perms, "manage_invites")).map((a) => a.userId);
+  for (const s of sessions.values()) if (to.includes(s.userId)) send(s.socket, { type: approved ? "request.approved" : "request.new", nestId, nestName: nest.name });
+  void notifyPeople(to, approved
+    ? { title: `You're in: ${nest.name}`, body: "Your request to join was approved.", tag: `joined-${nestId}`, nestId }
+    : { title: `New request to join ${nest.name}`, body: `${person.name} would like to join.`, tag: `requests-${nestId}`, nestId, requests: true });
+}
+
 // ---------- events from the API ----------
 export async function onBusEvent(event: BusEvent): Promise<void> {
   switch (event.type) {
@@ -506,6 +518,7 @@ export async function onBusEvent(event: BusEvent): Promise<void> {
       return;
     }
     case "report": return tellStaff(event.reportId);
+    case "request": return tellAboutRequest(event.nestId, event.userId, event.approved);
     case "sessions": return dropEnded(event.userId);
     case "message.removed": {
       const channel = await channelById(event.channelId);

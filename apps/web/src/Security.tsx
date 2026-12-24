@@ -62,7 +62,7 @@ export function DeleteAccount({ token, onDeleted, onClose }: { token: string; on
           <li>Every message, picture and file you sent is deleted, along with emojis, stickers and nest pictures you added.</li>
           <li>You leave every nest. If you own one, hand it over or delete it first.</li>
           <li>If you pay for Songbird, it stops renewing.</li>
-          <li>Reports about you and the staff log are kept, to keep people safe.</li>
+          <li>Reports about you, reports you made and the staff log are kept, to keep people safe. Your name is taken off the reports.</li>
         </ul>
         <p className="muted small">Want a copy first? Close this and choose Download my data.</p>
         <label className="field"><span>Your password</span><input className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>

@@ -336,10 +336,10 @@ export function addEmoji(token: string, kind: EmojiKind, name: string, attachmen
 export function removeEmoji(token: string, id: string): Promise<{ ok: boolean }> { return request(`/emojis/${id}`, { method: "DELETE", token }); }
 
 // ---------- nests ----------
-export interface Nest { id: string; name: string; description: string | null; iconUrl: string | null; home: boolean; owner: boolean; closed: boolean; closedReason: string | null; unread: boolean; mentions: number; notify: NotifyLevel; }
+export interface Nest { id: string; name: string; description: string | null; iconUrl: string | null; home: boolean; approval: boolean; owner: boolean; closed: boolean; closedReason: string | null; unread: boolean; mentions: number; notify: NotifyLevel; }
 export function listNests(token: string): Promise<{ nests: Nest[]; canCreate: boolean; needsPremium: boolean }> { return request("/nests", { token }); }
 export async function createNest(token: string, name: string): Promise<{ id: string; name: string }> { return (await request<{ nest: { id: string; name: string } }>("/nests", { method: "POST", body: { name }, token })).nest; }
-export function updateNest(token: string, id: string, body: { name?: string; description?: string }): Promise<unknown> { return request(`/nests/${id}`, { method: "PATCH", body, token }); }
+export function updateNest(token: string, id: string, body: { name?: string; description?: string; approval?: boolean }): Promise<unknown> { return request(`/nests/${id}`, { method: "PATCH", body, token }); }
 export function setNestPicture(token: string, id: string, attachmentId: string | null): Promise<{ iconUrl: string | null }> { return request(`/nests/${id}/picture`, { method: "PUT", body: { attachmentId }, token }); }
 export function deleteNest(token: string, id: string, confirm: string): Promise<unknown> { return request(`/nests/${id}`, { method: "DELETE", body: { confirm }, token }); }
 export function setNestNotify(token: string, id: string, level: NotifyLevel): Promise<unknown> { return request(`/nests/${id}/notify`, { method: "PUT", body: { level }, token }); }
@@ -348,12 +348,16 @@ export function leaveNest(token: string, id: string): Promise<unknown> { return 
 export function transferNest(token: string, id: string, userId: string): Promise<unknown> { return request(`/nests/${id}/owner`, { method: "POST", body: { userId }, token }); }
 
 export interface Invite { code: string; uses: number; maxUses: number | null; expiresAt: string | null; createdAt: string; createdBy: string | null; }
-export interface InvitePreview { id: string; name: string; description: string | null; iconUrl: string | null; members: number; joined: boolean; }
+export interface InvitePreview { id: string; name: string; description: string | null; iconUrl: string | null; members: number; joined: boolean; approval: boolean; waiting: boolean; }
+export interface JoinRequest { id: string; displayName: string; username: string | null; avatarUrl: string | null; joinedAt: string; note: string | null; at: string; }
 export async function listInvites(token: string): Promise<Invite[]> { return (await request<{ invites: Invite[] }>("/admin/invites", { token })).invites; }
 export async function createInvite(token: string, days: number, maxUses: number): Promise<string> { return (await request<{ code: string }>("/admin/invites", { method: "POST", body: { days, maxUses }, token })).code; }
 export function cancelInvite(token: string, code: string): Promise<unknown> { return request(`/admin/invites/${code}`, { method: "DELETE", token }); }
 export async function getInvite(token: string, code: string): Promise<InvitePreview> { return (await request<{ nest: InvitePreview }>(`/invites/${code}`, { token })).nest; }
-export async function joinByInvite(token: string, code: string): Promise<{ id: string; name: string }> { return (await request<{ nest: { id: string; name: string } }>(`/invites/${code}/join`, { method: "POST", token })).nest; }
+export async function joinByInvite(token: string, code: string, note = ""): Promise<{ id: string; waiting: boolean }> { const r = await request<{ nest: { id: string }; waiting?: boolean }>(`/invites/${code}/join`, { method: "POST", body: { note }, token }); return { id: r.nest.id, waiting: !!r.waiting }; }
+export async function listRequests(token: string): Promise<JoinRequest[]> { return (await request<{ requests: JoinRequest[] }>("/admin/requests", { token })).requests; }
+export function answerRequest(token: string, id: string, answer: "approve" | "decline"): Promise<unknown> { return request(`/admin/requests/${id}/${answer}`, { method: "POST", token }); }
+export function withdrawRequest(token: string, nestId: string): Promise<unknown> { return request(`/nests/${nestId}/request`, { method: "DELETE", token }); }
 
 // ---------- the Aviary ----------
 type Day = { day: string; count: number };

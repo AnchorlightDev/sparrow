@@ -17,6 +17,7 @@ import { registerCommunity } from "./community.js";
 import { registerEmojis } from "./emojis.js";
 import { registerEvents } from "./events.js";
 import { ensureHomeNest, registerNests } from "./nests.js";
+import { registerRequests } from "./requests.js";
 import { endAllSessions, registerSessions, renewSession, startSession } from "./sessions.js";
 import { limiter } from "./limits.js";
 import { passwordTry, resetDevices } from "./devices.js";
@@ -430,7 +431,7 @@ app.get("/admin/reports", { preHandler: requirePermission("view_reports") }, asy
   const out = [];
   for (const r of rows) {
     let reportedName: string | null = null, content: string | null = null, channelId: string | null = null;
-    const [rep] = await db.select({ displayName: users.displayName, username: users.username }).from(users).where(eq(users.id, r.reporterId));
+    const [rep] = r.reporterId ? await db.select({ displayName: users.displayName, username: users.username }).from(users).where(eq(users.id, r.reporterId)) : [];
     const reporterName = rep ? (rep.username ?? rep.displayName) : null;
     if (r.reportedUserId) {
       const [u] = await db.select({ displayName: users.displayName, username: users.username }).from(users).where(eq(users.id, r.reportedUserId));
@@ -683,6 +684,7 @@ app.get("/admin/stats", { preHandler: requirePermission("view_analytics") }, asy
 });
 
 registerNests(app);
+registerRequests(app);
 registerCommunity(app);
 registerCategories(app);
 registerEmojis(app);

@@ -263,6 +263,20 @@ const to = () => got.map((g) => g.who).sort();
     await m.db.delete(m.reports);
   });
 
+  it("tells staff who wants to join, and the person once they are let in", async () => {
+    const role = (to: string) => m.db.update(m.memberships).set({ role: to }).where(eq(m.memberships.userId, id.ada));
+    const name = (await m.db.select().from(m.workspaces).where(eq(m.workspaces.id, id.home)))[0].name;
+    await role("admin");
+    await gateway.onBusEvent({ type: "request", nestId: id.home, userId: id.cat, approved: false });
+    await settle();
+    expect(got.map((g) => [g.who, g.notice])).toEqual([["ada", { title: `New request to join ${name}`, body: "cat would like to join.", tag: `requests-${id.home}`, nestId: id.home, requests: true }]]);
+    got = [];
+    await gateway.onBusEvent({ type: "request", nestId: id.home, userId: id.cat, approved: true });
+    await settle();
+    expect(got.map((g) => [g.who, g.notice.title])).toEqual([["cat", `You're in: ${name}`]]);
+    await role("member");
+  });
+
   it("sends a test to this device only, and can be turned off", async () => {
     expect((await call("POST", "/push/test", "ada")).status).toBe(200);
     expect(got.map((g) => [g.who, g.notice.test])).toEqual([["ada", true]]);

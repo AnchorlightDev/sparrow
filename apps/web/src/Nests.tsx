@@ -1,7 +1,7 @@
 import { MAX_NEST_NAME } from "@sparrow/shared";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  cancelInvite, createInvite, createNest, deleteNest, getInvite, joinByInvite, leaveNest, listInvites, listNests, setNestPicture, transferNest, updateNest, uploadFile,
+  cancelInvite, createInvite, createNest, deleteNest, getInvite, joinByInvite, leaveNest, listInvites, listNests, setNestPicture, transferNest, updateNest, uploadFile, withdrawRequest,
   type Invite, type InvitePreview, type Nest, type Profile, type RosterMember
 } from "./api";
 import { Modal, errorText } from "./Panels";
@@ -58,6 +58,7 @@ export function AddNest({ token, code: startCode, canCreate, profile, onDone, on
   const [text, setText] = useState(startCode);
   const [found, setFound] = useState<InvitePreview | null>(null);
   const [name, setName] = useState("");
+  const [note, setNote] = useState("");
   const [starting, setStarting] = useState(false);
   const [needsPremium, setNeedsPremium] = useState(false);
   useEffect(() => { listNests(token).then((r) => setNeedsPremium(r.needsPremium), () => {}); }, [token]);
@@ -73,13 +74,36 @@ export function AddNest({ token, code: startCode, canCreate, profile, onDone, on
   // Arriving from an invite link: go straight to what it is for.
   useEffect(() => { if (startCode) void look(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (found) {
+  async function join(nest: InvitePreview) {
+    if (nest.joined) return onDone(nest.id);
+    const { id, waiting } = await joinByInvite(token, code, note);
+    if (waiting) setFound({ ...nest, waiting }); else onDone(id);
+  }
+  if (found?.waiting && !found.joined) {
     return (
-      <Modal title={found.joined ? "You are already in this nest" : "Join this nest?"} onClose={onClose}>
+      <Modal title="Your request is in" onClose={onClose}>
+        <div className="invite-card"><NestMark name={found.name} url={found.iconUrl} size={56} /><div><strong>{found.name}</strong><p className="muted small">Waiting for approval</p></div></div>
+        <p>The people who run this nest look at each request. It will show up with your nests once they let you in, and you will be told if notifications are on.</p>
+        {err && <p className="error small">{err}</p>}
+        <button className="button block" autoFocus onClick={onClose}>Got it</button>
+        <button className="link center" disabled={busy} onClick={() => void run(async () => { await withdrawRequest(token, found.id); setFound({ ...found, waiting: false }); })}>Take back my request</button>
+      </Modal>
+    );
+  }
+  if (found) {
+    const asks = found.approval && !found.joined;
+    return (
+      <Modal title={found.joined ? "You are already in this nest" : asks ? "Ask to join this nest?" : "Join this nest?"} onClose={onClose}>
         <div className="invite-card"><NestMark name={found.name} url={found.iconUrl} size={56} /><div><strong>{found.name}</strong><p className="muted small">{found.members} {found.members === 1 ? "member" : "members"}</p></div></div>
         {found.description && <p className="invite-desc">{found.description}</p>}
+        {asks && (
+          <>
+            <p className="muted small">The people who run this nest approve each new member.</p>
+            <label className="field"><span className="field-top">Tell them who you are, if you like<span className="field-count">{note.length}/200</span></span><textarea className="input bio-input" maxLength={200} rows={2} value={note} onChange={(e) => setNote(e.target.value)} /></label>
+          </>
+        )}
         {err && <p className="error small">{err}</p>}
-        <button className="button block" autoFocus disabled={busy} onClick={() => void run(async () => onDone(found.joined ? found.id : (await joinByInvite(token, code)).id))}>{found.joined ? "Open it" : "Join the flock"}</button>
+        <button className="button block" autoFocus disabled={busy} onClick={() => void run(() => join(found))}>{found.joined ? "Open it" : asks ? "Ask to join" : "Join the flock"}</button>
         <button className="link center" onClick={onClose}>Not now</button>
       </Modal>
     );
@@ -143,6 +167,7 @@ export function InviteDialog({ token, nest, onClose }: { token: string; nest: Ne
         <label className="field"><span>Can be used</span>
           <select className="input" value={maxUses} onChange={(e) => setMaxUses(Number(e.target.value))}><option value={0}>No limit</option><option value={1}>Once</option><option value={10}>10 times</option><option value={50}>50 times</option></select></label>
       </div>
+      {nest.approval && <p className="muted small">New members wait for approval, even with a link. Requests are in the staff tools.</p>}
       <button className="button block" onClick={() => void make()}>Make an invite link</button>
       {link && <div className="inline invite-link"><input className="input" readOnly value={link} aria-label="Invite link" onFocus={(e) => e.target.select()} /><button className="button" onClick={() => void copy(link)}>{copied ? "Copied" : "Copy"}</button></div>}
       {err && <p className="error small">{err}</p>}
@@ -171,6 +196,7 @@ export function NestSettings({ token, nest, roster, myId, canEdit, onDone, onGon
 }) {
   const [name, setName] = useState(nest.name);
   const [description, setDescription] = useState(nest.description ?? "");
+  const [approval, setApproval] = useState(nest.approval);
   const [heir, setHeir] = useState("");
   const [confirm, setConfirm] = useState("");
   const [err, setErr] = useState("");
@@ -196,7 +222,13 @@ export function NestSettings({ token, nest, roster, myId, canEdit, onDone, onGon
           </div>
           <label className="field"><span className="field-top">Name<span className="field-count">{name.length}/{MAX_NEST_NAME}</span></span><input className="input" maxLength={MAX_NEST_NAME} value={name} onChange={(e) => setName(e.target.value)} /></label>
           <label className="field"><span>Description, shown to people you invite</span><textarea className="input bio-input" maxLength={300} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
-          <button className="button block" disabled={!name.trim()} onClick={() => void run(() => updateNest(token, nest.id, { name, description }), () => { onDone("Nest updated."); onClose(); })}>Save</button>
+          {!nest.home && (
+            <div className="approval">
+              <label className="check-row"><input type="checkbox" checked={approval} onChange={(e) => setApproval(e.target.checked)} />Approve new members</label>
+              <p className="muted small">People with an invite ask to join, and wait until someone who can manage invites lets them in.</p>
+            </div>
+          )}
+          <button className="button block" disabled={!name.trim()} onClick={() => void run(() => updateNest(token, nest.id, { name, description, ...(nest.home ? {} : { approval }) }), () => { onDone("Nest updated."); onClose(); })}>Save</button>
         </>
       )}
       {err && <p className="error small">{err}</p>}

@@ -442,6 +442,7 @@ const half = async (email: string) => (await call("POST", "/auth/login", { email
     const [icon] = await m.db.insert(m.attachments).values({ uploaderId: me.id, kind: "nest", filename: "n.png", mime: "image/png", size: 4 }).returning();
     await m.db.update(m.workspaces).set({ iconId: icon.id }).where(eq(m.workspaces.id, home));
     await m.db.insert(m.reports).values({ workspaceId: home, reportedUserId: me.id, reporterId: other.id, reason: "rude", snapshot: "bye" });
+    const [mine] = await m.db.insert(m.reports).values({ workspaceId: home, reportedUserId: other.id, reporterId: me.id, reason: "keeps shouting" }).returning();
     expect((await call("POST", "/me/delete", { password: PASSWORD })).status).toBe(401);
     expect((await go("wrong one")).status).toBe(403);
     expect((await go({ a: 1 })).status).toBe(403);
@@ -462,6 +463,10 @@ const half = async (email: string) => (await call("POST", "/auth/login", { email
     expect(await m.db.select().from(m.messages).where(eq(m.messages.id, kept.id))).toHaveLength(1);
     expect((await m.db.select().from(m.workspaces).where(eq(m.workspaces.id, home)))[0].iconId).toBeNull();
     expect(await m.db.select().from(m.reports).where(eq(m.reports.reporterId, other.id))).toEqual([expect.objectContaining({ reportedUserId: null, snapshot: "bye" })]);
+    // What they reported still needs looking at, without their name.
+    const staff = await member("leftstaff", "admin");
+    expect((await call("GET", "/admin/reports", undefined, staff.token)).json.reports.find((r: any) => r.id === mine.id)).toMatchObject({ reason: "keeps shouting", reportedUserId: other.id, reporterName: null });
+    await m.db.delete(m.reports).where(eq(m.reports.id, mine.id));
     expect((await call("GET", "/me", undefined, me.token)).status).toBe(401);
     expect((await call("POST", "/auth/login", { email: "leaver@t.co", password: PASSWORD })).status).toBe(401);
     // The name is held, but they may come back with the same address.

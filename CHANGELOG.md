@@ -18,6 +18,7 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 - Download my data, in your profile: a file with your account, messages, links to your files, sign-ins, warnings and more.
 - Delete my account, in your profile. It asks for your password, then removes your messages, files and everything else tied to you, and stops Songbird from renewing. Your username is held for 30 days so nobody can pose as you.
 - Block someone, from their name, a message or their profile. It replaces Ignore, follows your account to every device, and stops their notifications. Blocked people, in your profile, undoes it.
+- Approve new members, in a nest's settings. People with an invite ask to join, with a note if they like, and wait until someone who can manage invites lets them in from Requests in the staff tools. Both sides get a notification.
 - A web page that explains how to delete your account, and sign-up says you agree to the Terms and Privacy Policy.
 - Modules, in the staff tools of each nest: switch the word filter, link filter, shouting and spam checks on or off, each with its own settings.
 - The word and link filters are on in every nest unless its staff turn them off. The word filter comes with a list of slurs and a list of swear words, each with its own switch, and catches disguised spellings such as numbers for letters. It all runs on your own server. The link filter blocks sites that secretly record where people are, plus any the nest adds, or every link except to allowed sites.
@@ -41,6 +42,7 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 
 ### Fixed
 
+- A report now stays, without a name on it, when the person who made it deletes their account.
 - Location and other hidden details are now removed from PNG and WebP pictures and MP4 and MOV videos too, not only JPEG photos. This applies to files uploaded from now on.
 - Holding a message on a phone no longer selects its text behind the menu. Copy text is in the menu.
 - The newest messages stay in view while the message box grows.

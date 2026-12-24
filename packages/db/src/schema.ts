@@ -55,6 +55,7 @@ export const workspaces = pgTable("workspaces", {
   rules: text("rules"),
   rulesUpdatedAt: timestamp("rules_updated_at", { withTimezone: true }),
   automod: text("automod").notNull().default("{}"), // JSON, see AutoMod in @sparrow/shared
+  approveMembers: boolean("approve_members").notNull().default(false), // staff let each person in
   categories: text("categories").notNull().default("[]"), // JSON list of names, in the order they show
   // Messages older than this never count as unread, so upgrading an existing
   // community does not mark its whole history unread.
@@ -92,6 +93,16 @@ export const leftMutes = pgTable("left_mutes", {
   workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   mutedUntil: timestamp("muted_until", { withTimezone: true }).notNull()
+}, (t) => ({ pk: primaryKey({ columns: [t.workspaceId, t.userId] }) }));
+
+// People waiting to be let into a nest that approves its members. One that was
+// turned down is kept for a while, so asking again straight away does nothing.
+export const joinRequests = pgTable("join_requests", {
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  note: text("note"), // what they said about themselves, for staff
+  declinedAt: timestamp("declined_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 }, (t) => ({ pk: primaryKey({ columns: [t.workspaceId, t.userId] }) }));
 
 export const invites = pgTable("invites", {
@@ -215,7 +226,7 @@ export const reports = pgTable("reports", {
   workspaceId: uuid("workspace_id").references(() => workspaces.id, { onDelete: "set null" }),
   messageId: uuid("message_id").references(() => messages.id, { onDelete: "set null" }),
   reportedUserId: uuid("reported_user_id").references(() => users.id, { onDelete: "set null" }),
-  reporterId: uuid("reporter_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  reporterId: uuid("reporter_id").references(() => users.id, { onDelete: "set null" }), // a report outlives the account that made it
   reason: text("reason").notNull(),
   // What the message said when it was reported, so editing or deleting it hides nothing.
   snapshot: text("snapshot"),

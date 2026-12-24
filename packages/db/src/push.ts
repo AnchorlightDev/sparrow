@@ -318,6 +318,23 @@ const statements = [
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (user_id, blocked_id)
   )`,
+  `ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS approve_members boolean NOT NULL DEFAULT false`,
+  `CREATE TABLE IF NOT EXISTS join_requests (
+    workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    note text,
+    declined_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (workspace_id, user_id)
+  )`,
+  // Reports used to go when the person who made them deleted their account.
+  `ALTER TABLE reports ALTER COLUMN reporter_id DROP NOT NULL`,
+  `DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'reports_reporter_id_fkey' AND conrelid = 'reports'::regclass AND confdeltype <> 'n') THEN
+      ALTER TABLE reports DROP CONSTRAINT reports_reporter_id_fkey;
+      ALTER TABLE reports ADD CONSTRAINT reports_reporter_id_fkey FOREIGN KEY (reporter_id) REFERENCES users(id) ON DELETE SET NULL;
+    END IF;
+  END $$`,
   // Email addresses are kept in lowercase. Two accounts that differ only by
   // capitals are both left alone, and then the index is skipped until one is gone.
   `UPDATE users SET email = lower(email) WHERE email <> lower(email) AND NOT EXISTS (SELECT 1 FROM users o WHERE o.id <> users.id AND lower(o.email) = lower(users.email))`,

@@ -106,6 +106,8 @@ export type ServerMessage =
   | { type: "events.changed" }
   | { type: "event.soon"; nestId: string; eventId: string; title: string; startsAt: string }
   | { type: "report.new"; nestId: string; nestName: string } // only to people who can deal with it
+  | { type: "request.new"; nestId: string; nestName: string } // someone wants to join, only to people who can let them in
+  | { type: "request.approved"; nestId: string; nestName: string } // to the person who asked
   | { type: "me.changed" }
   | { type: "typing"; channelId: string; userId: string; displayName: string }
   | { type: "presence.update"; online: PresenceEntry[] }
@@ -125,6 +127,7 @@ export type BusEvent =
   | { type: "events"; nestId: string }
   | { type: "event.soon"; eventId: string }
   | { type: "report"; reportId: string }
+  | { type: "request"; nestId: string; userId: string; approved: boolean } // asked to join, or was let in
   | { type: "thread"; channelId: string; messageId: string };
 export const BUS_CHANNEL = "sparrow_events";
 

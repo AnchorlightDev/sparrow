@@ -12,7 +12,7 @@ self.addEventListener("push", (event) => {
     const count = (before?.data?.count || 0) + 1, lines = [...(before?.data?.lines || []), line].slice(-4);
     await self.registration.showNotification(count > 1 ? `${count} new messages in ${n.place}` : n.title, {
       body: count > 1 ? lines.join("\n") : n.body, tag: n.tag, renotify: true, icon: "/sparrow-192.png", badge: "/sparrow-badge.png",
-      data: { count, lines, nestId: n.nestId, channelId: n.channelId, events: n.events, reports: n.reports }
+      data: { count, lines, nestId: n.nestId, channelId: n.channelId, events: n.events, reports: n.reports, requests: n.requests }
     });
   })());
 });
@@ -41,7 +41,7 @@ self.addEventListener("notificationclick", (event) => {
       page.postMessage({ sparrow: "open", ...to });
       try { await page.focus(); return; } catch { /* closed in the meantime: open a new one */ }
     }
-    const place = to.channelId || (to.reports ? "reports" : to.events ? "events" : "");
+    const place = to.channelId || (to.reports ? "reports" : to.requests ? "requests" : to.events ? "events" : "");
     await self.clients.openWindow(to.nestId ? `/?open=${to.nestId}${place ? `.${place}` : ""}` : "/");
   })());
 });

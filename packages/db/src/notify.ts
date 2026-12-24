@@ -7,7 +7,7 @@ import { appSettings, blocks, pushSubscriptions, sessions, users } from "./schem
 export interface Notice {
   title: string; body: string;
   tag: string; // a newer notice with the same tag replaces the older one
-  nestId?: string; channelId?: string; events?: boolean; reports?: boolean; test?: boolean;
+  nestId?: string; channelId?: string; events?: boolean; reports?: boolean; requests?: boolean; test?: boolean;
   from?: string; place?: string; // a message: who wrote it and where, so several can share one notification
 }
 
