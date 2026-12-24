@@ -1,3 +1,4 @@
+import { withoutOffer } from "./store";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type MutableRefObject } from "react";
 import type { Attachment, ChatMessage } from "@sparrow/shared";
 import { customEmojiName, messageTooLong, splitJoinMessage } from "@sparrow/shared";
@@ -190,7 +191,7 @@ export function MessageList(p: {
 
 function EditBox({ m, songbird, onDone }: { m: ChatMessage; songbird: boolean; onDone: (m: ChatMessage, content: string | null) => void }) {
   const [text, setText] = useState(m.content);
-  const tooLong = messageTooLong(text.trim(), songbird, m.content);
+  const tooLong = withoutOffer(messageTooLong(text.trim(), songbird, m.content));
   const save = () => tooLong ? undefined : onDone(m, text.trim() && text.trim() !== m.content ? text.trim() : null);
   return (
     <div className="edit-box">

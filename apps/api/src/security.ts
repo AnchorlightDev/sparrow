@@ -111,7 +111,8 @@ export function registerSecurity(app: FastifyInstance): void {
   app.post("/me/delete", signedIn, async (req, reply) => {
     const user = await withPassword(req, reply);
     if (!user) return reply;
-    const owned = await db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.ownerId, user.id));
+    // One the Aviary closed cannot be handed over or deleted by its owner, so it does not hold them here. It is left without an owner.
+    const owned = await db.select({ name: workspaces.name }).from(workspaces).where(and(eq(workspaces.ownerId, user.id), isNull(workspaces.closedAt)));
     if (owned.length) return reply.code(409).send({ error: `you own ${owned.map((n) => n.name).join(", ")}. Hand over or delete ${owned.length === 1 ? "that nest" : "those nests"} first, in Nest settings` });
     if (user.appRole === "keeper" && !(await db.select({ id: users.id }).from(users).where(and(eq(users.appRole, "keeper"), ne(users.id, user.id), eq(users.banned, false))).limit(1)).length) {
       return reply.code(409).send({ error: "you are the only keeper. Make someone else a keeper first" });

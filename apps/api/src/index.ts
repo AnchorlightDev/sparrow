@@ -120,12 +120,14 @@ async function userFromMfa(req: FastifyRequest) {
 const memberRow = (workspaceId: string, id: string) => and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, id));
 
 // People listed in ADMIN_EMAILS run this Sparrow: keepers in the Aviary and
-// admins of the home nest. Only once the address is proven to be theirs.
-async function maybePromote(user: typeof users.$inferSelect): Promise<void> {
-  if (!user.emailVerified || !env.ADMIN_EMAILS.includes(user.email.toLowerCase()) || user.appRole === "keeper") return;
+// admins of the home nest. Only once the address is proven to be theirs, and they
+// have just signed in with a second step.
+async function maybePromote(user: typeof users.$inferSelect): Promise<typeof users.$inferSelect> {
+  if (!user.emailVerified || !env.ADMIN_EMAILS.includes(user.email.toLowerCase()) || user.appRole === "keeper") return user;
   await db.update(users).set({ appRole: "keeper" }).where(eq(users.id, user.id));
   const home = await homeNest();
   if (home) await db.insert(memberships).values({ workspaceId: home.id, userId: user.id, role: "admin" }).onConflictDoUpdate({ target: [memberships.workspaceId, memberships.userId], set: { role: "admin" } });
+  return { ...user, appRole: "keeper" };
 }
 
 app.get("/health", async () => ({ ok: true, service: "api" }));
@@ -170,7 +172,6 @@ app.post("/auth/login", async (req, reply) => {
   if (!user || !verifyPassword(password, user.passwordHash)) return reply.code(401).send({ error: "invalid email or password" });
   right();
   if (user.banned) return reply.code(403).send({ error: "this account has been suspended" });
-  await maybePromote(user);
   const mfaToken = signMfaToken(user);
   if (user.mfaEnabled) return { mfaRequired: true, mfaToken, methods: [...(user.mfaSecret ? ["totp"] : []), "email", "recovery"] };
   return { enrollRequired: true, laterLeft: skipsLeft(user), mfaToken };
@@ -244,9 +245,10 @@ app.post("/auth/mfa/enable", async (req, reply) => {
   codeTries.clear(user.id);
   // An emailed code also shows the address is theirs. A key made for an app they
   // did not finish adding is dropped, so it can never be used to sign in.
-  await db.update(users).set({ mfaEnabled: true, mfaEnrolledAt: new Date(), ...(byEmail ? { mfaSecret: null, emailVerified: true } : {}) }).where(eq(users.id, user.id));
+  const [ready] = await db.update(users).set({ mfaEnabled: true, mfaEnrolledAt: new Date(), ...(byEmail ? { mfaSecret: null, emailVerified: true } : {}) }).where(eq(users.id, user.id)).returning();
+  if (!ready) return reply.code(401).send({ error: "your session expired. Please sign in again" });
   const codes = await newRecoveryCodes(user.id);
-  return { token: await startSession(req, user), user: publicUser(byEmail ? { ...user, emailVerified: true } : user), recoveryCodes: codes };
+  return { token: await startSession(req, user), user: publicUser(await maybePromote(ready)), recoveryCodes: codes };
 });
 
 // Sign in now and set up two-factor another time, up to MFA_SKIPS times.
@@ -286,7 +288,7 @@ app.post("/auth/mfa/verify", async (req, reply) => {
   }
   if (!ok) return reply.code(400).send({ error: "that code did not match" });
   codeTries.clear(user.id);
-  return { token: await startSession(req, user), user: publicUser(user) };
+  return { token: await startSession(req, user), user: publicUser(await maybePromote(user)) };
 });
 
 app.get("/me", { preHandler: requireAuth }, async (req, reply) => {
@@ -430,7 +432,8 @@ app.get("/admin/reports", { preHandler: requirePermission("view_reports") }, asy
   const rows = await db.select().from(reports).where(openReports(req)).orderBy(desc(reports.createdAt));
   const out = [];
   for (const r of rows) {
-    let reportedName: string | null = null, content: string | null = null, channelId: string | null = null;
+    // What it said when it was reported, even if it has been edited or deleted since.
+    let reportedName: string | null = null, content = r.snapshot, deleted = !!r.snapshot && !r.messageId, channelId: string | null = null;
     const [rep] = r.reporterId ? await db.select({ displayName: users.displayName, username: users.username }).from(users).where(eq(users.id, r.reporterId)) : [];
     const reporterName = rep ? (rep.username ?? rep.displayName) : null;
     if (r.reportedUserId) {
@@ -439,9 +442,9 @@ app.get("/admin/reports", { preHandler: requirePermission("view_reports") }, asy
     }
     if (r.messageId) {
       const [m] = await db.select({ content: messages.content, stickerName: messages.stickerName, channelId: messages.channelId, deletedAt: messages.deletedAt }).from(messages).where(eq(messages.id, r.messageId));
-      if (m) { content = m.deletedAt ? "(deleted)" : m.content || stickerLabel(m.stickerName); channelId = m.channelId; }
+      if (m) { content ??= m.content || stickerLabel(m.stickerName); deleted = !!m.deletedAt; channelId = m.channelId; }
     }
-    out.push({ id: r.id, reason: r.reason, createdAt: r.createdAt.toISOString(), reportedUserId: r.reportedUserId, reportedName, reporterName, messageId: r.messageId, messageContent: content, channelId });
+    out.push({ id: r.id, reason: r.reason, createdAt: r.createdAt.toISOString(), reportedUserId: r.reportedUserId, reportedName, reporterName, messageId: r.messageId, messageContent: content, messageDeleted: deleted, channelId });
   }
   return { reports: out };
 });

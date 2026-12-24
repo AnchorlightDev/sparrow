@@ -21,6 +21,7 @@ async function pretend(url: any, init: any = {}): Promise<Response> {
   if (fake.gone && form.get("customer") === fake.gone) return reply({ error: { message: "No such customer", code: "resource_missing" } }, 400);
   if (path === "/customers") return reply({ id: `cus_${fake.calls.length}` });
   if (path === "/subscriptions") return reply({ data: fake.subs });
+  if (path.startsWith("/subscriptions/") && init.method === "DELETE") { fake.subs[0].status = "canceled"; return reply(fake.subs[0]); }
   if (path.startsWith("/subscriptions/")) { fake.subs[0].cancel_at_period_end = true; return reply(fake.subs[0]); }
   if (path === "/prices/price_1") return reply({ unit_amount: 500, currency: "aud", recurring: { interval: "month" } });
   if (path === "/checkout/sessions" && init.method === "GET") return reply({ data: fake.open.map((x) => ({ id: x })) });
@@ -134,6 +135,11 @@ const mine = async (who: string) => (await call("GET", "/me", who)).json.profile
     expect(fake.subs[0].cancel_at_period_end).toBe(true);
     expect((await row("ada")).paidStatus).toBe("ending");
     await call("POST", `/aviary/people/${id.ada}/restore`, "boss");
+    // Stripe keeps trying a card that failed, so that one ends at once.
+    fake.subs = [sub({ status: "past_due" })];
+    expect((await call("POST", `/aviary/people/${id.ada}/suspend`, "boss", { reason: "spam" })).status).toBe(200);
+    expect([fake.subs[0].status, (await row("ada")).paidStatus]).toEqual(["canceled", null]);
+    await call("POST", `/aviary/people/${id.ada}/restore`, "boss");
     fake.down = true;
     expect((await call("POST", `/aviary/people/${id.ada}/suspend`, "boss", { reason: "spam" })).status).toBe(200);
     expect((await row("ada")).banned).toBe(true); // locked out even so
@@ -169,6 +175,14 @@ const mine = async (who: string) => (await call("GET", "/me", who)).json.profile
     await m.db.insert(m.memberships).values({ workspaceId: adas, userId: id.bob });
     const hand = () => call("POST", `/nests/${adas}/owner`, "ada", { userId: id.bob });
     expect((await hand()).status).toBe(400);
+    // Nor can two people hand someone their first nest at once.
+    const cat = (await m.db.insert(m.users).values({ email: "cat@t.co", username: "cat_1", displayName: "cat", passwordHash: "x:y", emailVerified: true }).returning())[0].id;
+    const bobs = both.find((r) => r.status === 200)!.json.nest.id;
+    await m.db.insert(m.memberships).values([adas, bobs].map((workspaceId) => ({ workspaceId, userId: cat })));
+    const gifts = await Promise.all([call("POST", `/nests/${adas}/owner`, "ada", { userId: cat }), call("POST", `/nests/${bobs}/owner`, "bob", { userId: cat })]);
+    expect(gifts.map((r) => r.status).sort()).toEqual([200, 400]);
+    await m.db.update(m.workspaces).set({ ownerId: id.ada }).where(eq(m.workspaces.id, adas));
+    await m.db.update(m.workspaces).set({ ownerId: id.bob }).where(eq(m.workspaces.id, bobs));
     // Paying opens it up, and lapsing takes nothing away.
     await m.db.update(m.users).set({ paidUntil: new Date(Date.now() + 1e8), paidStatus: "renewing" }).where(eq(m.users.id, id.bob));
     expect([await needs("bob"), (await start("bob", "Three")).status, (await hand()).status]).toEqual([false, 200, 200]);

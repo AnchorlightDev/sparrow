@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { ClientMessage, NestEmoji, NestEvent, ServerMessage, ChatMessage, PresenceEntry, PresenceStatus } from "@sparrow/shared";
 import { hasPerm, isAviaryStaff, isStaff as permIsStaff, MAX_DISPLAY_NAME, MAX_ROLE_NAME, MAX_RULES, PERMISSIONS, stickerLabel } from "@sparrow/shared";
-import { canPush, clearNotices, needsHomeScreen, pushWanted, showNotice, turnPushOff, turnPushOn } from "./push";
+import { canPush, clearNotices, needsHomeScreen, pausePush, pushWanted, showNotice, turnPushOff, turnPushOn } from "./push";
 import { answerRequest, listRequests, type JoinRequest, listBlocks, setBlock, downloadMyData, pushTest, verifyEmail, listEmojis, listEvents, type EmojiList, register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaLater, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, refreshPremium, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
 import { Composer, clearDrafts, draftFor } from "./Composer";
 import { version } from "../package.json";
@@ -23,7 +23,7 @@ import { EmojiManager } from "./NestEmojis";
 import { EventsDialog, whenText } from "./Events";
 import { PollDialog, newPoll, type PollForm } from "./Polls";
 import { cropPicture } from "./upload";
-import { agoOf, Avatar, IconBack, IconCalendar, IconChevron, IconFeather, IconLock, IconMegaphone, IconMore, IconPeople, IconPlus, IconSearch, IconShield, IconThread, Spark, whenOf } from "./ui";
+import { mentionsMe, agoOf, Avatar, IconBack, IconCalendar, IconChevron, IconFeather, IconLock, IconMegaphone, IconMore, IconPeople, IconPlus, IconSearch, IconShield, IconThread, Spark, whenOf } from "./ui";
 import { TERMS, PRIVACY, type LegalDoc } from "./legal";
 
 function resolveGateway(): string {
@@ -529,7 +529,7 @@ function AdminPanel({ token, perms, owner, start, onClose }: { token: string; pe
   const [requests, setRequests] = useState<JoinRequest[] | null>(null);
   const [roles, setRoles] = useState<Role[]>([]);
   const [editingRole, setEditingRole] = useState<null | { id?: string; label: string; color: string; rank: number; permissions: string[]; isSystem: boolean }>(null);
-  const [rulesDraft, setRulesDraft] = useState("");
+  const [rulesDraft, setRulesDraft] = useState<string | null>(null); // null until loaded, so saving cannot wipe them
   const [reports, setReports] = useState<AdminReport[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
@@ -539,7 +539,7 @@ function AdminPanel({ token, perms, owner, start, onClose }: { token: string; pe
   const [warned, setWarned] = useState("");
   const [msg, setMsg] = useState("");
 
-  async function loadReports() { try { setReports(await adminReports(token)); } catch { /* ignore */ } }
+  async function loadReports() { try { setReports(await adminReports(token)); } catch (e) { setMsg(errorText(e, "Could not load reports")); } }
   async function loadRequests() { try { setRequests(await listRequests(token)); } catch (e) { setMsg(errorText(e, "Could not load requests")); } }
   async function answer(r: JoinRequest, how: "approve" | "decline") {
     if (how === "decline" && !window.confirm(`Turn down ${r.displayName}? They are not told, and cannot ask again for a week.`)) return;
@@ -556,7 +556,7 @@ function AdminPanel({ token, perms, owner, start, onClose }: { token: string; pe
     else if (tab === "members") { loadMembers(); loadRoles(); }
     else if (tab === "roles") loadRoles();
     else if (tab === "stats") loadStats();
-    else if (tab === "rules") { getRules(token).then((r) => setRulesDraft(r.rules ?? "")).catch(() => { /* ignore */ }); }
+    else if (tab === "rules") { getRules(token).then((r) => setRulesDraft(r.rules ?? "")).catch((e) => setMsg(errorText(e, "Could not load the rules"))); }
     else if (tab === "filter") loadWords();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
@@ -616,6 +616,7 @@ function AdminPanel({ token, perms, owner, start, onClose }: { token: string; pe
                   <span className="admin-row-title">{r.reportedName ?? "a member"} <span className="muted">reported by {r.reporterName ?? "someone"}</span></span>
                   <p className="muted small">{r.reason}</p>
                   {r.messageContent && <p className="quote">{r.messageContent}</p>}
+                  {r.messageDeleted && <p className="muted small">This message has since been deleted.</p>}
                 </div>
                 <div className="admin-actions">
                   {can("mute_members") && r.reportedUserId && <button className="ghost" onClick={() => warn(r.reportedUserId!, r.reportedName ?? "this member")}>Warn</button>}
@@ -761,8 +762,8 @@ function AdminPanel({ token, perms, owner, start, onClose }: { token: string; pe
         {tab === "rules" && (
           <div className="filter-tab">
             <p className="muted small">Members must agree to these rules before they can post. Saving changes asks everyone to agree again. Leave blank to turn the gate off.</p>
-            <label className="field"><span>Rules of this nest</span><textarea className="input bio-input" rows={10} maxLength={MAX_RULES} value={rulesDraft} onChange={(e) => setRulesDraft(e.target.value)} /></label>
-            <button className="button" onClick={async () => { try { await setRules(token, rulesDraft); setMsg("Rules saved."); } catch (e) { setMsg(errorText(e, "Could not save")); } }}>Save rules</button>
+            <label className="field"><span>Rules of this nest</span><textarea className="input bio-input" rows={10} maxLength={MAX_RULES} disabled={rulesDraft === null} value={rulesDraft ?? ""} onChange={(e) => setRulesDraft(e.target.value)} /></label>
+            <button className="button" disabled={rulesDraft === null} onClick={async () => { try { await setRules(token, rulesDraft ?? ""); setMsg("Rules saved."); } catch (e) { setMsg(errorText(e, "Could not save")); } }}>Save rules</button>
           </div>
         )}
         <button className="link center" onClick={onClose}>Close</button>
@@ -797,7 +798,8 @@ export function App() {
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState(() => { try { return sessionStorage.getItem("sparrow.signed-out") ?? ""; } catch { return ""; } });
+  useEffect(() => { try { sessionStorage.removeItem("sparrow.signed-out"); } catch { /* storage is off */ } }, []);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [forgotSent, setForgotSent] = useState(false);
@@ -937,8 +939,10 @@ export function App() {
   pushRef.current = pushOn;
   const rosterTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The socket handler outlives the render that made it, so it reads from here.
-  const live = useRef({ user, status, channels, ignored, messages, nests });
-  live.current = { user, status, channels, ignored, messages, nests };
+  const live = useRef({ user, status, channels, ignored, messages, nests, covered: false });
+  // On a phone the list of conversations covers the one that is open, and the Aviary covers it anywhere.
+  const covered = path === "/aviary" || (navOpen && window.matchMedia(PHONE).matches);
+  live.current = { user, status, channels, ignored, messages, nests, covered };
 
   const wsSend = (msg: ClientMessage): boolean => {
     const s = socketRef.current;
@@ -959,7 +963,7 @@ export function App() {
   function markRead() {
     const last = live.current.messages.at(-1);
     if (!last || last.id === lastAck.current || last.channelId !== activeRef.current) return;
-    if (document.hidden || !document.hasFocus() || !atBottom.current || moreRef.current.newer) return;
+    if (live.current.covered || document.hidden || !document.hasFocus() || !atBottom.current || moreRef.current.newer) return;
     if (!wsSend({ type: "channel.ack", channelId: last.channelId, messageId: last.id })) return;
     lastAck.current = last.id;
     void clearNotices(last.channelId).catch(() => { /* none to clear */ });
@@ -994,7 +998,7 @@ export function App() {
     finally { paging.current = false; }
   }
 
-  async function showAround(channelId: string, messageId: string) {
+  async function showAround(channelId: string, messageId: string, instead?: () => void) {
     if (live.current.messages.some((m) => m.id === messageId)) { setTarget({ id: messageId, n: Date.now() }); return; }
     try {
       const page = await getMessages(tokenRef.current, channelId, "around", messageId);
@@ -1005,12 +1009,12 @@ export function App() {
       setMessages(page.messages);
       changeMore({ older: page.hasMore, newer: page.hasNewer });
       setTarget({ id: messageId, n: Date.now() });
-    } catch { setToast("That message is no longer there."); }
+    } catch { if (activeRef.current === channelId) instead?.(); setToast("That message is no longer there."); }
   }
   function openMessage(channelId: string, messageId: string) {
     if (channelId === activeRef.current) return void showAround(channelId, messageId);
-    pendingJump.current = messageId;
     joinChannel(channelId);
+    pendingJump.current = messageId;
   }
   function toPresent() { clearView(); wsSend({ type: "channel.join", channelId: activeRef.current }); }
 
@@ -1085,6 +1089,7 @@ export function App() {
     if (inNest !== nestRef.current.id && next) await enterNest(next);
     setNestDialog("events");
   }
+  useEffect(() => { if (nestDialog === "events") void loadEvents(); }, [nestDialog]); // eslint-disable-line react-hooks/exhaustive-deps
   function openNest(id: string) {
     const next = live.current.nests.find((n) => n.id === id);
     if (window.location.pathname === "/aviary") navigate("/");
@@ -1170,11 +1175,11 @@ export function App() {
   useEffect(() => {
     if (!connected) return;
     let was: boolean | null = null;
-    const tell = () => { const focused = !document.hidden && document.hasFocus(); if (focused !== was) { was = focused; wsSend({ type: "presence.focus", focused }); } };
+    const tell = () => { const focused = !document.hidden && document.hasFocus() && !covered; if (focused !== was) { was = focused; wsSend({ type: "presence.focus", focused }); } };
     tell();
     window.addEventListener("focus", tell); window.addEventListener("blur", tell); document.addEventListener("visibilitychange", tell);
     return () => { window.removeEventListener("focus", tell); window.removeEventListener("blur", tell); document.removeEventListener("visibilitychange", tell); };
-  }, [connected]);
+  }, [connected, covered]);
 
   // Idle after five minutes without input.
   useEffect(() => {
@@ -1318,19 +1323,24 @@ export function App() {
         lastAck.current = ""; missed.current = [];
         if (activeRef.current) socket.send(JSON.stringify({ type: "channel.join", channelId: activeRef.current } satisfies ClientMessage));
         void syncNests().then(() => syncChannels(token));
+        void refreshMe(); // roles or rules may have changed while it was cut off
         if (keepaliveRef.current) clearInterval(keepaliveRef.current);
         keepaliveRef.current = setInterval(checkAlive.current, 25000);
-      } else if (msg.type === "auth.error") { if (/suspend|banned/i.test(msg.reason)) setBanned(true); setError(errorText(null, msg.reason)); forgetToken(localStorage, token); tokenRef.current = ""; everConnectedRef.current = false; clearDrafts(); setUser(null); socket.close(); if (!/suspend|banned/i.test(msg.reason)) { setMode("login"); navigate("/login"); } }
+      } else if (msg.type === "auth.error") { if (/suspend|banned/i.test(msg.reason)) setBanned(true); setError(errorText(null, msg.reason)); forgetToken(localStorage, token); tokenRef.current = ""; everConnectedRef.current = false; clearDrafts(); setUser(null); socket.close();
+        // Loads the page afresh, as when signing out, so whoever signs in next starts clean.
+        if (!/suspend|banned/i.test(msg.reason)) { try { sessionStorage.setItem("sparrow.signed-out", errorText(null, msg.reason)); } catch { /* only the reason is lost */ } window.location.assign("/login"); } }
       else if (msg.type === "history") {
         if (msg.channelId !== activeRef.current) return;
         const jump = pendingJump.current;
         pendingJump.current = "";
-        if (jump) { void showAround(msg.channelId, jump); return; }
-        atBottom.current = true;
-        setMessages(msg.messages);
-        changeMore({ older: msg.hasMore, newer: false });
-        const seen = msg.lastReadAt;
-        setDivider((seen && msg.messages.find((m) => m.createdAt > seen && m.authorId !== live.current.user?.id && !m.system)?.id) || null);
+        const latest = () => {
+          atBottom.current = true;
+          setMessages(msg.messages);
+          changeMore({ older: msg.hasMore, newer: false });
+          const seen = msg.lastReadAt;
+          setDivider((seen && msg.messages.find((m) => m.createdAt > seen && m.authorId !== live.current.user?.id && !m.system)?.id) || null);
+        };
+        if (jump) void showAround(msg.channelId, jump, latest); else latest();
       }
       else if (msg.type === "message.new") {
         const m = msg.message;
@@ -1339,12 +1349,14 @@ export function App() {
         if (m.channelId !== activeRef.current) return;
         setTyping((t) => { if (!t[m.authorId]) return t; const n = { ...t }; delete n[m.authorId]; return n; });
         const mine = m.authorId === live.current.user?.id;
-        const unseen = document.hidden || !document.hasFocus();
+        const away = document.hidden || !document.hasFocus(), unseen = away || live.current.covered;
+        const pinged = mentionsMe(m, live.current.user) && !live.current.ignored.includes(m.authorId);
+        if (!mine && live.current.covered) patchChannel(m.channelId, (c) => ({ unread: (c.unread ?? 0) + 1, mentions: (c.mentions ?? 0) + (pinged ? 1 : 0) }));
         if (moreRef.current.newer) { missed.current.push(m); if (msg.nonce) toPresent(); return; }
         if (mine) { if (msg.nonce) atBottom.current = true; setDivider(null); }
         else if (unseen || !atBottom.current) {
           setDivider((d) => (d && live.current.messages.some((x) => x.id === d) && lastAck.current !== live.current.messages.at(-1)?.id ? d : m.id));
-          if (unseen && !live.current.ignored.includes(m.authorId) && msg.notify) alertUser(m.system ? `New member: ${m.authorName}` : m.authorName, m.content || stickerLabel(m.sticker?.name) || "Sent a file", m.channelId, { nestId: nestRef.current.id, channelId: m.channelId });
+          if ((away || (unseen && pinged)) && !live.current.ignored.includes(m.authorId) && msg.notify) alertUser(m.system ? `New member: ${m.authorName}` : m.authorName, m.content || stickerLabel(m.sticker?.name) || "Sent a file", m.channelId, { nestId: nestRef.current.id, channelId: m.channelId });
         }
         setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
       }
@@ -1504,6 +1516,7 @@ export function App() {
     setMe(who.displayName);
     setAuthStage("form");
     setBooting(false);
+    if (window.location.pathname === "/login") { window.history.replaceState({}, "", "/"); setPath("/"); }
     if (!who.emailVerified) return;
     try { const me = await getMe(token); setUser(me.user); if (me.profile) setProfile(me.profile); } catch { /* non-fatal */ }
     await syncNests();
@@ -1552,6 +1565,7 @@ export function App() {
   // Loads the page afresh, so nothing of this account is left for the next person.
   async function signOut() {
     try { await logout(tokenRef.current); } catch { /* offline: still forget it here */ }
+    await pausePush();
     forgetAccount();
   }
   function forgetAccount() {
@@ -1653,6 +1667,7 @@ export function App() {
   function joinChannel(id: string) {
     setNavOpen(false);
     if (id === activeRef.current) return;
+    pendingJump.current = "";
     activeRef.current = id;
     setActive(id);
     lastChannel.current[nestRef.current.id] = id;
@@ -2108,7 +2123,7 @@ export function App() {
       {nestDialog === "notifications" && nest && <NotificationsDialog token={tokenRef.current} nest={nest} channels={channels} device={needsHomeScreen ? "home-screen" : !canPush ? null : pushOn ? "on" : "off"}
         onNest={(notify) => setNests((prev) => prev.map((n) => (n.id === nest.id ? { ...n, notify } : n)))} onChannel={(id, notify) => patchChannel(id, () => ({ notify }))} onClose={() => setNestDialog(null)} />}
       {nestDialog === "settings" && nest && <NestSettings token={tokenRef.current} nest={nest} roster={roster} myId={user?.id ?? ""} canEdit={can("manage_nest")} onDone={(text) => { setToast(text); void syncNests(); }}
-        onGone={(text) => { nestRef.current = { id: "", closed: false }; void syncNests().then(() => setToast(text)); }} onClose={() => setNestDialog(null)} />}
+        onGone={(text) => void enterNest(null).then(() => syncNests()).then(() => setToast(text))} onClose={() => setNestDialog(null)} />}
       {showSearch && <SearchDialog token={tokenRef.current} onOpen={openMessage} onClose={() => setShowSearch(false)} />}
       {showSwitch && <QuickSwitcher channels={channels} onPick={joinChannel} onClose={() => setShowSwitch(false)} />}
       {manage && <ChannelSettings token={tokenRef.current} channel={manage} channels={channels} categories={categories} canStaff={can("view_staff_channels")} onDone={setToast}

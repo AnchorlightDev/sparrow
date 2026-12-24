@@ -24,7 +24,13 @@ export function cleanSite(input: unknown): string | null {
   return host && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) ? host : null;
 }
 function hostOf(link: string): string | null {
-  try { return new URL(/^https?:\/\//i.test(link) ? link : `https://${link}`).hostname.replace(/^www\./, "").replace(/\.$/, ""); } catch { return null; }
+  try {
+    const host = new URL(/^https?:\/\//i.test(link) ? link : `https://${link}`).hostname.replace(/^www\./, "");
+    // A comma or bracket after an address belongs to the sentence.
+    let end = host.length;
+    while (end && !/[a-z0-9]/.test(host[end - 1]!)) end--;
+    return host.slice(0, end);
+  } catch { return null; }
 }
 function cleanSites(input: unknown): string[] {
   return Array.isArray(input) ? [...new Set(input.map(cleanSite).filter((s): s is string => !!s))].slice(0, MAX_SITES) : [];
@@ -49,7 +55,7 @@ export function cleanAutoMod(input: unknown): AutoMod {
 
 // Web addresses, with or without the https part. A bare "example.com" is left
 // alone, because "thanks.see you" would look the same.
-const LINK = /https?:\/\/\S|\bwww\.\S|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\/\S/i;
+const LINK = /https?:\/\/\S|\bwww\.\S|(?<![a-z0-9.-])[a-z0-9.-]*[a-z0-9-]\.[a-z]{2,}\/\S/i;
 const LINKS = new RegExp(`(?:${LINK.source})\\S*`, "gi");
 export function hasLink(text: string): boolean { return LINK.test(text); }
 
@@ -63,12 +69,12 @@ export const STARTER_WORDS = [
   "raghead", "ragheads", "towelhead", "towelheads", "boong", "boongs", "tranny", "trannies", "retard", "retards", "kys", "kill yourself"
 ];
 // Swearing. Left out on purpose: words with an everyday, church or Bible meaning,
-// such as hell, damn, ass, cock and whore.
+// such as hell, damn, ass, cock, whore, bastard and piss.
 export const SWEAR_WORDS = [
   "fuck", "fucks", "fucked", "fucker", "fuckers", "fuckin", "fucking", "fuckwit", "fuk", "fck", "fcking", "phuck", "motherfucker", "motherfuckers", "motherfucking",
   "shit", "shits", "shitty", "shitted", "shitting", "shithead", "shitheads", "shite", "bullshit", "horseshit", "dipshit", "dumbshit",
-  "cunt", "cunts", "twat", "twats", "wank", "wanker", "wankers", "wanking", "bitch", "bitches", "bitching", "bitchy", "bollocks", "bastard", "bastards",
-  "asshole", "assholes", "arsehole", "arseholes", "dumbass", "jackass", "dickhead", "dickheads", "cocksucker", "cocksuckers", "piss", "pissed", "pissing", "slut", "sluts", "slutty", "goddamn", "goddamned"
+  "cunt", "cunts", "twat", "twats", "wank", "wanker", "wankers", "wanking", "bitch", "bitches", "bitching", "bitchy", "bollocks",
+  "asshole", "assholes", "arsehole", "arseholes", "dumbass", "jackass", "dickhead", "dickheads", "cocksucker", "cocksuckers", "pissed", "pissing", "slut", "sluts", "slutty", "goddamn", "goddamned"
 ];
 
 // What keepers and wardens decide for the whole of Sparrow, besides their own
@@ -92,20 +98,26 @@ export function builtInWords(rules: AutoMod, system = SYSTEM_LIST_EMPTY): string
 }
 
 // Without look-alike letters or invisible characters.
-const plainLinks = (text: string): string => text.normalize("NFKC").replace(/\p{Cf}/gu, "").toLowerCase();
+const plainLinks = (text: string): string => text.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\u3002/g, ".").toLowerCase();
+// Where each link in the text goes. Marks for bold and italics can end one link and
+// start another without a space, so those count on their own as well.
+const linkHosts = (plain: string): (string | null)[] => (plain.match(LINKS) ?? [])
+  .flatMap((link) => [link, ...link.split(/[*~`]+/).filter((part, i) => part !== link && (i === 0 || /^https?:\/\/\S/.test(part)))]).map(hostOf);
+const isIn = (host: string | null, sites: string[]): boolean => !!host && sites.some((s) => host === s || host.endsWith(`.${s}`));
 // Whether the text names any of these sites. The name alone is enough, as people
 // can still type it in.
 export function mentionsSite(text: string, sites: string[]): boolean {
+  if (!sites.length) return false;
   const plain = plainLinks(text);
-  return sites.some((s) => plain.includes(s) && new RegExp(`(?<![a-z0-9-])${s.replace(/\./g, "\\.")}(?!-?[a-z0-9]|\\.[a-z0-9])`).test(plain));
+  // A browser reads some spellings differently from how they look, so check where links go too.
+  return linkHosts(plain).some((host) => isIn(host, sites)) || sites.some((s) => plain.includes(s) && new RegExp(`(?<![a-z0-9-])${s.replace(/\./g, "\\.")}(?!-?[a-z0-9]|\\.[a-z0-9])`).test(plain));
 }
 
 // Why the link filter refuses this text, or null.
 export function linkProblem(text: string, rules: AutoMod, system = SYSTEM_LIST_EMPTY): string | null {
   if (!rules.links) return null;
   if (rules.linkMode === "all") {
-    const others = (plainLinks(text).match(LINKS) ?? []).filter((link) => { const host = hostOf(link); return !host || !rules.allowedSites.some((s) => host === s || host.endsWith(`.${s}`)); });
-    if (!others.length) return null;
+    if (linkHosts(plainLinks(text)).every((host) => isIn(host, rules.allowedSites))) return null;
     return rules.allowedSites.length ? "only links to some sites are allowed in this nest" : "links are not allowed in this nest";
   }
   const listed = [...TRACKING_SITES.filter((s) => !system.allowed.includes(s)), ...rules.blockedSites];

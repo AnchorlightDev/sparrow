@@ -42,15 +42,18 @@ describe("automatic moderation", () => {
   });
   it("blocks tracking sites and the nest's own list, and nothing else", () => {
     const rules = { ...AUTOMOD_DEFAULT, blockedSites: ["bad.com"] };
-    for (const t of ["https://grabify.link/ABC", "bad.com", "go to www.BAD.com.", "https://a.bad.com/x", "https://me@bad.com/", "b\u200bad.com/x", "\uff42ad.com/x"]) expect(linkProblem(t, rules), t).toMatch(/not allowed/);
+    for (const t of ["https://grabify.link/ABC", "bad.com", "go to www.BAD.com.", "https://a.bad.com/x", "https://me@bad.com/", "b\u200bad.com/x", "\uff42ad.com/x", "https://bad\u3002com/x", "https://bad%2ecom/x", "*https://ok.com*https://bad%2ecom/"]) expect(linkProblem(t, rules), t).toMatch(/not allowed/);
     for (const t of ["https://example.com", "notbad.com", "https://bad.com.au/", "bad.community", "not bad. come on", "https://discord.gg/abc"]) expect(linkProblem(t, rules), t).toBeNull();
     expect(linkProblem("https://grabify.link/ABC", { ...rules, links: false })).toBeNull();
   });
   it("can block every link except to allowed sites", () => {
     const rules = { ...AUTOMOD_DEFAULT, linkMode: "all" as const, allowedSites: ["good.com"] };
-    for (const t of ["https://good.com/a", "www.good.com and https://x.good.com", "no links here"]) expect(linkProblem(t, rules), t).toBeNull();
-    for (const t of ["https://other.com", "https://good.com https://other.com", "https://notgood.com", "https://good.com@other.com/", "https://good.com.other.com/"]) expect(linkProblem(t, rules), t).toMatch(/only links to some sites/);
+    for (const t of ["https://good.com/a", "www.good.com and https://x.good.com", "no links here", "see https://good.com, thanks", "(https://good.com)", "**https://good.com**", "https://good.com/a*b*c", "good.com/x!", "https://good.com/web/https://other.com", "wait...or/and"]) expect(linkProblem(t, rules), t).toBeNull();
+    for (const t of ["https://other.com", "https://good.com https://other.com", "https://notgood.com", "https://good.com@other.com/", "*https://good.com/*https://other.com", "*https://other.com*.good.com/", "https://good.com_x.other.com", "https://good.com,other.com", ".other.com/x", "-other.com/x", "https://good.com.other.com/"]) expect(linkProblem(t, rules), t).toMatch(/only links to some sites/);
     expect(linkProblem("https://good.com", { ...rules, allowedSites: [] })).toMatch(/^links are not allowed/);
+    for (const t of ["a-".repeat(12_000), "a.".repeat(12_000), "\u33c2".repeat(12_000), "https://good.com/".repeat(1_400), `https://${"!".repeat(20_000)}a`]) {
+      const from = performance.now(); linkProblem(t, rules); expect(performance.now() - from, t.slice(0, 6)).toBeLessThan(500);
+    }
   });
   it("follows the system list", () => {
     for (const v of [null, undefined, "", "{bad", "null", "[]", "{}"]) expect(cleanSystemList(v)).toEqual(SYSTEM_LIST_EMPTY);

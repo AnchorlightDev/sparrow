@@ -18,7 +18,7 @@ interface Period { current_period_start?: number; current_period_end?: number }
 interface Subscription extends Period { id: string; status: string; cancel_at_period_end: boolean; items: { data: Period[] } }
 class StripeError extends Error { constructor(message: string, readonly code?: string) { super(message); } }
 
-async function stripe<T>(method: "GET" | "POST", path: string, fields: Record<string, string> = {}, once?: string): Promise<T> {
+async function stripe<T>(method: "GET" | "POST" | "DELETE", path: string, fields: Record<string, string> = {}, once?: string): Promise<T> {
   const form = new URLSearchParams(fields).toString();
   const res = await fetch(`https://api.stripe.com/v1${path}${method === "GET" && form ? `?${form}` : ""}`, {
     method, body: method === "POST" ? form : undefined, signal: AbortSignal.timeout(15_000),
@@ -67,11 +67,13 @@ export async function endBilling(user: Pick<User, "id" | "stripeCustomerId">): P
   await stopRenewal(user);
 }
 
-// Someone who is suspended cannot sign in to cancel, so stop charging them.
+// Someone who is suspended cannot sign in to cancel, so stop charging them. What they
+// paid for runs out by itself. If a payment failed, Stripe would keep trying their card,
+// so that one ends now.
 export async function stopRenewal(user: Pick<User, "id" | "stripeCustomerId">): Promise<void> {
   if (!user.stripeCustomerId || !env.STRIPE_SECRET_KEY) return;
   const theirs = await subscriptions(user.stripeCustomerId).catch((e) => { if (gone(e)) return []; throw e; });
-  for (const s of theirs) if (!s.cancel_at_period_end) await stripe("POST", `/subscriptions/${s.id}`, { cancel_at_period_end: "true" });
+  for (const s of theirs) if (["past_due", "unpaid"].includes(s.status)) await stripe("DELETE", `/subscriptions/${s.id}`); else if (!s.cancel_at_period_end) await stripe("POST", `/subscriptions/${s.id}`, { cancel_at_period_end: "true" });
   await sync(user);
 }
 

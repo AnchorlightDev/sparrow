@@ -136,6 +136,11 @@ const to = () => got.map((g) => g.who).sort();
     got = [];
     await say("@everyone hello again");
     expect(to().sort()).toEqual(["ada", "cat"]);
+    // Nor does it count as a mention for them.
+    const mentions = async (who: string) => (await m.db.select().from(m.readStates).where(eq(m.readStates.userId, id[who]))).reduce((n: number, r: any) => n + r.mentionCount, 0);
+    const before = [await mentions("ada"), await mentions("bob")];
+    await say("@ada @bob look");
+    expect([await mentions("ada"), await mentions("bob")]).toEqual([before[0]! + 1, before[1]!]);
     expect((await call("DELETE", `/me/blocks/${id.boss}`, "bob")).status).toBe(200);
     await m.db.update(m.memberships).set({ banned: true }).where(eq(m.memberships.userId, id.ada));
     await call("POST", "/auth/logout", "cat");

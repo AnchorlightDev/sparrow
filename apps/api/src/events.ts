@@ -128,7 +128,10 @@ export function registerEvents(app: FastifyInstance): void {
     if (typeof times === "string") return reply.code(400).send({ error: times });
     const repeat = cleanRepeat(b, { ...row, ...times }, row);
     if (typeof repeat === "string") return reply.code(400).send({ error: repeat });
-    await db.update(events).set({ ...text, ...times, ...repeat, ...(moved ? { remindedAt: null } : {}) }).where(eq(events.id, row.id));
+    // Only if it is still as it was read: once it is over, the next one carries the repeating on.
+    const [saved] = await db.update(events).set({ ...text, ...times, ...repeat, ...(moved ? { remindedAt: null } : {}) })
+      .where(and(eq(events.id, row.id), isNull(events.cancelledAt), notOver, sql`${events.repeats} is not distinct from ${row.repeats}`)).returning({ id: events.id });
+    if (!saved) return reply.code(409).send({ error: "this event changed while you were editing it. Open it again to see how it is now" });
     await audit(req, "event.update", text.title);
     await publish({ type: "events", nestId: row.workspaceId });
     return { ok: true };

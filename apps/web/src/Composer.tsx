@@ -1,3 +1,4 @@
+import { withoutOffer } from "./store";
 import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, type KeyboardEvent } from "react";
 import { FREE_MESSAGE_WORDS, MAX_ATTACHMENTS, SONGBIRD_MESSAGE_WORDS, messageTooLong, wordCount, type Attachment, type ChatMessage, type NestEmoji } from "@sparrow/shared";
 import { NestEmojis } from "./customEmoji";
@@ -106,7 +107,7 @@ export function Composer({ channelId, label, disabled, token, roster, mayPingAll
 
   const uploading = d.uploads.some((u) => !u.done && !u.error);
   const failed = d.uploads.some((u) => u.error);
-  const tooLong = messageTooLong(d.text.trim(), songbird);
+  const tooLong = withoutOffer(messageTooLong(d.text.trim(), songbird));
   const left = (songbird ? SONGBIRD_MESSAGE_WORDS : FREE_MESSAGE_WORDS) - wordCount(d.text);
   function submit() {
     if (disabled || isEmpty(d) || tooLong) return;

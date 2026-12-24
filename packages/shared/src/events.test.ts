@@ -20,6 +20,13 @@ it("finds when a repeating event is on next", () => {
   expect(next("2027-03-28T10:00:00+11:00", "weekly")).toBe(new Date("2027-04-04T10:00:00+10:00").toISOString());
   expect(next("2027-09-26T10:00:00+10:00", "weekly")).toBe(new Date("2027-10-03T10:00:00+11:00").toISOString());
   expect(next("2027-03-07T09:00:00-05:00", "weekly", "America/New_York")).toBe(new Date("2027-03-14T09:00:00-04:00").toISOString());
+  // Half past two does not exist on 3 October 2027, so that one is skipped and the time stays right after it.
+  expect(next("2027-09-26T02:30:00+10:00", "weekly")).toBe(new Date("2027-10-10T02:30:00+11:00").toISOString());
+  // Counting starts near now, and must land where going one at a time does.
+  for (const how of ["weekly", "fortnightly", "monthly_date", "monthly_weekday", "monthly_last"] as const) for (const start of ["2024-01-31T10:00:00+11:00", "2024-02-26T23:30:00+11:00"]) {
+    let one = nextStart(new Date(start), how, "Australia/Sydney", 0);
+    for (let n = 0; n < 60; n++) { const after = nextStart(new Date(start), how, "Australia/Sydney", one.getTime()); expect(after.getTime() - one.getTime()).toBeGreaterThan(6 * 86_400_000); expect(nextStart(new Date(start), how, "Australia/Sydney", after.getTime() - 1)).toEqual(after); one = after; }
+  }
   // After a long gap it carries on from now, not from where it stopped.
   expect(next("2027-01-03T10:00:00+11:00", "weekly", undefined, "2027-02-01T00:00:00Z")).toBe("2027-02-06T23:00:00.000Z");
   const utc = (at: string, how: EventRepeat) => next(`${at}T12:00:00Z`, how, "UTC").slice(0, 10);

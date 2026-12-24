@@ -268,6 +268,21 @@ const half = async (email: string) => (await call("POST", "/auth/login", { email
       const boss = (await call("POST", "/auth/login", { email: "founder@t.co", password: PASSWORD })).json;
       expect([boss.laterLeft, (await later(boss.mfaToken)).status]).toEqual([0, 403]);
     });
+    it("puts someone listed as staff in charge only once they have signed in with a second step", async () => {
+      const { env } = await import("./env.js");
+      env.ADMIN_EMAILS.push("listed@t.co");
+      const reg = (await register({ email: "listed@t.co", username: "listed" })).json;
+      const role = async () => (await m.db.select().from(m.users).where(eq(m.users.id, reg.user.id)))[0].appRole;
+      const first = (await call("POST", "/auth/mfa/later", { mfaToken: reg.mfaToken })).json.token;
+      await m.db.update(m.users).set({ emailVerified: true }).where(eq(m.users.id, reg.user.id));
+      const mfaToken = await half("listed@t.co");
+      expect([await role(), (await call("GET", "/aviary/reports", undefined, first)).status]).toEqual(["member", 403]);
+      const { secret } = (await call("POST", "/auth/mfa/setup", { mfaToken })).json;
+      const done = await call("POST", "/auth/mfa/enable", { mfaToken, code: totpCode(secret) });
+      expect([done.json.user.appRole, await role()]).toEqual(["keeper", "keeper"]);
+      env.ADMIN_EMAILS.pop();
+      await m.db.update(m.users).set({ appRole: "member" }).where(eq(m.users.id, reg.user.id));
+    });
     it("can be changed later from the profile, with the password", async () => {
       const reg = (await register({ email: "change@t.co", username: "change" })).json, id = reg.user.id;
       const token = (await call("POST", "/auth/mfa/later", { mfaToken: reg.mfaToken })).json.token;
@@ -364,6 +379,16 @@ const half = async (email: string) => (await call("POST", "/auth/login", { email
     for (let i = 0; i < 9; i++) many.push((await call("POST", "/reports", { reason: "again", reportedUserId: b.id }, a.token)).status);
     expect(many).toEqual([...Array(8).fill(200), 429]);
     await m.db.delete(m.reports);
+    // Staff read what was reported, not what it was changed to afterwards.
+    const [room] = await m.db.select().from(m.channels).where(eq(m.channels.workspaceId, home));
+    const [said] = await m.db.insert(m.messages).values({ channelId: room.id, authorId: b.id, content: "nothing to see" }).returning();
+    await m.db.insert(m.reports).values({ workspaceId: home, reportedUserId: b.id, reporterId: a.id, messageId: said.id, reason: "rude", snapshot: "something awful" });
+    const seen = async () => (await call("GET", "/admin/reports", undefined, boss.token)).json.reports[0];
+    expect(await seen()).toMatchObject({ messageContent: "something awful", messageDeleted: false });
+    await m.db.update(m.messages).set({ deletedAt: new Date() }).where(eq(m.messages.id, said.id));
+    expect(await seen()).toMatchObject({ messageContent: "something awful", messageDeleted: true });
+    await m.db.delete(m.reports);
+    await m.db.delete(m.messages).where(eq(m.messages.id, said.id));
     expect((await call("DELETE", "/admin/words/nonsense", undefined, boss.token)).status).toBe(200);
     const stats = await call("GET", "/admin/stats", undefined, boss.token);
     expect([stats.status, stats.json.messages]).toEqual([200, 0]);
@@ -477,7 +502,8 @@ const half = async (email: string) => (await call("POST", "/auth/login", { email
     expect((await go({ a: 1 })).status).toBe(403);
     const [nest] = await m.db.insert(m.workspaces).values({ name: "Mine", slug: "leaver-nest", ownerId: me.id }).returning();
     expect(await go()).toMatchObject({ status: 409, json: { error: expect.stringMatching(/you own Mine/) } });
-    await m.db.delete(m.workspaces).where(eq(m.workspaces.id, nest.id));
+    // One the Aviary closed is out of their hands, so it does not hold them back.
+    await m.db.update(m.workspaces).set({ closedAt: new Date() }).where(eq(m.workspaces.id, nest.id));
     // The only keeper has to stay.
     const [boss] = await m.db.select().from(m.users).where(eq(m.users.email, "founder@t.co"));
     await m.db.update(m.users).set({ appRole: "member" }).where(eq(m.users.id, boss.id));
@@ -491,10 +517,14 @@ const half = async (email: string) => (await call("POST", "/auth/login", { email
     expect(await m.db.select().from(m.messages).where(eq(m.messages.authorId, me.id))).toEqual([]);
     expect(await m.db.select().from(m.messages).where(eq(m.messages.id, kept.id))).toHaveLength(1);
     expect((await m.db.select().from(m.workspaces).where(eq(m.workspaces.id, home)))[0].iconId).toBeNull();
+    expect((await m.db.select().from(m.workspaces).where(eq(m.workspaces.id, nest.id)))[0].ownerId).toBeNull();
+    await m.db.delete(m.workspaces).where(eq(m.workspaces.id, nest.id));
     expect(await m.db.select().from(m.reports).where(eq(m.reports.reporterId, other.id))).toEqual([expect.objectContaining({ reportedUserId: null, snapshot: "bye" })]);
     // What they reported still needs looking at, without their name.
     const staff = await member("leftstaff", "admin");
     expect((await call("GET", "/admin/reports", undefined, staff.token)).json.reports.find((r: any) => r.id === mine.id)).toMatchObject({ reason: "keeps shouting", reportedUserId: other.id, reporterName: null });
+    // And what the person who left was reported for can still be read.
+    expect((await call("GET", "/admin/reports", undefined, staff.token)).json.reports.find((r: any) => r.reason === "rude")).toMatchObject({ messageContent: "bye", messageDeleted: true });
     await m.db.delete(m.reports).where(eq(m.reports.id, mine.id));
     expect((await call("GET", "/me", undefined, me.token)).status).toBe(401);
     expect((await call("POST", "/auth/login", { email: "leaver@t.co", password: PASSWORD })).status).toBe(401);

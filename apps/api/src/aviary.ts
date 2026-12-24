@@ -129,7 +129,7 @@ export function registerAviary(app: FastifyInstance): void {
     const ws = await nestFor(req, reply);
     if (!ws) return reply;
     const to = String(body(req).userId ?? "");
-    const problem = UUID.test(to) ? await giveNest(ws, to) : "choose who to hand it to";
+    const problem = UUID.test(to) ? await giveNest(ws, to, true) : "choose who to hand it to";
     if (problem) return reply.code(400).send({ error: problem });
     await auditAviary(req, "nest.owner", ws.id, ws.name, `now ${await nameOf(to)}`);
     return { ok: true };

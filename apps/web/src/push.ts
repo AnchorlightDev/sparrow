@@ -25,10 +25,17 @@ export async function turnPushOn(token: string): Promise<void> {
 }
 
 export async function turnPushOff(token: string): Promise<void> {
+  await forgetPush(); // first, so they stop even if the server cannot be reached
   localStorage.setItem(OFF, "1");
   await pushUnsubscribe(token);
+}
+async function forgetPush(): Promise<void> {
+  await (await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription())?.unsubscribe();
   await caches.delete("sparrow-push").catch(() => {});
-  await (await (await ready()).pushManager.getSubscription())?.unsubscribe();
+}
+// When signing out, even offline. They come back on by themselves at the next sign-in.
+export async function pausePush(): Promise<void> {
+  if (canPush) await Promise.race([forgetPush(), new Promise((r) => setTimeout(r, 2000))]).catch(() => { /* the server forgets it too, once it is reached */ });
 }
 
 // Phones only allow notifications that come from the service worker.

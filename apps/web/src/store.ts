@@ -18,7 +18,11 @@ export function store(): Store {
   const KEY = "sparrow.store";
   let saved: string | null = null;
   try { saved = localStorage.getItem(KEY); } catch { /* storage is off */ }
+  // Kept for this window too, as signing in and out loads the page again without any sign.
+  try { const here = sessionStorage.getItem(KEY); if (here === "android" || here === "ios") return known = here; } catch { /* storage is off */ }
   known = storeOf({ search: location.search, referrer: document.referrer, agent: navigator.userAgent, standalone: matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches, saved });
-  if (known) try { localStorage.setItem(KEY, known); } catch { /* storage is off */ }
+  if (known) try { localStorage.setItem(KEY, known); sessionStorage.setItem(KEY, known); } catch { /* storage is off */ }
   return known;
 }
+// The store apps say what the limit is, without mentioning what could be bought.
+export const withoutOffer = (problem: string | null) => problem && (store() ? problem.replace(/\. With Songbird.*$/, "") : problem);

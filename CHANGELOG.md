@@ -2,7 +2,7 @@
 
 What changed in each release of Sparrow, newest first. Versions follow [semantic versioning](https://semver.org): before 1.0, a minor version may change how things work.
 
-## 0.2.0 (not released yet)
+## 0.2.0 (2026-12-24)
 
 ### Added
 
@@ -52,6 +52,19 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 - Location and other hidden details are now removed from PNG and WebP pictures and MP4 and MOV videos too, not only JPEG photos. This applies to files uploaded from now on.
 - Holding a message on a phone no longer selects its text behind the menu. Copy text is in the menu.
 - The newest messages stay in view while the message box grows.
+- On phones, messages that arrive while you are looking at the list of conversations are no longer marked as read, and a mention alerts you.
+- On phones, the back button closes the window that is open instead of leaving what is behind it, or Sparrow itself.
+- A photo or a message made to waste the server's time can no longer hold everyone up.
+- Links to pages such as sparrowapp.au/delete-account work without a slash at the end.
+- When only some sites are allowed, a link next to a comma, bracket or bold text is no longer refused, and a blocked site can no longer be disguised.
+- Everyday phrases such as "spic and span", and two words found in the Bible, are no longer refused by the built-in word lists.
+- Staff see what a reported message said when it was reported, even if it was edited or deleted afterwards.
+- Someone whose nest was closed by the Aviary can still delete their account.
+- Signing out without a connection stops notifications on that device.
+- Someone you blocked no longer adds to your mention count.
+- Following a link to a message that is gone shows the channel instead of an empty page.
+- Your role and the nest's rules are up to date again after a lost connection.
+- Suspending someone, or deleting an account, ends a subscription at once if its last payment failed, so the card is not tried again.
 
 ## 0.1.0 (2026-12-24)
 

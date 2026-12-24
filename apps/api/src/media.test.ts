@@ -90,6 +90,12 @@ describe("uploads", () => {
       const began = Date.now();
       expect(stripMetadata(evil).length).toBe(evil.length);
       expect(Date.now() - began).toBeLessThan(2000);
+      // Parts described in no bytes at all, so a small file can claim billions of them.
+      const none = Buffer.concat([u(1, 2), u(0, 2), u(65_535, 2)]);
+      const tiny = Buffer.concat([box("ftyp", Buffer.from("heic")), box("meta", full(0), box("iinf", full(0), u(0, 2)), box("iloc", full(0), u(0, 2), u(60_000, 2), ...Array<Buffer>(60_000).fill(none)))]);
+      const again = Date.now(), out = stripMetadata(tiny), took = Date.now() - again;
+      expect(out.equals(tiny)).toBe(true);
+      expect(took).toBeLessThan(2000);
     });
   });
   it("makes filenames safe", () => {

@@ -18,9 +18,11 @@ const HOUR = 3_600_000, DAY = 24 * HOUR;
 export const EVENT_LINGER_MS = 3 * HOUR;
 
 // The date and time on a clock in that zone, held as if it were UTC so it is easy to add days to.
+const clocks = new Map<string, Intl.DateTimeFormat>(); // slow to make, and a calendar needs hundreds
 function clockIn(zone: string, at: number): number {
-  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" })
-    .formatToParts(at).map((x) => [x.type, Number(x.value)])) as Record<string, number>;
+  let clock = clocks.get(zone);
+  if (!clock) clocks.set(zone, clock = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" }));
+  const p = Object.fromEntries(clock.formatToParts(at).map((x) => [x.type, Number(x.value)])) as Record<string, number>;
   return Date.UTC(p.year!, p.month! - 1, p.day!, p.hour!, p.minute!, p.second!);
 }
 // The moment a clock in that zone shows this. Tried twice, for when the clocks change in between.
@@ -31,10 +33,12 @@ function momentOf(zone: string, clock: number): number {
 const monthDays = (y: number, m: number) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
 
 // When a repeating event is on next, after both itself and now. It keeps the same time on
-// the clock when daylight saving starts or ends. A month without that date is skipped.
+// the clock when daylight saving starts or ends. A month without that date is skipped, and
+// so is a day when the clocks jump over that time, or it would keep the wrong time after.
 export function nextStart(startsAt: Date, repeats: EventRepeat, zone: string, now = Date.now()): Date {
   const clock = clockIn(zone, startsAt.getTime()), d = new Date(clock), day = d.getUTCDate(), y = d.getUTCFullYear(), m = d.getUTCMonth(), time = clock - Date.UTC(y, m, day);
-  for (let i = 1; ; i++) {
+  const longest = EVENT_REPEATS[repeats] < 28 ? EVENT_REPEATS[repeats] : 31; // so start close to now, not from the first one
+  for (let i = Math.max(1, Math.floor((now - startsAt.getTime()) / (longest * DAY)) - 1); ; i++) {
     let next: number;
     if (repeats === "weekly" || repeats === "fortnightly") next = clock + i * EVENT_REPEATS[repeats] * DAY;
     else {
@@ -45,7 +49,7 @@ export function nextStart(startsAt: Date, repeats: EventRepeat, zone: string, no
       next = first.getTime() + (date - 1) * DAY + time;
     }
     const at = momentOf(zone, next);
-    if (at > now && at > startsAt.getTime()) return new Date(at);
+    if (at > now && at > startsAt.getTime() && clockIn(zone, at) === next) return new Date(at);
   }
 }
 

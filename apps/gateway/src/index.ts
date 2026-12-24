@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import { and, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
-  db, client, appSettings, attachments, auditLog, blockedWords, channels, eventReplies, events, memberships, messageReactions, messages, nestEmojis, polls, pollVotes, readStates, reports, sessions as signIns, users, workspaces,
+  db, client, appSettings, attachments, auditLog, blockedWords, blocks, channels, eventReplies, events, memberships, messageReactions, messages, nestEmojis, polls, pollVotes, readStates, reports, sessions as signIns, users, workspaces,
   groupReactions, loadAccess, loadMessage, loadMessages, loadPoll, notifyPeople, peopleToNotify, threadSummary, type Access, type Notice
 } from "@sparrow/db";
 import { tokenSecret, verifyToken } from "@sparrow/shared/token";
@@ -246,15 +246,16 @@ async function resolvePings(session: Session, channel: Channel, content: string,
   const ids = new Set<string>();
   if (everyone || here || found.usernames.length || replyAuthor) {
     const online = new Set(here ? present().map((p) => p.entry.userId) : []);
-    const [people, access] = await Promise.all([
+    const [people, access, hiddenFrom] = await Promise.all([
       db.select({ id: users.id, username: users.username }).from(users).innerJoin(memberships, eq(memberships.userId, users.id)).where(and(eq(memberships.workspaceId, channel.workspaceId), eq(users.banned, false))),
-      loadAccess({ workspaceId: channel.workspaceId })
+      loadAccess({ workspaceId: channel.workspaceId }),
+      db.select({ id: blocks.userId }).from(blocks).where(eq(blocks.blockedId, session.userId)) // people who blocked them
     ]);
     const by = new Map(access.map((a) => [a.userId, a]));
     for (const u of people) {
       const a = by.get(u.id);
       const hit = everyone || online.has(u.id) || u.id === replyAuthor || (!!u.username && found.usernames.includes(u.username));
-      if (hit && u.id !== session.userId && a?.active && canViewChannel(a, channel)) ids.add(u.id);
+      if (hit && u.id !== session.userId && !hiddenFrom.some((b) => b.id === u.id) && a?.active && canViewChannel(a, channel)) ids.add(u.id);
     }
   }
   return { ids, pingsAll: everyone || here };
@@ -321,6 +322,8 @@ async function handleSend(session: Session, msg: Extract<ClientMessage, { type: 
   let id: string;
   try {
     id = await db.transaction(async (tx) => {
+      // One at a time in a channel, so two people pinging each other at once do not wait on one another for ever.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${channel.id}))`);
       const [row] = await tx.insert(messages).values({ channelId: channel.id, authorId: session.userId, content, replyToId, pingsAll: pings.pingsAll, stickerId: sticker?.id, stickerName: sticker?.name }).returning({ id: messages.id });
       if (poll) await tx.insert(polls).values({ messageId: row!.id, options: poll.options, multiple: poll.multiple, closesAt: new Date(Date.now() + poll.hours * 3_600_000) });
       if (fileIds.length) {
@@ -554,7 +557,7 @@ export async function onBusEvent(event: BusEvent): Promise<void> {
       await refreshAccess(event.userId);
       await leaveHidden();
       for (const s of theirs) {
-        if (!u || u.banned) { send(s.socket, { type: "auth.error", reason: "this account has been suspended" }); s.socket.close(); continue; }
+        if (!u || u.banned) { send(s.socket, { type: "auth.error", reason: "this account has been suspended" }); sessions.delete(s.socket); s.socket.close(); continue; }
         s.displayName = u.displayName;
         for (const type of ["me.changed", "nests.changed", "channels.changed"] as const) send(s.socket, { type });
       }

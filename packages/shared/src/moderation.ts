@@ -10,15 +10,18 @@ export function escapeRegex(word: string): string {
 // as well. The built-in words are matched a little more freely than a nest's own.
 export function containsBlockedWord(content: string, words: string[], builtIn: string[] = []): boolean {
   const text = content.normalize("NFC");
-  for (const w of [...words, ...builtIn]) if (w && exact(w).test(text)) return true;
+  if (words.some((w) => w && exact(w).test(text)) || (builtIn.length && builtIn.some((w) => exact(w).test(text.replace(HARMLESS, ""))))) return true;
 
-  const plain = undisguise(content), spelled = joinSpelled(plain);
+  const plain = undisguise(content), spelled = joinSpelled(plain), fair = plain.replace(HARMLESS, "");
   const hit = (w: string, loose: boolean) => {
     const pattern = disguised(w, loose);
-    return !!pattern && [plain, spelled].some((t) => t && [...t.matchAll(pattern)].some(([found]) => mostlyLetters(found)));
+    return !!pattern && [loose ? fair : plain, spelled].some((t) => t && [...t.matchAll(pattern)].some(([found]) => mostlyLetters(found)));
   };
   return words.some((w) => hit(w, false)) || builtIn.some((w) => hit(w, true));
 }
+
+// An everyday saying with a built-in word in it.
+const HARMLESS = /\bspic(?:[ -]and[ -]|[ -]?&[ -]?|[ -]?'?n'?[ -]?)span\b/giu;
 
 // Compiled once per word, as every message is checked against all of them.
 const patterns = new Map<string, RegExp | null>();
@@ -27,7 +30,7 @@ function remember(key: string, make: () => RegExp | null): RegExp | null {
   if (p === undefined) { if (patterns.size > 5000) patterns.clear(); patterns.set(key, p = make()); }
   return p;
 }
-const exact = (word: string): RegExp => remember(`=${word}`, () => new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])${escapeRegex(word.normalize("NFC"))}(?![\\p{L}\\p{M}\\p{N}_])`, "iu"))!;
+const exact = (word: string): RegExp => remember(`=${word}`, () => new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${escapeRegex(word.normalize("NFC"))}(?![\\p{L}\\p{M}\\p{N}])`, "iu"))!;
 
 // ---------- disguised spellings ----------
 const LOOKALIKES: Record<string, string> = { "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p", "\u0441": "c", "\u0443": "y", "\u0445": "x", "\u0456": "i", "\u0455": "s", "\u0458": "j", "\u043a": "k", "\u0442": "t", "\u03bf": "o", "\u03b1": "a" }; // Cyrillic and Greek
@@ -60,6 +63,7 @@ function disguised(word: string, loose: boolean): RegExp | null {
       const stretched = loose ? `${set}{${n},}` : `(?:${set}{${n}}|${set}{${Math.max(n + 1, 3)},})`;
       return "aeiou".includes(letter) && n === 1 ? `(?:${stretched}|\\*)` : stretched;
     });
-    return new RegExp(`(?<![\\p{L}\\p{N}])${parts.join("")}(?![\\p{L}\\p{N}])`, "gu");
+    // Only from the start of a run: trying "$s$s$s$s" from every letter would hold everyone up.
+    return new RegExp(`(?<![\\p{L}\\p{N}]|[${STANDS_FOR[w[0]!] ?? w[0]!}])${parts.join("")}(?![\\p{L}\\p{N}])`, "gu");
   });
 }

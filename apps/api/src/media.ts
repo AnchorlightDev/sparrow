@@ -132,6 +132,7 @@ function blankPictureNotes(b: Buffer): Buffer {
     const version = b[places.at]!, sizes = read(2);
     const [offsetSize, lengthSize, baseSize, indexSize] = [sizes >> 12, (sizes >> 8) & 15, (sizes >> 4) & 15, version ? sizes & 15 : 0];
     if ([offsetSize, lengthSize, baseSize, indexSize].some((n) => ![0, 4, 8].includes(n))) return b;
+    if (!lengthSize) return b; // nothing to blank, and parts that take up no room could be counted for ever
     for (let items = read(version < 2 ? 2 : 4); items > 0; items--) {
       const id = read(version < 2 ? 2 : 4), inIdat = version > 0 && (read(2) & 15) === 1, elsewhere = read(2);
       const base = read(baseSize), start = inIdat ? here?.at ?? b.length : 0, end = inIdat ? here?.end ?? 0 : b.length;

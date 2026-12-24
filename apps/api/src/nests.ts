@@ -67,16 +67,22 @@ async function nestLimit(who: string, from: Reader = db): Promise<"premium" | "f
 }
 
 // Hand a nest to one of its members. The previous owner stays on as an admin.
-export async function giveNest(ws: Nest, to: string): Promise<string | null> {
+// People could collect free nests by passing them around, so only the Aviary goes past the limit.
+export async function giveNest(ws: Nest, to: string, pastLimit = false): Promise<string | null> {
   const access = await accessTo(to, ws.id);
   if (!access || access.banned) return "that person is not in this nest";
   const [account] = await db.select({ banned: users.banned }).from(users).where(eq(users.id, to));
   if (account?.banned) return "that account is suspended";
-  await db.transaction(async (tx) => {
+  const full = await db.transaction(async (tx) => {
+    // Counted while holding their account, as when starting a nest, so two at once cannot both fit.
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, to)).for("update");
+    if (!pastLimit && await nestLimit(to, tx)) return true;
     await tx.update(memberships).set({ role: "admin", mutedUntil: null }).where(and(eq(memberships.workspaceId, ws.id), eq(memberships.userId, to)));
     if (ws.ownerId) await tx.update(memberships).set({ role: "admin" }).where(and(eq(memberships.workspaceId, ws.id), eq(memberships.userId, ws.ownerId)));
     await tx.update(workspaces).set({ ownerId: to }).where(eq(workspaces.id, ws.id));
+    return false;
   });
+  if (full) return "they cannot own another nest without Songbird, or already own the most allowed";
   await publish({ type: "nest", nestId: ws.id });
   return null;
 }
@@ -209,8 +215,6 @@ export function registerNests(app: FastifyInstance): void {
     if (!ws) return reply;
     if (!accessOf(req).owner) return reply.code(403).send({ error: "only the owner can hand over a nest" });
     const to = String(body(req).userId ?? "");
-    // Otherwise people could collect free nests by passing them around. Keepers can still do it from the Aviary.
-    if (UUID.test(to) && await nestLimit(to)) return reply.code(400).send({ error: "they cannot own another nest without Songbird, or already own the most allowed" });
     const problem = UUID.test(to) ? await giveNest(ws, to) : "choose who to hand it to";
     if (problem) return reply.code(400).send({ error: problem });
     await audit(req, "nest.owner", ws.name);
