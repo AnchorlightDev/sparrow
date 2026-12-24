@@ -301,6 +301,8 @@ export const events = pgTable("events", {
   place: text("place"),
   startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
   endsAt: timestamp("ends_at", { withTimezone: true }),
+  repeats: text("repeats"), // an EventRepeat. Only on the latest one: it is handed on to the next
+  timezone: text("timezone"), // whose clock a repeating event keeps to
   createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
   cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
   remindedAt: timestamp("reminded_at", { withTimezone: true }),

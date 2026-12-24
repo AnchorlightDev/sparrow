@@ -255,6 +255,8 @@ const statements = [
     reminded_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now()
   )`,
+  `ALTER TABLE events ADD COLUMN IF NOT EXISTS repeats text`,
+  `ALTER TABLE events ADD COLUMN IF NOT EXISTS timezone text`,
   `CREATE INDEX IF NOT EXISTS events_nest ON events (workspace_id, starts_at)`,
   `CREATE TABLE IF NOT EXISTS event_replies (
     event_id uuid NOT NULL REFERENCES events(id) ON DELETE CASCADE,

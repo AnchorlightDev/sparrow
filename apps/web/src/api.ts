@@ -1,4 +1,4 @@
-import type { Attachment, AutoMod, ChatMessage, EmojiKind, EventAnswer, NestEmoji, NestEvent, NotifyLevel, SystemList } from "@sparrow/shared";
+import type { Attachment, AutoMod, ChatMessage, EmojiKind, EventAnswer, EventRepeat, NestEmoji, NestEvent, NotifyLevel, SystemList } from "@sparrow/shared";
 
 function resolveApi(): string {
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
@@ -323,10 +323,10 @@ export function setBanner(token: string, attachmentId: string | null): Promise<{
 }
 
 // ---------- events ----------
-export interface EventFields { title: string; place: string; description: string; startsAt: string | null; endsAt: string | null; }
+export interface EventFields { title: string; place: string; description: string; startsAt: string | null; endsAt: string | null; repeats: EventRepeat | null; timezone: string; }
 export async function listEvents(token: string): Promise<NestEvent[]> { return (await request<{ events: NestEvent[] }>("/events", { token })).events; }
 export function saveEvent(token: string, id: string | null, fields: EventFields): Promise<unknown> { return request(id ? `/events/${id}` : "/events", { method: id ? "PATCH" : "POST", body: fields, token }); }
-export function cancelEvent(token: string, id: string): Promise<unknown> { return request(`/events/${id}/cancel`, { method: "POST", token }); }
+export function cancelEvent(token: string, id: string, all: boolean): Promise<unknown> { return request(`/events/${id}/cancel`, { method: "POST", body: { all }, token }); }
 export function answerEvent(token: string, id: string, answer: EventAnswer | null): Promise<unknown> { return request(`/events/${id}/reply`, { method: "PUT", body: { answer }, token }); }
 
 // ---------- emojis and stickers ----------

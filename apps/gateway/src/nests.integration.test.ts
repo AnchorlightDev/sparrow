@@ -542,6 +542,46 @@ async function login(who: string) {
       expect((await list()).map((x: any) => x.id)).toEqual([later]);
       expect((await answer("bob", soon, "going")).json.error).toMatch(/over/);
     });
+    it("repeats, one date at a time", async () => {
+      const { repeatEvents } = await import("../../api/src/events.js");
+      const week = { title: "Sunday service", startsAt: at(600), endsAt: at(660), repeats: "weekly", timezone: "Australia/Sydney" };
+      const mine = async () => (await list()).filter((x: any) => x.title === "Sunday service");
+      expect((await make("ada", { ...week, repeats: "hourly" })).json.error).toMatch(/how often/);
+      expect((await make("ada", { ...week, timezone: "Mars/Base" })).json.error).toMatch(/time zone/);
+      expect((await make("ada", { ...week, endsAt: at(600 + 8 * 1440) })).json.error).toMatch(/before the next one/);
+      const first = (await make("ada", week)).json.id;
+      await answer("bob", first, "going");
+      expect(await repeatEvents()).toBe(0); // not until it is over
+      expect(await mine()).toMatchObject([{ repeats: "weekly", timezone: "Australia/Sydney" }]);
+
+      // Two copies of the API at once still add only one, a week on, with nobody's answer yet.
+      const began = new Date(Date.now() - 2 * 3_600_000);
+      await m.db.update(m.events).set({ startsAt: began, endsAt: new Date(began.getTime() + 3_600_000), remindedAt: began }).where(eq(m.events.id, first));
+      expect((await Promise.all([repeatEvents(), repeatEvents()])).reduce((a, b) => a + b)).toBe(1);
+      const [second, ...more] = await mine();
+      expect(more).toEqual([]);
+      expect(second).toMatchObject({ repeats: "weekly", place: "https://example.com", going: [], createdBy: "ada" });
+      expect(Math.abs(Date.parse(second.startsAt) - began.getTime() - 7 * 86_400_000)).toBeLessThanOrEqual(3_600_000); // an hour either way if the clocks change
+      expect(Date.parse(second.endsAt) - Date.parse(second.startsAt)).toBe(3_600_000);
+      // A window left open on the old one cannot start a second run of them.
+      expect((await call("PATCH", `/events/${first}`, "ada", { ...week, startsAt: began.toISOString() }, id.nest)).json.error).toMatch(/over/);
+
+      // An app from before repeating leaves it repeating, and rewording from elsewhere keeps its clock.
+      const same = { title: "Sunday service", startsAt: second.startsAt, endsAt: second.endsAt };
+      expect((await call("PATCH", `/events/${second.id}`, "ada", same, id.nest)).status).toBe(200);
+      expect((await call("PATCH", `/events/${second.id}`, "ada", { ...same, repeats: "weekly", timezone: "Europe/London" }, id.nest)).status).toBe(200);
+      expect(await mine()).toMatchObject([{ repeats: "weekly", timezone: "Australia/Sydney" }]);
+
+      // Cancelling one leaves the news up and adds the next. Cancelling all stops it.
+      expect((await call("POST", `/events/${second.id}/cancel`, "ada", { all: false }, id.nest)).status).toBe(200);
+      const [off, third] = await mine();
+      expect(off).toMatchObject({ id: second.id, cancelled: true, repeats: null });
+      expect(third).toMatchObject({ cancelled: false, repeats: "weekly" });
+      expect((await call("POST", `/events/${third.id}/cancel`, "bob", { all: true }, id.nest)).status).toBe(403);
+      expect((await call("POST", `/events/${third.id}/cancel`, "ada", { all: true }, id.nest)).status).toBe(200);
+      expect(await repeatEvents()).toBe(0);
+      expect((await mine()).map((x: any) => x.cancelled)).toEqual([true, true]);
+    });
   });
 
   describe("polls", () => {

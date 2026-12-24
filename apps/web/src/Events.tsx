@@ -1,8 +1,9 @@
 // What is coming up in a nest.
 import { useState } from "react";
-import type { EventAnswer, NestEvent } from "@sparrow/shared";
+import { repeatChoices, repeatText, type EventAnswer, type EventRepeat, type NestEvent } from "@sparrow/shared";
 import { answerEvent, cancelEvent, saveEvent } from "./api";
 import { Modal, errorText } from "./Panels";
+import { deviceZone } from "./timezones";
 import { inlineRender, renderRich } from "./ui";
 
 const ANSWERS: [EventAnswer, string][] = [["going", "Going"], ["interested", "Interested"], ["not_going", "Not going"]];
@@ -43,6 +44,7 @@ export function EventsDialog({ token, list, canManage, nameOf, onChanged, onClos
           <li key={e.id} className={e.cancelled ? "cancelled" : ""}>
             <p className="event-when">{whenText(e.startsAt, e.endsAt)}{!e.cancelled && Date.parse(e.startsAt) <= Date.now() && <span className="note">on now</span>}</p>
             <h4>{e.title}</h4>
+            {e.repeats && <p className="muted small">{repeatText(e.repeats, e.startsAt, e.timezone ?? deviceZone())}</p>}
             {e.cancelled ? <p className="error small">This event was cancelled.</p> : <>
               {e.place && <p>{inlineRender(e.place, null)}</p>}
               {e.description && <div className="event-about">{renderRich(e.description, null)}</div>}
@@ -51,7 +53,8 @@ export function EventsDialog({ token, list, canManage, nameOf, onChanged, onClos
               </div>
               {e.going.length > 0 && <p className="muted small">{e.going.length} going: <Names ids={e.going} nameOf={nameOf} /></p>}
               {e.interested.length > 0 && <p className="muted small">{e.interested.length} interested: <Names ids={e.interested} nameOf={nameOf} /></p>}
-              {canManage && <p className="event-manage"><button className="link small" onClick={() => setEditing(e)}>Edit</button><button className="link small danger" disabled={busy} onClick={() => { if (window.confirm(`Cancel ${e.title}? This cannot be undone.`)) void run(() => cancelEvent(token, e.id)); }}>Cancel event</button></p>}
+              {canManage && <p className="event-manage"><button className="link small" onClick={() => setEditing(e)}>Edit</button><button className="link small danger" disabled={busy} onClick={() => { if (window.confirm(e.repeats ? `Cancel ${e.title} on this date only? The next one still goes ahead. This cannot be undone.` : `Cancel ${e.title}? This cannot be undone.`)) void run(() => cancelEvent(token, e.id, false)); }}>{e.repeats ? "Cancel this one" : "Cancel event"}</button>
+                {e.repeats && <button className="link small danger" disabled={busy} onClick={() => { if (window.confirm(`Cancel ${e.title} for good, this one and every one after it? This cannot be undone.`)) void run(() => cancelEvent(token, e.id, true)); }}>Cancel all</button>}</p>}
             </>}
           </li>
         ))}</ul>
@@ -62,7 +65,16 @@ export function EventsDialog({ token, list, canManage, nameOf, onChanged, onClos
 }
 
 function EventForm({ token, event, onSaved, onBack, onClose }: { token: string; event: NestEvent | null; onSaved: () => void; onBack: () => void; onClose: () => void }) {
-  const [f, setF] = useState({ title: event?.title ?? "", startsAt: boxTime(event?.startsAt ?? null), endsAt: boxTime(event?.endsAt ?? null), place: event?.place ?? "", description: event?.description ?? "" });
+  const [f, setF] = useState({ title: event?.title ?? "", startsAt: boxTime(event?.startsAt ?? null), endsAt: boxTime(event?.endsAt ?? null), place: event?.place ?? "", description: event?.description ?? "", repeats: (event?.repeats ?? "") as EventRepeat | "" });
+  const zone = deviceZone(), starts = new Date(f.startsAt), dated = !Number.isNaN(starts.getTime());
+  const choices: EventRepeat[] = dated ? repeatChoices(starts, zone) : ["weekly", "fortnightly"];
+  if (f.repeats && !choices.includes(f.repeats)) choices.push(f.repeats);
+  // Moving it keeps its length, and can turn, say, a fourth Sunday into a last one.
+  function moveTo(startsAt: string) {
+    const d = new Date(startsAt), can = Number.isNaN(d.getTime()) ? null : repeatChoices(d, zone);
+    const length = new Date(f.endsAt).getTime() - starts.getTime();
+    set({ startsAt, ...(can && length > 0 ? { endsAt: boxTime(new Date(d.getTime() + length).toISOString()) } : {}), ...(can && f.repeats && !can.includes(f.repeats) ? { repeats: f.repeats === "monthly_last" ? "monthly_weekday" : "monthly_last" } : {}) });
+  }
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const set = (more: Partial<typeof f>) => { setF((was) => ({ ...was, ...more })); setErr(""); };
@@ -70,15 +82,20 @@ function EventForm({ token, event, onSaved, onBack, onClose }: { token: string; 
   const time = (box: string, was: string | null | undefined) => (was && box === boxTime(was) ? was : toIso(box));
   async function save() {
     setBusy(true); setErr("");
-    try { await saveEvent(token, event?.id ?? null, { title: f.title, place: f.place, description: f.description, startsAt: time(f.startsAt, event?.startsAt), endsAt: time(f.endsAt, event?.endsAt) }); onSaved(); }
+    try { await saveEvent(token, event?.id ?? null, { title: f.title, place: f.place, description: f.description, startsAt: time(f.startsAt, event?.startsAt), endsAt: time(f.endsAt, event?.endsAt), repeats: f.repeats || null, timezone: zone }); onSaved(); }
     catch (e) { setErr(errorText(e, "Could not save the event")); setBusy(false); }
   }
   return (
     <Modal title={event ? "Edit event" : "New event"} onClose={onClose}>
       <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <label className="field"><span>Name</span><input className="input" autoFocus required maxLength={100} value={f.title} onChange={(e) => set({ title: e.target.value })} /></label>
-        <label className="field"><span>Starts</span><input className="input" type="datetime-local" required value={f.startsAt} onChange={(e) => set({ startsAt: e.target.value })} /></label>
+        <label className="field"><span>Starts</span><input className="input" type="datetime-local" required value={f.startsAt} onChange={(e) => moveTo(e.target.value)} /></label>
         <label className="field"><span>Ends (optional)</span><input className="input" type="datetime-local" min={f.startsAt} value={f.endsAt} onChange={(e) => set({ endsAt: e.target.value })} /></label>
+        <label className="field"><span>Repeats</span><select className="input" value={f.repeats} onChange={(e) => set({ repeats: e.target.value as EventRepeat | "" })}>
+          <option value="">Does not repeat</option>
+          {choices.map((c) => <option key={c} value={c}>{repeatText(c, dated ? starts : new Date(), zone)}</option>)}
+        </select></label>
+        {f.repeats && <p className="muted small">The next one appears once this one is over, and people answer each one. {f.repeats === "monthly_date" && dated && starts.getDate() > 28 && "Months without that date are skipped. "}{event?.repeats && "Changes here apply to this one and every one after it."}</p>}
         <label className="field"><span>Where: a place, channel or link (optional)</span><input className="input" maxLength={200} value={f.place} onChange={(e) => set({ place: e.target.value })} /></label>
         <label className="field"><span>About (optional)</span><textarea className="input bio-input" maxLength={1000} rows={4} value={f.description} onChange={(e) => set({ description: e.target.value })} /></label>
         <p className="muted small">Times are in your time zone, and everyone sees them in theirs. Anyone who answers Going or Interested is reminded 15 minutes before, if they have Sparrow open.</p>
