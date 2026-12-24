@@ -49,6 +49,49 @@ describe("uploads", () => {
     const heic = Buffer.concat([box("ftyp", t("heic")), box("meta", t("picture")), box("mdat", t("x"))]);
     expect(stripMetadata(heic)).toEqual(heic);
   });
+  describe("iPhone photos", () => {
+    const u = (n: number, bytes: number) => { const b = Buffer.alloc(bytes); b.writeUIntBE(n, 0, bytes); return b; };
+    const box = (type: string, ...body: Buffer[]) => { const b = Buffer.concat(body); return Buffer.concat([u(b.length + 8, 4), Buffer.from(type), b]); };
+    const full = (version: number) => Buffer.from([version, 0, 0, 0]);
+    type Part = { id: number; type: string; body: string; idat?: boolean };
+    // Builds one the way phones do: the list first, then the bytes it points at.
+    const photo = (parts: Part[], v: 0 | 1 | 2, length = (p: Part) => p.body.length) => {
+      const wide = v === 2 ? 4 : 2, start = box("ftyp", Buffer.from("heic"), u(0, 4), Buffer.from("mif1heic"));
+      const near = parts.filter((p) => p.idat), far = parts.filter((p) => !p.idat);
+      const at = (p: Part, from: number) => { const all = p.idat ? near : far; return from + all.slice(0, all.indexOf(p)).reduce((n, x) => n + x.body.length, 0); };
+      const meta = (data: number) => box("meta", full(0), box("hdlr", full(0), Buffer.from("pict")),
+        box("iinf", full(0), u(parts.length, 2), ...parts.map((p) => box("infe", full(v === 2 ? 3 : 2), u(p.id, wide), u(0, 2), Buffer.from(p.type + "\0")))),
+        box("iloc", full(v), Buffer.from([0x44, 0]), u(parts.length, wide), ...parts.map((p) => Buffer.concat([u(p.id, wide), v ? u(p.idat ? 1 : 0, 2) : Buffer.alloc(0), u(0, 2), u(1, 2), u(at(p, p.idat ? 0 : data), 4), u(length(p), 4)]))),
+        box("idat", Buffer.from(near.map((p) => p.body).join(""))));
+      return Buffer.concat([start, meta(start.length + meta(0).length + 8), box("mdat", Buffer.from(far.map((p) => p.body).join("")))]);
+    };
+    const parts: Part[] = [{ id: 1, type: "hvc1", body: "first tile" }, { id: 9, type: "Exif", body: "GPS -33.8 151.2" }, { id: 2, type: "hvc1", body: "second tile" }, { id: 10, type: "mime", body: "<x:xmpmeta GPS>" }];
+    const blank = (p: Part): Part => (["Exif", "mime"].includes(p.type) ? { ...p, body: "\0".repeat(p.body.length) } : p);
+
+    it("blanks the place and leaves every part of the picture where it was", () => {
+      for (const v of [0, 1, 2] as const) {
+        const out = stripMetadata(photo(parts, v));
+        expect(out.includes("GPS")).toBe(false);
+        expect(out).toEqual(photo(parts.map(blank), v));
+      }
+      const near = parts.map((p) => ({ ...p, idat: p.type !== "hvc1" }));
+      expect(stripMetadata(photo(near, 1))).toEqual(photo(near.map(blank), 1));
+    });
+    it("copes with broken ones", () => {
+      const good = photo(parts, 1);
+      for (let n = 0; n < good.length; n++) expect(stripMetadata(good.subarray(0, n)).length).toBe(n);
+      for (let n = 0; n < good.length; n++) { const bad = Buffer.from(good); bad[n] = 0xff; expect(stripMetadata(bad).length).toBe(good.length); }
+      // A list that claims a part runs past the end of the file.
+      expect(stripMetadata(photo(parts, 1, () => 5000))).toEqual(photo(parts, 1, () => 5000));
+    });
+    it("does not spend long on one built to waste time", () => {
+      const item = Buffer.concat([u(1, 2), u(0, 2), u(0, 2), u(1, 2), u(0, 4), u(20_000_000, 4)]);
+      const evil = Buffer.concat([box("ftyp", Buffer.from("heic")), box("meta", full(0), box("iinf", full(0), u(1, 2), box("infe", full(2), u(1, 2), u(0, 2), Buffer.from("Exif\0"))), box("iloc", full(1), Buffer.from([0x44, 0]), u(60_000, 2), ...Array<Buffer>(60_000).fill(item))), box("mdat", Buffer.alloc(20_000_000))]);
+      const began = Date.now();
+      expect(stripMetadata(evil).length).toBe(evil.length);
+      expect(Date.now() - began).toBeLessThan(2000);
+    });
+  });
   it("makes filenames safe", () => {
     expect(cleanFilename("../../etc/passwd")).toBe(".._.._etc_passwd");
     expect(cleanFilename("photo\u202Egpj.exe")).toBe("photogpj.exe");

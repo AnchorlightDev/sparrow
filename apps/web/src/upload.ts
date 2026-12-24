@@ -1,28 +1,43 @@
 import { EMOJI_MAX_BYTES, MAX_UPLOAD_BYTES, type Attachment, type EmojiKind } from "@sparrow/shared";
 import { uploadFile } from "./api";
 
+// iPhones refuse to draw anything bigger than this, in dots.
+const MAX_CANVAS = 16_777_216;
+
 // Photos carry their rotation in the same metadata as their location, and the
-// server removes both. Redrawing JPEGs first bakes the rotation in.
+// server removes both. Redrawing JPEGs first bakes the rotation in. iPhone photos
+// (HEIC) are redrawn as JPEGs too where the browser can read them, which is mostly
+// on Apple devices, because most others could not show them.
 export async function prepareAndUpload(token: string, file: File): Promise<Attachment> {
-  let blob: Blob = file;
+  let blob: Blob = file, name = file.name || "file";
   let dims: { width: number; height: number } | undefined;
   if (file.type.startsWith("image/")) {
     try {
       const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
       dims = { width: bmp.width, height: bmp.height };
-      if (file.type === "image/jpeg") {
+      const heic = isHeic(file.type);
+      if (heic || file.type === "image/jpeg") {
+        const scale = heic ? Math.min(1, Math.sqrt(MAX_CANVAS / (bmp.width * bmp.height))) : 1;
         const canvas = document.createElement("canvas");
-        canvas.width = bmp.width; canvas.height = bmp.height;
-        canvas.getContext("2d")!.drawImage(bmp, 0, 0);
-        blob = (await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/jpeg", 0.92))) ?? file;
+        canvas.width = Math.floor(bmp.width * scale); canvas.height = Math.floor(bmp.height * scale);
+        canvas.getContext("2d")!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+        const drawn = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/jpeg", 0.92));
+        if (drawn) {
+          blob = drawn;
+          dims = { width: canvas.width, height: canvas.height };
+          if (heic) name = asJpegName(name);
+        }
       }
       bmp.close();
     } catch { /* not decodable here: send it as it is */ }
   }
   if (!blob.size) throw new Error("that file is empty");
   if (blob.size > MAX_UPLOAD_BYTES) throw new Error("files can be up to 25 MB");
-  return uploadFile(token, blob, file.name || "file", dims);
+  return uploadFile(token, blob, name, dims);
 }
+
+export const isHeic = (type: string) => /^image\/hei[cf]$/.test(type);
+export const asJpegName = (name: string) => name.replace(/\.hei[cf]$/i, "") + ".jpg";
 
 // Emojis and stickers: made small with nothing cut off. Moving pictures are left
 // alone, because redrawing one would keep only its first frame.

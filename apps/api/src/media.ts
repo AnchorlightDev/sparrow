@@ -92,13 +92,70 @@ function blankVideoNotes(b: Buffer): Buffer {
   return out;
 }
 
+// HEIC (iPhone photos) and AVIF: "meta" lists every part of the file, and where its
+// bytes are. EXIF and XMP are parts like any other, so blank their bytes and leave
+// everything else exactly where the list says it is.
+function blankPictureNotes(b: Buffer): Buffer {
+  const out = Buffer.from(b);
+  const boxes = (from: number, to: number) => {
+    const found: { type: string; at: number; end: number }[] = [];
+    for (let i = from; i + 8 <= to;) {
+      let size = b.readUInt32BE(i), head = 8;
+      if (size === 1 && i + 16 <= to) { size = Number(b.readBigUInt64BE(i + 8)); head = 16; } else if (size === 0) size = to - i;
+      if (size < head || i + size > to) break;
+      found.push({ type: ascii(b, i + 4, i + 8), at: i + head, end: i + size });
+      i += size;
+    }
+    return found;
+  };
+  let left = b.length; // real parts never overlap, so a file that asks for more than this is a trick
+  const meta = boxes(0, b.length).find((x) => x.type === "meta");
+  if (!meta) return b;
+  const inside = boxes(meta.at + 4, meta.end), box = (type: string) => inside.find((x) => x.type === type);
+  const names = box("iinf"), places = box("iloc"), here = box("idat");
+  if (!names || !places) return b;
+  try {
+    const notes = new Set<number>();
+    for (const x of boxes(names.at + (b[names.at] === 0 ? 6 : 8), names.end)) {
+      const version = b[x.at]!, wide = version === 3 ? 4 : 2;
+      if (x.type !== "infe" || version < 2) continue;
+      const type = ascii(b, x.at + 6 + wide, x.at + 10 + wide);
+      if (type === "Exif" || type === "mime") notes.add(b.readUIntBE(x.at + 4, wide));
+    }
+    let i = places.at + 4;
+    const read = (bytes: number) => {
+      if (i + bytes > places.end) throw new RangeError("cut short");
+      const n = bytes === 8 ? Number(b.readBigUInt64BE(i)) : bytes ? b.readUIntBE(i, bytes) : 0;
+      i += bytes;
+      return n;
+    };
+    const version = b[places.at]!, sizes = read(2);
+    const [offsetSize, lengthSize, baseSize, indexSize] = [sizes >> 12, (sizes >> 8) & 15, (sizes >> 4) & 15, version ? sizes & 15 : 0];
+    if ([offsetSize, lengthSize, baseSize, indexSize].some((n) => ![0, 4, 8].includes(n))) return b;
+    for (let items = read(version < 2 ? 2 : 4); items > 0; items--) {
+      const id = read(version < 2 ? 2 : 4), inIdat = version > 0 && (read(2) & 15) === 1, elsewhere = read(2);
+      const base = read(baseSize), start = inIdat ? here?.at ?? b.length : 0, end = inIdat ? here?.end ?? 0 : b.length;
+      for (let parts = read(2); parts > 0; parts--) {
+        read(indexSize);
+        const from = start + base + read(offsetSize), length = read(lengthSize);
+        if (!notes.has(id) || elsewhere || !length || from + length > end) continue;
+        if ((left -= length) < 0) return b;
+        out.fill(0, from, from + length);
+      }
+    }
+  } catch (err) {
+    if (!(err instanceof RangeError)) throw err; // malformed: what was found so far is still blanked
+  }
+  return out;
+}
+
 // Take out where and how a picture or video was made, keeping the picture itself.
 export function stripMetadata(b: Buffer): Buffer {
   const mime = sniffMime(b);
   if (mime === "image/jpeg") return stripJpegMetadata(b);
   if (mime === "image/png") return stripPng(b);
   if (mime === "image/webp") return stripWebp(b);
-  return ascii(b, 4, 8) === "ftyp" ? blankVideoNotes(b) : b;
+  return ascii(b, 4, 8) === "ftyp" ? blankPictureNotes(blankVideoNotes(b)) : b;
 }
 
 export function cleanFilename(name: string): string {

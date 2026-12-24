@@ -37,6 +37,7 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 - Buttons, text boxes, dropdowns, tick boxes and switches share one new look, with bigger buttons on phones. The main thing to do in each window now stands out, and Close and Cancel are easier to press.
 - Menus, windows and pop-ups open and close smoothly, and the menu for a message has bigger buttons on phones. Devices set to reduce motion skip this.
 - Your time zone is only on your profile if you turn it on, and turning it off removes it from Sparrow. Before, saving your profile added the one your device uses.
+- iPhone photos (HEIC) have their location and other hidden details removed, like other photos. When sent from an iPhone they become ordinary pictures that everyone can see, instead of files to download.
 - Deleted messages are removed from the server for good after 30 days, unless a report about one is still open. Before, they were hidden but kept.
 - The Privacy Policy explains how long deleted messages and reports are kept, and how to download your data or delete your account yourself.
 - Premium is now called Songbird.
