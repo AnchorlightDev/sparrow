@@ -618,7 +618,7 @@ function AdminPanel({ token, perms, owner, start, onClose }: { token: string; pe
                   {r.messageContent && <p className="quote">{r.messageContent}</p>}
                 </div>
                 <div className="admin-actions">
-                  {can("mute_members") && r.reportedUserId && <button className="button sm" onClick={() => warn(r.reportedUserId!, r.reportedName ?? "this member")}>Warn</button>}
+                  {can("mute_members") && r.reportedUserId && <button className="ghost" onClick={() => warn(r.reportedUserId!, r.reportedName ?? "this member")}>Warn</button>}
                   <button className="button sm" onClick={() => resolve(r.id)}>Resolve</button>
                 </div>
               </li>
@@ -636,7 +636,7 @@ function AdminPanel({ token, perms, owner, start, onClose }: { token: string; pe
                 </div>
                 <div className="admin-actions">
                   <button className="button sm" onClick={() => void answer(r, "approve")}>Let in</button>
-                  <button className="button sm danger" onClick={() => void answer(r, "decline")}>Turn down</button>
+                  <button className="ghost danger" onClick={() => void answer(r, "decline")}>Turn down</button>
                 </div>
               </li>
             ))}
@@ -658,14 +658,14 @@ function AdminPanel({ token, perms, owner, start, onClose }: { token: string; pe
                 </div>
                 {!m.owner && (m.role !== "admin" || owner) && (
                   <div className="admin-actions">
-                    {can("mute_members") && !m.banned && <button className="button sm" onClick={() => warn(m.id, m.username ?? m.displayName)}>Warn</button>}
+                    {can("mute_members") && !m.banned && <button className="ghost" onClick={() => warn(m.id, m.username ?? m.displayName)}>Warn</button>}
                     {can("mute_members") && (muted(m)
-                      ? <button className="button sm" onClick={() => unmute(m)}>Unmute</button>
-                      : <button className="button sm" onClick={() => mute(m)}>Mute</button>)}
-                    {can("ban_members") && !m.banned && <button className="button sm" onClick={() => remove(m)}>Remove</button>}
+                      ? <button className="ghost" onClick={() => unmute(m)}>Unmute</button>
+                      : <button className="ghost" onClick={() => mute(m)}>Mute</button>)}
+                    {can("ban_members") && !m.banned && <button className="ghost" onClick={() => remove(m)}>Remove</button>}
                     {can("ban_members") && (m.banned
-                      ? <button className="button sm" onClick={() => unban(m)}>Unban</button>
-                      : <button className="button sm danger" onClick={() => ban(m)}>Ban</button>)}
+                      ? <button className="ghost" onClick={() => unban(m)}>Unban</button>
+                      : <button className="ghost danger" onClick={() => ban(m)}>Ban</button>)}
                     {can("manage_roles") && (
                       <select className="input role-select" value={m.role} onChange={(e) => setRole(m, e.target.value)}>
                         {roles.map((r) => <option key={r.id} value={r.name}>{r.label}</option>)}
@@ -689,7 +689,7 @@ function AdminPanel({ token, perms, owner, start, onClose }: { token: string; pe
                 <li key={r.id}>
                   <span className="role-chip"><span className="role-dot" style={{ background: r.color ?? "#555" }} />{r.label}</span>
                   <span className="muted small">rank {r.rank} · {r.permissions.includes("administrator") ? "all permissions" : `${r.permissions.length} permission${r.permissions.length === 1 ? "" : "s"}`}{r.isSystem ? " · built-in" : ""}</span>
-                  <button className="button sm" onClick={() => setEditingRole({ id: r.id, label: r.label, color: r.color ?? "#B5CF72", rank: r.rank, permissions: r.permissions, isSystem: r.isSystem })}>Edit</button>
+                  <button className="ghost" onClick={() => setEditingRole({ id: r.id, label: r.label, color: r.color ?? "#B5CF72", rank: r.rank, permissions: r.permissions, isSystem: r.isSystem })}>Edit</button>
                 </li>
               ))}
             </ul>
@@ -2144,14 +2144,14 @@ export function App() {
               <span>Display name</span>
               <div className="inline">
                 <input className="input" maxLength={MAX_DISPLAY_NAME} value={sDisplay} onChange={(e) => setSDisplay(e.target.value)} />
-                <button className="button" onClick={saveDisplay}>Save</button>
+                <button className="button" disabled={!sDisplay.trim() || sDisplay.trim() === user?.displayName} onClick={saveDisplay}>Save</button>
               </div>
             </label>
             <label className="field">
               <span>Username</span>
               <div className="inline">
                 <input className="input" value={sUsername} onChange={(e) => setSUsername(e.target.value)} />
-                <button className="button" onClick={saveUsername}>Save</button>
+                <button className="button" disabled={!sUsername.trim() || sUsername.trim() === user?.username} onClick={saveUsername}>Save</button>
               </div>
               <p className="muted small">Changeable once every 30 days. When you change it, your old username is locked for 30 days.</p>
             </label>

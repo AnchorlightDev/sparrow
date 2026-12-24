@@ -84,7 +84,8 @@ Reviewers need a working account with two-factor put off, in a nest with a few m
 - [x] Upload key, saved in GitHub
 - [ ] First upload to Google Play, and `.well-known/assetlinks.json` (steps below)
 - [ ] iPhone project, Apple notifications, and `.well-known/apple-app-site-association`
-- [ ] Store screenshots
+- [x] Google Play pictures: five phone screenshots, the banner (Google calls it the feature graphic) and the icon, in `docs/store/google-play`. The people in them are made up
+- [ ] App Store screenshots, from the iPhone app
 - [ ] Test on a real Android phone and a real iPhone
 
 ## Putting the Android app on Google Play

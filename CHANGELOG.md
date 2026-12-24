@@ -34,6 +34,7 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 - A new look, in forest greens or on warm paper. Your nests and your picture sit in a bar along the top, channels are a list of conversations that shows the latest message in each, and your own messages are on the right.
 - On phones, that list is a screen of its own, and the back button takes you to it.
 - Your profile, status, and light or dark colours are in one menu, behind your picture. Threads, pinned messages and channel settings are in one menu too.
+- Buttons, text boxes, dropdowns, tick boxes and switches share one new look, with bigger buttons on phones. The main thing to do in each window now stands out, and Close and Cancel are easier to press.
 - Menus, windows and pop-ups open and close smoothly, and the menu for a message has bigger buttons on phones. Devices set to reduce motion skip this.
 - Your time zone is only on your profile if you turn it on, and turning it off removes it from Sparrow. Before, saving your profile added the one your device uses.
 - Deleted messages are removed from the server for good after 30 days, unless a report about one is still open. Before, they were hidden but kept.
