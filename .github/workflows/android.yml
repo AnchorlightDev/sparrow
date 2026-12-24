@@ -19,7 +19,7 @@ concurrency: android-${{ github.ref }}
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: apps/android
@@ -40,6 +40,22 @@ jobs:
           echo "ANDROID_VERSION_NAME=$(node -p "require('../web/package.json').version")" >> "$GITHUB_ENV"
       - name: Check and build
         run: gradle --no-daemon lintRelease assembleDebug
+      - name: Let the virtual phone run at full speed
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Open the app on a virtual phone
+        id: open
+        continue-on-error: true
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          working-directory: apps/android
+          script: sh open-test.sh
       # Skipped until the upload key is saved. See docs/app-stores.md.
       - name: Build and sign for Google Play
         env:
@@ -66,9 +82,14 @@ jobs:
             cp app/build/outputs/bundle/release/app-release.aab out/Sparrow-google-play.aab
             cp app/build/outputs/apk/release/app-release.apk out/Sparrow-signed.apk
           fi
+          for f in seen/*; do if [ -s "$f" ]; then cp "$f" "out/test-$(basename "$f")"; fi; done
           notes="Version $ANDROID_VERSION_NAME, build $ANDROID_VERSION_CODE, from $GITHUB_SHA. For testing only. If Sparrow-test.apk will not install over an older one, remove the older one first."
           if ! gh release view "$TAG" > /dev/null 2>&1; then
             gh release create "$TAG" --prerelease --target "$GITHUB_SHA" --title "Android test build" --notes "$notes"
           fi
           gh release upload "$TAG" out/* --clobber
           gh release edit "$TAG" --notes "$notes"
+      # Last, so the pictures and log are saved even when the app does not open.
+      - name: Did the app open?
+        if: steps.open.outcome != 'success'
+        run: exit 1
