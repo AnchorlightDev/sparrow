@@ -43,6 +43,13 @@ h1, h2, h3, h4 { font-family: var(--display); font-weight: 700; letter-spacing: 
 .section-head h2 { font-size: clamp(28px, 4vw, 40px); margin: 0 0 10px; }
 .section-head p { margin: 0; color: var(--muted); font-size: 17px; }
 
+/* film */
+.film { max-width: var(--wrap); margin: 0 auto; padding: 92px 24px 0; }
+.film video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #111814; border: 1px solid var(--border); border-radius: 18px; }
+.film video:focus-visible { outline: 2px solid var(--signal); outline-offset: 3px; }
+.film-credit { margin: 14px 0 0; text-align: center; color: var(--muted); font-size: 14px; }
+.film-credit a { text-decoration: underline; text-underline-offset: 3px; }
+
 /* features */
 .features { max-width: var(--wrap); margin: 0 auto; padding: 92px 24px; }
 .feature-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
