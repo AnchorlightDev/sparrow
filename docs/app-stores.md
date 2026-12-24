@@ -82,7 +82,7 @@ Reviewers need a working account with two-factor put off, in a nest with a few m
 - [ ] Apple developer account
 - [x] Android project, in `apps/android`, built by GitHub
 - [x] Upload key, saved in GitHub
-- [ ] First upload to Google Play, and `.well-known/assetlinks.json` (steps below)
+- [x] First upload to Google Play (build 7, internal testing, 24 December 2026), and Google's fingerprint in `.well-known/assetlinks.json`
 - [ ] iPhone project, Apple notifications, and `.well-known/apple-app-site-association`
 - [x] Google Play pictures: five phone screenshots, the banner (Google calls it the feature graphic) and the icon, in `docs/store/google-play`. The people in them are made up
 - [ ] App Store screenshots, from the iPhone app
@@ -101,7 +101,7 @@ The app is only a frame, in `apps/android`. Everything people see comes from the
 2. **Run the Android workflow again** with Re-run all jobs on its last run. The Releases page then also has `Sparrow-google-play.aab`, which is signed.
 3. **Create the app in Play Console**, and upload the `.aab` to Internal testing.
 4. **Copy Google's fingerprint** from App integrity, App signing. Google signs what people install with its own key, so this one is different from the upload key's.
-5. **Link the website to the app**: put both fingerprints in `apps/web/public/.well-known/assetlinks.json` and deploy. An app signed with any other key still works, but shows the website's address along the top, and links do not open in it by themselves. The fingerprint there now is only for test build 4 (every test build has a new key), so take it out at this step.
+5. **Link the website to the app**: put both fingerprints in `apps/web/public/.well-known/assetlinks.json` and deploy. An app signed with any other key still works, but shows the website's address along the top, and links do not open in it by themselves. Both are there now. Test builds (`Sparrow-test.apk`) have a new key each time, so they show the address.
 
    ```json
    [{
