@@ -4,7 +4,7 @@
 import type { FastifyInstance } from "fastify";
 import { and, asc, eq, gt } from "drizzle-orm";
 import {
-  db, attachments, blocks, joinRequests, channelNotify, channels, eventReplies, events, knownDevices, memberships, messageReactions, messages,
+  db, attachments, blocks, calendarLinks, joinRequests, channelNotify, channels, eventReplies, events, knownDevices, memberships, messageReactions, messages,
   pollVotes, polls, reports, sessions, users, warnings, workspaces
 } from "@sparrow/db";
 import { stickerLabel } from "@sparrow/shared";
@@ -41,6 +41,7 @@ export async function exportFor(me: string, base: string) {
 
   const blocked = await db.select({ name: users.displayName, username: users.username, at: blocks.createdAt }).from(blocks).innerJoin(users, eq(blocks.blockedId, users.id)).where(eq(blocks.userId, me)).orderBy(asc(blocks.createdAt));
   const asked = await db.select({ nest: workspaces.name, note: joinRequests.note, at: joinRequests.createdAt, declinedAt: joinRequests.declinedAt }).from(joinRequests).innerJoin(workspaces, eq(joinRequests.workspaceId, workspaces.id)).where(eq(joinRequests.userId, me)).orderBy(asc(joinRequests.createdAt));
+  const followed = await db.select({ nest: workspaces.name, madeAt: calendarLinks.createdAt, lastUsedAt: calendarLinks.lastUsedAt }).from(calendarLinks).innerJoin(workspaces, eq(calendarLinks.workspaceId, workspaces.id)).where(eq(calendarLinks.userId, me)).orderBy(asc(calendarLinks.createdAt));
   const u = user!, mine = files.filter((f) => !f.gone), byMessage = new Map<string, string[]>();
   for (const f of mine) if (f.messageId) byMessage.set(f.messageId, [...(byMessage.get(f.messageId) ?? []), f.name]);
   return {
@@ -56,7 +57,7 @@ export async function exportFor(me: string, base: string) {
     messages: sent.map(({ id, sticker, ...s }) => ({ ...s, text: s.text || stickerLabel(sticker), files: byMessage.get(id) ?? [] })),
     files: mine.map(({ id, messageId: _m, gone: _g, ...f }) => ({ ...f, link: link(id) })),
     reactions, pollVotes: votes.map((v) => ({ choice: v.options[v.option] ?? null, at: v.at })), eventReplies: replies,
-    reportsYouMade: made, requestsToJoin: asked, peopleYouBlocked: blocked, warnings: warned, signIns, rememberedDevices: devices
+    reportsYouMade: made, requestsToJoin: asked, peopleYouBlocked: blocked, warnings: warned, calendarLinks: followed, signIns, rememberedDevices: devices
   };
 }
 

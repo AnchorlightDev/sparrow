@@ -2,8 +2,8 @@ import { createServer } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import { and, eq, gt, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
-  db, client, appSettings, attachments, auditLog, blockedWords, blocks, channels, eventReplies, events, memberships, messageReactions, messages, nestEmojis, polls, pollVotes, readStates, reports, sessions as signIns, users, workspaces,
-  groupReactions, loadAccess, loadMessage, loadMessages, loadPoll, notifyPeople, peopleToNotify, threadSummary, type Access, type Notice
+  db, client, apps, appSettings, attachments, auditLog, blockedWords, blocks, channels, eventReplies, events, memberships, messageReactions, messages, nestEmojis, polls, pollVotes, readStates, reports, sessions as signIns, users, workspaces,
+  groupReactions, loadAccess, loadMessage, loadMessages, loadPoll, notifyPeople, peopleToNotify, peopleToPing, threadSummary, type Access, type Notice
 } from "@sparrow/db";
 import { tokenSecret, verifyToken } from "@sparrow/shared/token";
 import type { AutoMod, BusEvent, ClientMessage, PresenceEntry, PresenceStatus, ServerMessage, SystemList } from "@sparrow/shared";
@@ -214,10 +214,10 @@ async function tellIfUnread(people: string[], channelId: string, messageId: stri
 }
 // Send a saved message to everyone looking at the channel, and an unread nudge
 // to everyone else who is allowed to know the channel exists.
-async function deliver(channel: Channel, messageId: string, author: Session, mentioned: Set<string>, nonce?: string): Promise<void> {
+async function deliver(channel: Channel, messageId: string, author: { userId: string; socket?: WebSocket }, mentioned: Set<string>, nonce?: string): Promise<void> {
   const message = await loadMessage(messageId, SECRET);
   if (!message) return;
-  const preview = (message.content || stickerLabel(message.sticker?.name) || message.attachments?.[0]?.filename || "").slice(0, 120);
+  const preview = (message.content || message.card?.title || stickerLabel(message.sticker?.name) || message.attachments?.[0]?.filename || "").slice(0, 120);
   const wanted = await peopleToNotify(channel, author.userId, mentioned).catch((err) => { console.error("[sparrow] could not work out who to notify", err); return mentioned; });
   for (const s of sessions.values()) {
     if (!canSee(s, channel)) continue;
@@ -243,21 +243,7 @@ async function resolvePings(session: Session, channel: Channel, content: string,
   const mayPingAll = hasPerm(permsIn(session, channel), "mention_everyone");
   const everyone = found.everyone && mayPingAll;
   const here = found.here && mayPingAll;
-  const ids = new Set<string>();
-  if (everyone || here || found.usernames.length || replyAuthor) {
-    const online = new Set(here ? present().map((p) => p.entry.userId) : []);
-    const [people, access, hiddenFrom] = await Promise.all([
-      db.select({ id: users.id, username: users.username }).from(users).innerJoin(memberships, eq(memberships.userId, users.id)).where(and(eq(memberships.workspaceId, channel.workspaceId), eq(users.banned, false))),
-      loadAccess({ workspaceId: channel.workspaceId }),
-      db.select({ id: blocks.userId }).from(blocks).where(eq(blocks.blockedId, session.userId)) // people who blocked them
-    ]);
-    const by = new Map(access.map((a) => [a.userId, a]));
-    for (const u of people) {
-      const a = by.get(u.id);
-      const hit = everyone || online.has(u.id) || u.id === replyAuthor || (!!u.username && found.usernames.includes(u.username));
-      if (hit && u.id !== session.userId && !hiddenFrom.some((b) => b.id === u.id) && a?.active && canViewChannel(a, channel)) ids.add(u.id);
-    }
-  }
+  const ids = await peopleToPing(channel, session.userId, { everyone, usernames: found.usernames, person: replyAuthor, ...(here ? { online: new Set(present().map((p) => p.entry.userId)) } : {}) });
   return { ids, pingsAll: everyone || here };
 }
 
@@ -524,6 +510,13 @@ export async function onBusEvent(event: BusEvent): Promise<void> {
     case "report": return tellStaff(event.reportId);
     case "request": return tellAboutRequest(event.nestId, event.userId, event.approved);
     case "sessions": return dropEnded(event.userId);
+    case "message.posted": {
+      const channel = await channelById(event.channelId);
+      const [m] = channel ? await db.select({ content: messages.content, appId: messages.appId, pingsAll: messages.pingsAll, mentions: apps.mentions }).from(messages).innerJoin(apps, eq(messages.appId, apps.id)).where(eq(messages.id, event.messageId)) : [];
+      if (!channel || !m?.appId) return;
+      const pings = m.mentions ? await peopleToPing(channel, m.appId, { everyone: m.pingsAll, usernames: parseMentions(m.content).usernames }) : new Set<string>();
+      return deliver(channel, event.messageId, { userId: m.appId }, pings);
+    }
     case "message.removed": {
       const channel = await channelById(event.channelId);
       return channel ? toViewers(channel, { type: "message.deleted", channelId: channel.id, messageId: event.messageId }) : undefined;

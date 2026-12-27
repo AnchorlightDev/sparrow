@@ -139,10 +139,41 @@ export const channels = pgTable("channels", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
 });
 
+// Something that posts without being a person. It has no account, so it can never
+// sign in or hold a role. A removed one keeps its row, for the messages it wrote.
+export const apps = pgTable("apps", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  pictureId: uuid("picture_id").references((): AnyPgColumn => attachments.id, { onDelete: "set null" }),
+  channelId: uuid("channel_id").references((): AnyPgColumn => channels.id, { onDelete: "set null" }), // the one it posts in
+  secretHash: text("secret_hash").notNull(), // the secret itself is only shown once
+  mentions: boolean("mentions").notNull().default(false), // may notify people
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  switchedOffAt: timestamp("switched_off_at", { withTimezone: true }), // by the Aviary
+  removedAt: timestamp("removed_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+});
+
+// Someone's private link to follow a nest's events in their own calendar.
+export const calendarLinks = pgTable("calendar_links", {
+  workspaceId: uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  secretHash: text("secret_hash").notNull().unique(),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow()
+}, (t) => ({ pk: primaryKey({ columns: [t.workspaceId, t.userId] }) }));
+
 export const messages = pgTable("messages", {
   id: uuid("id").primaryKey().defaultRandom(),
   channelId: uuid("channel_id").notNull().references(() => channels.id, { onDelete: "cascade" }),
-  authorId: uuid("author_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  // Written by a person or by an app: exactly one of these is set.
+  authorId: uuid("author_id").references(() => users.id, { onDelete: "cascade" }),
+  appId: uuid("app_id").references(() => apps.id, { onDelete: "cascade" }),
+  cardTitle: text("card_title"),
+  cardLink: text("card_link"),
+  cardColour: text("card_colour"),
   content: text("content").notNull(),
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
   editedAt: timestamp("edited_at", { withTimezone: true }),

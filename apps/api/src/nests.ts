@@ -107,7 +107,7 @@ export function registerNests(app: FastifyInstance): void {
     const rows = await db.select().from(workspaces).innerJoin(memberships, eq(memberships.workspaceId, workspaces.id)).where(eq(memberships.userId, me)).orderBy(asc(memberships.joinedAt), asc(workspaces.createdAt));
     const activity = (await db.execute(sql`
       select c.workspace_id as nest, c.id, coalesce(rs.mention_count, 0)::int as mentions,
-        exists (select 1 from messages m where m.channel_id = c.id and m.deleted_at is null and not m.system and m.author_id <> ${me}
+        exists (select 1 from messages m where m.channel_id = c.id and m.deleted_at is null and not m.system and m.author_id is distinct from ${me}
           and m.created_at > coalesce(rs.last_read_at, greatest(mb.joined_at, w.read_tracking_since))) as unread
       from memberships mb join workspaces w on w.id = mb.workspace_id join channels c on c.workspace_id = w.id
       left join read_states rs on rs.channel_id = c.id and rs.user_id = mb.user_id

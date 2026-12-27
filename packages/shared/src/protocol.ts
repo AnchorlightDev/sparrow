@@ -1,3 +1,4 @@
+import type { MessageApp, MessageCard } from "./apps";
 import type { Poll, PollDraft } from "./poll";
 
 // The realtime protocol shared by the gateway and every client.
@@ -35,8 +36,10 @@ export interface ThreadSummary { id: string; name: string; count: number; }
 export interface ChatMessage {
   id: string;
   channelId: string;
-  authorId: string;
+  authorId: string; // a person, or the app when "app" is set
   authorName: string;
+  app?: MessageApp | null;
+  card?: MessageCard | null;
   content: string;
   createdAt: string; // ISO 8601
   editedAt?: string | null;
@@ -119,6 +122,7 @@ export type BusEvent =
   | { type: "channels"; nestId: string }
   | { type: "nest"; nestId: string }
   | { type: "message.removed"; channelId: string; messageId: string }
+  | { type: "message.posted"; channelId: string; messageId: string } // by an app
   | { type: "roster" }
   | { type: "settings" }
   | { type: "user"; userId: string }

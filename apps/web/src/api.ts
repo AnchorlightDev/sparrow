@@ -1,4 +1,4 @@
-import type { Attachment, AutoMod, ChatMessage, EmojiKind, EventAnswer, EventRepeat, NestEmoji, NestEvent, NotifyLevel, SystemList } from "@sparrow/shared";
+import type { Attachment, AutoMod, ChatMessage, EmojiKind, EventAnswer, EventRepeat, NestApp, NestEmoji, NestEvent, NotifyLevel, SystemList } from "@sparrow/shared";
 
 function resolveApi(): string {
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
@@ -329,6 +329,21 @@ export function saveEvent(token: string, id: string | null, fields: EventFields)
 export function cancelEvent(token: string, id: string, all: boolean): Promise<unknown> { return request(`/events/${id}/cancel`, { method: "POST", body: { all }, token }); }
 export function answerEvent(token: string, id: string, answer: EventAnswer | null): Promise<unknown> { return request(`/events/${id}/reply`, { method: "PUT", body: { answer }, token }); }
 
+// Your own link to follow a nest's events in another calendar.
+export interface CalendarLink { createdAt: string; lastUsedAt: string | null; }
+export async function getCalendarLink(token: string): Promise<CalendarLink | null> { return (await request<{ link: CalendarLink | null }>("/events/calendar", { token })).link; }
+export async function makeCalendarLink(token: string): Promise<string> { return (await request<{ url: string }>("/events/calendar", { method: "POST", token })).url; }
+export function endCalendarLink(token: string): Promise<unknown> { return request("/events/calendar", { method: "DELETE", token }); }
+
+// ---------- apps ----------
+export interface AppFields { name: string; channelId: string; mentions: boolean; attachmentId?: string | null; }
+export async function listApps(token: string): Promise<NestApp[]> { return (await request<{ apps: NestApp[] }>("/apps", { token })).apps; }
+export function addApp(token: string, body: AppFields): Promise<{ id: string; url: string }> { return request("/apps", { method: "POST", body, token }); }
+export function changeApp(token: string, id: string, body: AppFields): Promise<unknown> { return request(`/apps/${id}`, { method: "PATCH", body, token }); }
+export async function newAppLink(token: string, id: string): Promise<string> { return (await request<{ url: string }>(`/apps/${id}/new-link`, { method: "POST", token })).url; }
+export function testApp(token: string, id: string): Promise<unknown> { return request(`/apps/${id}/test`, { method: "POST", token }); }
+export function removeApp(token: string, id: string): Promise<unknown> { return request(`/apps/${id}`, { method: "DELETE", token }); }
+
 // ---------- emojis and stickers ----------
 export interface EmojiList { items: NestEmoji[]; elsewhere: (NestEmoji & { nestName: string })[]; limit: number; }
 export function listEmojis(token: string): Promise<EmojiList> { return request("/emojis", { token }); }
@@ -366,6 +381,7 @@ export interface AviaryNest { id: string; name: string; description: string | nu
 export interface AviaryNestDetail {
   emojis: NestEmoji[];
   events: NestEvent[];
+  apps: NestApp[];
   nest: AviaryNest;
   channels: { id: string; name: string; kind: string; visibility: string; parentId: string | null; messages: number }[];
   members: { id: string; displayName: string; username: string | null; appRole: string; suspended: boolean; role: string; roleLabel: string; banned: boolean; mutedUntil: string | null; joinedAt: string; avatarUrl: string | null }[];
@@ -390,6 +406,7 @@ export function aviary(token: string) {
     member: (nestId: string, id: string, action: "ban" | "unban" | "remove") => send("POST", `/nests/${nestId}/members/${id}/${action}`),
     read: (channelId: string, q: { before?: string; around?: string }) => get<HistoryPage>(`/channels/${channelId}/messages`, q as Record<string, string>),
     removeEvent: (id: string) => send("DELETE", `/events/${id}`),
+    switchApp: (id: string, on: boolean) => send("POST", `/apps/${id}/${on ? "on" : "off"}`),
     removeEmoji: (id: string) => send("DELETE", `/emojis/${id}`),
     removeMessage: (id: string) => send("DELETE", `/messages/${id}`),
     reports: async (resolved: boolean, page: number) => { const r = await get<{ reports: AviaryReport[]; more: boolean }>("/reports", { status: resolved ? "resolved" : "open", page }); return { rows: r.reports, more: r.more }; },

@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type Mut
 import type { Attachment, ChatMessage } from "@sparrow/shared";
 import { customEmojiName, messageTooLong, splitJoinMessage } from "@sparrow/shared";
 import { fileHref } from "./api";
+import { AppPicture } from "./Apps";
 import { CustomEmoji, StickerView } from "./customEmoji";
 import { EmojiPicker } from "./emoji";
 import { PollCard } from "./Polls";
@@ -144,15 +145,17 @@ export function MessageList(p: {
                     </button>
                   )}
                   {grouped ? <time className="msg-gutter" title={whenOf(m.createdAt)}>{timeOf(m.createdAt)}</time>
+                    : m.app ? <AppPicture url={m.app.pictureUrl} />
                     : <button className="avatar-btn" aria-label={`${m.authorName}'s profile`} onClick={() => p.onProfile(m.authorId)}><Avatar id={m.authorId} url={look.avatarUrl} /></button>}
                   <div className="msg-body">
                     {!grouped && (
                       <div className="msg-head">
-                        <button className="author author-link" style={roleStyle(look.color)} onClick={() => p.onProfile(m.authorId)} onContextMenu={(e) => p.onUserMenu(e, m.authorId, m.authorName)}>{m.authorName}</button>
+                        {m.app ? <><span className="author">{m.authorName}</span><span className="app-tag">App</span></> : <button className="author author-link" style={roleStyle(look.color)} onClick={() => p.onProfile(m.authorId)} onContextMenu={(e) => p.onUserMenu(e, m.authorId, m.authorName)}>{m.authorName}</button>}
                         <time className="time" title={whenOf(m.createdAt)}>{timeOf(m.createdAt)}</time>
                         {m.pinned && <span className="pin-tag">pinned</span>}
                       </div>
                     )}
+                    {m.card && <div className="card-title" style={m.card.colour ? { borderColor: m.card.colour } : undefined}>{m.card.link ? <a href={m.card.link} target="_blank" rel="noopener noreferrer nofollow">{m.card.title}</a> : m.card.title}</div>}
                     {p.editingId === m.id ? <EditBox m={m} songbird={p.songbird} onDone={p.onEditDone} />
                       : (m.content || m.editedAt) && <div className="content">{renderRich(m.content, me?.username ?? null)}{m.editedAt && <span className="edited" title={whenOf(m.editedAt)}> (edited)</span>}</div>}
                     {m.poll && <PollCard poll={m.poll} question={m.content} myId={me?.id ?? ""} nameOf={(id) => p.look(id).name ?? "Former member"} canEnd={mine || p.canManage} onVote={(o) => p.onVote(m, o)} onEnd={() => p.onEndPoll(m)} />}

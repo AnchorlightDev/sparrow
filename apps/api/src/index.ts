@@ -3,7 +3,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import { eq, and, gt, asc, desc, isNull, lt, sql } from "drizzle-orm";
 import {
-  db, users, roles, messages, workspaces, channels, memberships, usernameLocks, emailTokens, mfaRecoveryCodes, reports, blockedWords,
+  db, apps, users, roles, messages, workspaces, channels, memberships, usernameLocks, emailTokens, mfaRecoveryCodes, reports, blockedWords,
   accessTo, loadAccess, parsePerms, publish
 } from "@sparrow/db";
 import { signToken, verifyToken, fileUrl } from "@sparrow/shared/token";
@@ -25,6 +25,8 @@ import { passwordTry, resetDevices } from "./devices.js";
 import { registerWarnings } from "./warnings.js";
 import { registerPush } from "./push.js";
 import { registerBlocks } from "./blocks.js";
+import { registerApps } from "./apps.js";
+import { registerCalendar } from "./calendar.js";
 import { registerExport } from "./export.js";
 import { codeTries, emailsSent, newRecoveryCodes, registerSecurity, sendEmailCode, spendEmailCode } from "./security.js";
 import { env } from "./env.js";
@@ -410,10 +412,10 @@ app.post("/reports", { preHandler: requireVerified }, async (req, reply) => {
   let reported: string | null = reportedUserId || null, snapshot: string | null = null, workspaceId: string | null = null;
   if (messageId) {
     // Only messages the reporter can see, so a report cannot probe staff channels or other nests.
-    const [m] = await db.select({ authorId: messages.authorId, content: messages.content, stickerName: messages.stickerName, visibility: channels.visibility, viewRoles: channels.viewRoles, workspaceId: channels.workspaceId }).from(messages).innerJoin(channels, eq(messages.channelId, channels.id)).where(eq(messages.id, messageId));
+    const [m] = await db.select({ authorId: messages.authorId, content: messages.content, cardTitle: messages.cardTitle, stickerName: messages.stickerName, visibility: channels.visibility, viewRoles: channels.viewRoles, workspaceId: channels.workspaceId }).from(messages).innerJoin(channels, eq(messages.channelId, channels.id)).where(eq(messages.id, messageId));
     const access = m && await accessTo(userId(req), m.workspaceId);
     if (!m || !access?.active || !canViewChannel(access, m)) return reply.code(404).send({ error: "that message is no longer there" });
-    reported = m.authorId; snapshot = m.content || stickerLabel(m.stickerName); workspaceId = m.workspaceId;
+    reported = m.authorId; snapshot = [m.cardTitle, m.content].filter(Boolean).join("\n") || stickerLabel(m.stickerName); workspaceId = m.workspaceId;
   } else {
     const access = await loadNest(req);
     if (!access?.active || (reported && !(await accessTo(reported, access.workspaceId)))) return reply.code(404).send({ error: "that person is not in this nest" });
@@ -443,8 +445,8 @@ app.get("/admin/reports", { preHandler: requirePermission("view_reports") }, asy
       reportedName = u ? (u.username ?? u.displayName) : null;
     }
     if (r.messageId) {
-      const [m] = await db.select({ content: messages.content, stickerName: messages.stickerName, channelId: messages.channelId, deletedAt: messages.deletedAt }).from(messages).where(eq(messages.id, r.messageId));
-      if (m) { content ??= m.content || stickerLabel(m.stickerName); deleted = !!m.deletedAt; channelId = m.channelId; }
+      const [m] = await db.select({ content: messages.content, cardTitle: messages.cardTitle, stickerName: messages.stickerName, channelId: messages.channelId, deletedAt: messages.deletedAt, app: apps.name }).from(messages).leftJoin(apps, eq(messages.appId, apps.id)).where(eq(messages.id, r.messageId));
+      if (m) { content ??= m.content || m.cardTitle || stickerLabel(m.stickerName); if (m.app) reportedName = `${m.app} (an app)`; deleted = !!m.deletedAt; channelId = m.channelId; }
     }
     out.push({ id: r.id, reason: r.reason, createdAt: r.createdAt.toISOString(), reportedUserId: r.reportedUserId, reportedName, reporterName, messageId: r.messageId, messageContent: content, messageDeleted: deleted, channelId });
   }
@@ -694,6 +696,8 @@ registerCommunity(app);
 registerCategories(app);
 registerEmojis(app);
 registerEvents(app);
+registerApps(app);
+registerCalendar(app);
 registerAviary(app);
 registerWarnings(app);
 registerPush(app);

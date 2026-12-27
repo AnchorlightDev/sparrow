@@ -1,12 +1,13 @@
 // What is coming up in a nest.
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { repeatChoices, repeatText, type EventAnswer, type EventRepeat, type NestEvent } from "@sparrow/shared";
-import { answerEvent, cancelEvent, saveEvent } from "./api";
+import { answerEvent, cancelEvent, endCalendarLink, getCalendarLink, makeCalendarLink, saveEvent, type CalendarLink } from "./api";
+import { SecretLink } from "./Apps";
 import { Modal, errorText } from "./Panels";
 import { datesByDay, dayKey, monthGrid, weekStart, type EventDate } from "./calendar";
-import { googleCalendarUrl, saveCalendarFile } from "./calendarFile";
+import { followUrl, googleCalendarUrl, googleFollowUrl, saveCalendarFile } from "./calendarFile";
 import { deviceZone } from "./timezones";
-import { inlineRender, renderRich } from "./ui";
+import { inlineRender, renderRich, whenOf } from "./ui";
 
 const ANSWERS: [EventAnswer, string][] = [["going", "Going"], ["interested", "Interested"], ["not_going", "Not going"]];
 // What a date and time box needs: the reader's own time, without a zone.
@@ -67,8 +68,44 @@ export function EventsDialog({ token, list, canManage, nameOf, onChanged, onClos
       {list && view === "calendar" ? <Calendar list={list} day={day} onDay={setDay} item={item} /> : !list ? <p className="muted">Loading...</p> : !list.length ? <p className="muted">Nothing is planned yet.</p> : (
         <ul className="event-list">{list.map(item)}</ul>
       )}
+      <FollowCalendar token={token} />
       <button className="link center" onClick={onClose}>Close</button>
     </Modal>
+  );
+}
+
+// Unlike a copy, a calendar that follows the nest gets every change.
+function FollowCalendar({ token }: { token: string }) {
+  const [open, setOpen] = useState(false);
+  const [link, setLink] = useState<CalendarLink | null | undefined>(undefined);
+  const [url, setUrl] = useState("");
+  const [stamp, setStamp] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useEffect(() => { if (open) getCalendarLink(token).then(setLink, (e) => setErr(errorText(e, "Could not load your link"))); }, [open, stamp]); // eslint-disable-line react-hooks/exhaustive-deps
+  async function run(work: () => Promise<string>) {
+    setBusy(true); setErr("");
+    try { setUrl(await work()); setStamp((n) => n + 1); } catch (e) { setErr(errorText(e, "That did not work")); } finally { setBusy(false); }
+  }
+  return (
+    <details className="event-copy event-follow" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>Follow every event in your calendar</summary>
+      <p className="muted small">Your calendar app checks this link by itself, so new events, changes and cancellations turn up there. That can take a few hours, or up to a day with Google.</p>
+      {url ? <>
+        <p className="small">Add it to your calendar now, or copy it. Sparrow only shows this link once.</p>
+        <div><a className="ghost" href={followUrl(url)}>Apple or Outlook</a><a className="ghost" href={googleFollowUrl(url)} target="_blank" rel="noopener noreferrer">Google Calendar</a></div>
+        <SecretLink url={url} label="Your calendar link" />
+        <p className="muted small">Google only adds calendars on its website, so use a computer for that. After that it shows on your phone too. Keep the link to yourself: anyone who has it can see this nest's events.</p>
+      </> : link === null ? <div><button className="ghost" disabled={busy} onClick={() => void run(() => makeCalendarLink(token))}>Get my link</button></div>
+        : link ? <>
+          <p className="small">You have a link, made {whenOf(link.createdAt)}. {link.lastUsedAt ? `A calendar last checked it ${whenOf(link.lastUsedAt)}.` : "No calendar has used it yet."}</p>
+          <div>
+            <button className="ghost" disabled={busy} onClick={() => { if (window.confirm("Make a new link? Calendars using the old one stop getting changes.")) void run(() => makeCalendarLink(token)); }}>Make a new link</button>
+            <button className="ghost" disabled={busy} onClick={() => { if (window.confirm("Stop this link? Calendars using it stop getting changes.")) void run(async () => { await endCalendarLink(token); return ""; }); }}>Stop my link</button>
+          </div>
+        </> : !err && <p className="muted small">Loading...</p>}
+      {err && <p className="error small">{err}</p>}
+    </details>
   );
 }
 
@@ -118,7 +155,7 @@ function AddToCalendar({ event, startsAt, endsAt }: { event: NestEvent; startsAt
         <a className="ghost" href={googleCalendarUrl(event, startsAt, endsAt)} target="_blank" rel="noopener noreferrer">Google Calendar</a>
         <button className="ghost" onClick={() => saveCalendarFile(event, startsAt, endsAt)}>Phone or other calendar</button>
       </div>
-      <p className="muted small">{event.repeats ? "This adds this date only. " : ""}If the event changes later, your copy will not.</p>
+      <p className="muted small">{event.repeats ? "This adds this date only. " : ""}If the event changes later, your copy will not. To get changes, follow every event at the bottom of this window.</p>
     </details>
   );
 }

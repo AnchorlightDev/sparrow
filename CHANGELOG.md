@@ -6,12 +6,15 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 
 ### Added
 
+- Apps: post into a channel from GitHub, a game server or anything else that can call a web address. Staff with the new Manage apps permission add one under Apps in the nest's menu and get a secret link for it. Its messages carry an App label, and everyone in the nest can see which apps are there. Up to 10 in a nest.
+- Follow a nest's events in Google, Apple or Outlook calendars with your own private link, at the bottom of the Events window. New events, changes and cancellations turn up there by themselves. The link stops working when you leave the nest.
+- Wardens and keepers can switch an app off from the Aviary.
 - Add an event to Google Calendar, or save a file that phone and computer calendars can open. For a repeating event, each date can be added on its own.
 - Hide a picture or video when you send it. It stays covered, and is not downloaded, until someone taps it.
 
 ### Changed
 
-- The Privacy Policy says that keepers and wardens can open any channel, that each time is logged, and that keepers can see account email addresses.
+- The Privacy Policy says that keepers and wardens can open any channel, that each time is logged, and that keepers can see account email addresses. It also covers calendar apps that follow a nest's events.
 
 ### Fixed
 

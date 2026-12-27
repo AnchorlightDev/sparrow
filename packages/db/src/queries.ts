@@ -5,7 +5,7 @@ import type { Attachment, BusEvent, ChatMessage, Poll, ReactionCount, ThreadSumm
 import { BUS_CHANNEL, canViewChannel, startingLevel, stickerLabel } from "@sparrow/shared";
 import { fileUrl } from "@sparrow/shared/token";
 import { db } from "./index.js";
-import { attachments, channels, memberships, messageReactions, messages, nestEmojis, polls, pollVotes, roles, users, workspaces } from "./schema.js";
+import { apps, attachments, blocks, channels, memberships, messageReactions, messages, nestEmojis, polls, pollVotes, roles, users, workspaces } from "./schema.js";
 
 export const PAGE_SIZE = 50;
 
@@ -59,6 +59,25 @@ export async function peopleToNotify(channel: typeof channels.$inferSelect, auth
   return new Set((await loadAccess({ userIds: ids, workspaceId: channel.workspaceId })).filter((a) => a.active && canViewChannel(a, channel)).map((a) => a.userId));
 }
 
+// Who a message pings, limited to people who can open the channel and have not
+// blocked whoever wrote it. "online" is given when it was sent with @here.
+export async function peopleToPing(channel: typeof channels.$inferSelect, from: string, ping: { everyone?: boolean; online?: Set<string>; usernames: string[]; person?: string | null }): Promise<Set<string>> {
+  const ids = new Set<string>();
+  if (!ping.everyone && !ping.online?.size && !ping.usernames.length && !ping.person) return ids;
+  const [people, access, hiddenFrom] = await Promise.all([
+    db.select({ id: users.id, username: users.username }).from(users).innerJoin(memberships, eq(memberships.userId, users.id)).where(and(eq(memberships.workspaceId, channel.workspaceId), eq(users.banned, false))),
+    loadAccess({ workspaceId: channel.workspaceId }),
+    db.select({ id: blocks.userId }).from(blocks).where(eq(blocks.blockedId, from))
+  ]);
+  const by = new Map(access.map((a) => [a.userId, a])), hidden = new Set(hiddenFrom.map((b) => b.id));
+  for (const u of people) {
+    const a = by.get(u.id);
+    const hit = ping.everyone || ping.online?.has(u.id) || u.id === ping.person || (!!u.username && ping.usernames.includes(u.username));
+    if (hit && u.id !== from && !hidden.has(u.id) && a?.active && canViewChannel(a, channel)) ids.add(u.id);
+  }
+  return ids;
+}
+
 export async function publish(event: BusEvent): Promise<void> {
   // Best effort: the change itself is already saved, and clients catch up when
   // they reconnect, so a failed nudge must not fail the request.
@@ -71,8 +90,13 @@ export function toAttachment(a: AttachmentRow, secret: string): Attachment {
   return { id: a.id, filename: a.filename, mime: a.mime, size: a.size, width: a.width, height: a.height, url: fileUrl(a.id, secret), hidden: a.hidden };
 }
 
+// Who wrote a message, a person or an app, for queries that join both tables.
+export const writerId = sql<string>`coalesce(${messages.authorId}, ${messages.appId})`;
+export const writerName = sql<string>`coalesce(${users.displayName}, ${apps.name})`;
+
 const messageColumns = {
   id: messages.id, channelId: messages.channelId, authorId: messages.authorId, content: messages.content,
+  appId: messages.appId, appName: apps.name, appPicture: apps.pictureId, appMentions: apps.mentions, cardTitle: messages.cardTitle, cardLink: messages.cardLink, cardColour: messages.cardColour,
   createdAt: messages.createdAt, editedAt: messages.editedAt, pinnedAt: messages.pinnedAt, system: messages.system,
   replyToId: messages.replyToId, pingsAll: messages.pingsAll, authorName: users.displayName,
   stickerId: messages.stickerId, stickerName: messages.stickerName, stickerFile: nestEmojis.fileId
@@ -80,7 +104,7 @@ const messageColumns = {
 
 function selectMessages(where: SQL | undefined, newestFirst: boolean, limit: number) {
   const dir = newestFirst ? desc : asc;
-  return db.select(messageColumns).from(messages).innerJoin(users, eq(messages.authorId, users.id)).leftJoin(nestEmojis, eq(messages.stickerId, nestEmojis.id))
+  return db.select(messageColumns).from(messages).leftJoin(users, eq(messages.authorId, users.id)).leftJoin(apps, eq(messages.appId, apps.id)).leftJoin(nestEmojis, eq(messages.stickerId, nestEmojis.id))
     .where(and(isNull(messages.deletedAt), where)).orderBy(dir(messages.createdAt), dir(messages.id)).limit(limit);
 }
 type Row = Awaited<ReturnType<typeof selectMessages>>[number];
@@ -124,8 +148,8 @@ async function hydrate(rows: Row[], secret: string): Promise<ChatMessage[]> {
     db.select().from(messageReactions).where(inArray(messageReactions.messageId, ids)).orderBy(asc(messageReactions.createdAt)),
     db.select().from(attachments).where(inArray(attachments.messageId, ids)).orderBy(asc(attachments.position), asc(attachments.createdAt)),
     replyIds.length
-      ? db.select({ id: messages.id, authorId: messages.authorId, content: messages.content, stickerName: messages.stickerName, deletedAt: messages.deletedAt, authorName: users.displayName })
-        .from(messages).innerJoin(users, eq(messages.authorId, users.id)).where(inArray(messages.id, replyIds))
+      ? db.select({ id: messages.id, authorId: writerId, content: messages.content, cardTitle: messages.cardTitle, stickerName: messages.stickerName, deletedAt: messages.deletedAt, authorName: writerName })
+        .from(messages).leftJoin(users, eq(messages.authorId, users.id)).leftJoin(apps, eq(messages.appId, apps.id)).where(inArray(messages.id, replyIds))
       : Promise.resolve([]),
     threadsFor(ids),
     pollsFor(ids)
@@ -134,7 +158,9 @@ async function hydrate(rows: Row[], secret: string): Promise<ChatMessage[]> {
   return rows.map((r) => {
     const parent = r.replyToId ? replyMap.get(r.replyToId) : undefined;
     return {
-      id: r.id, channelId: r.channelId, authorId: r.authorId, authorName: r.authorName, content: r.content,
+      id: r.id, channelId: r.channelId, authorId: r.authorId ?? r.appId ?? "", authorName: r.authorName ?? r.appName ?? "", content: r.content,
+      app: r.appId ? { id: r.appId, name: r.appName ?? "", pictureUrl: r.appPicture ? fileUrl(r.appPicture, secret) : null, mentions: !!r.appMentions } : null,
+      card: r.cardTitle ? { title: r.cardTitle, link: r.cardLink, colour: r.cardColour } : null,
       createdAt: r.createdAt.toISOString(), editedAt: r.editedAt?.toISOString() ?? null,
       pinned: !!r.pinnedAt, system: r.system, pingsAll: r.pingsAll,
       reactions: groupReactions(reacts.filter((x) => x.messageId === r.id)),
@@ -144,7 +170,7 @@ async function hydrate(rows: Row[], secret: string): Promise<ChatMessage[]> {
       thread: threads.get(r.id) ?? null,
       replyTo: r.replyToId ? {
         id: r.replyToId, authorId: parent?.authorId ?? "", authorName: parent?.authorName ?? "",
-        content: parent && !parent.deletedAt ? (parent.content || stickerLabel(parent.stickerName)).slice(0, 160) : "", deleted: !parent || !!parent.deletedAt
+        content: parent && !parent.deletedAt ? (parent.content || parent.cardTitle || stickerLabel(parent.stickerName)).slice(0, 160) : "", deleted: !parent || !!parent.deletedAt
       } : null
     };
   });

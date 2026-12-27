@@ -7,11 +7,12 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { db, accessTo, appSettings, auditLog, blockedWords, channels, loadAccess, loadMessages, memberships, messages, publish, reports, roles, users, workspaces } from "@sparrow/db";
+import { db, accessTo, apps, appSettings, auditLog, blockedWords, channels, loadAccess, loadMessages, memberships, messages, publish, reports, roles, users, workspaces } from "@sparrow/db";
 import { APP_ROLE_LABEL, MAX_BLOCKED_WORD, MAX_SYSTEM_SITES, appRank, cleanSite, cleanSystemList, isBuiltIn, type AppRole, type SystemList } from "@sparrow/shared";
 import { stopRenewal } from "./billing.js";
 import { env } from "./env.js";
 import { listEmojis } from "./emojis.js";
+import { listApps } from "./apps.js";
 import { listEvents } from "./events.js";
 import { fileUrl } from "@sparrow/shared/token";
 import { HOME_SLUG, UUID, appRoleOf, premiumEnds, auditAviary, aviarySubject as subject, body, cleanText, dropMember, nameOf, params, query, requireAviary, userId } from "./access.js";
@@ -101,7 +102,7 @@ export function registerAviary(app: FastifyInstance): void {
       .from(memberships).innerJoin(users, eq(memberships.userId, users.id)).leftJoin(roles, and(eq(roles.workspaceId, memberships.workspaceId), eq(roles.name, memberships.role)))
       .where(eq(memberships.workspaceId, ws.id)).orderBy(desc(sql`coalesce(${roles.rank}, 0)`), asc(users.displayName)).limit(500);
     return {
-      nest: nestOut(row!), channels: chans, emojis: await listEmojis(ws.id, userId(req)), events: await listEvents(ws.id, userId(req)),
+      nest: nestOut(row!), channels: chans, emojis: await listEmojis(ws.id, userId(req)), events: await listEvents(ws.id, userId(req)), apps: await listApps(ws.id, () => true),
       members: people.map(({ avatarId, ...p }) => ({ ...p, avatarUrl: avatarId ? fileUrl(avatarId, env.TOKEN_SECRET) : null, roleLabel: p.id === ws.ownerId ? "Owner" : p.roleLabel ?? p.role, mutedUntil: p.mutedUntil?.toISOString() ?? null, joinedAt: p.joinedAt.toISOString() }))
     };
   });
@@ -178,12 +179,12 @@ export function registerAviary(app: FastifyInstance): void {
 
   app.delete("/aviary/messages/:id", warden, async (req, reply) => {
     const id = params(req).id ?? "";
-    const [m] = UUID.test(id) ? await db.select({ id: messages.id, authorId: messages.authorId, channelId: messages.channelId, channel: channels.name, workspaceId: channels.workspaceId, appRole: users.appRole })
-      .from(messages).innerJoin(channels, eq(messages.channelId, channels.id)).innerJoin(users, eq(messages.authorId, users.id)).where(and(eq(messages.id, id), isNull(messages.deletedAt))) : [];
+    const [m] = UUID.test(id) ? await db.select({ id: messages.id, authorId: messages.authorId, channelId: messages.channelId, channel: channels.name, workspaceId: channels.workspaceId, appRole: users.appRole, app: apps.name })
+      .from(messages).innerJoin(channels, eq(messages.channelId, channels.id)).leftJoin(users, eq(messages.authorId, users.id)).leftJoin(apps, eq(messages.appId, apps.id)).where(and(eq(messages.id, id), isNull(messages.deletedAt))) : [];
     if (!m) return reply.code(404).send({ error: "that message is no longer there" });
     if (m.authorId !== userId(req) && appRank(m.appRole) >= appRank(appRoleOf(req))) return reply.code(403).send({ error: "you cannot act on Aviary staff at or above your own role" });
     await db.update(messages).set({ deletedAt: new Date() }).where(eq(messages.id, m.id));
-    await auditAviary(req, "message.delete", m.workspaceId, await nameOf(m.authorId), `in #${m.channel}`);
+    await auditAviary(req, "message.delete", m.workspaceId, m.authorId ? await nameOf(m.authorId) : `the app ${m.app}`, `in #${m.channel}`);
     await publish({ type: "message.removed", channelId: m.channelId, messageId: m.id });
     return { ok: true };
   });
@@ -196,8 +197,8 @@ export function registerAviary(app: FastifyInstance): void {
       id: reports.id, reason: reports.reason, createdAt: reports.createdAt, handledAt: reports.handledAt, handledBy: handler.displayName,
       nestId: reports.workspaceId, nestName: workspaces.name, channelId: messages.channelId, channelName: channels.name, messageId: reports.messageId,
       snapshot: reports.snapshot, content: messages.content, deletedAt: messages.deletedAt,
-      reporterName: reporter.displayName, reportedUserId: reports.reportedUserId, reportedName: about.displayName, reportedSuspended: about.banned
-    }).from(reports).leftJoin(workspaces, eq(reports.workspaceId, workspaces.id)).leftJoin(messages, eq(reports.messageId, messages.id)).leftJoin(channels, eq(messages.channelId, channels.id))
+      reporterName: reporter.displayName, reportedUserId: reports.reportedUserId, reportedName: sql<string | null>`coalesce(${about.displayName}, ${apps.name} || ' (an app)')`, reportedSuspended: about.banned
+    }).from(reports).leftJoin(workspaces, eq(reports.workspaceId, workspaces.id)).leftJoin(messages, eq(reports.messageId, messages.id)).leftJoin(apps, eq(messages.appId, apps.id)).leftJoin(channels, eq(messages.channelId, channels.id))
       .leftJoin(reporter, eq(reports.reporterId, reporter.id)).leftJoin(about, eq(reports.reportedUserId, about.id)).leftJoin(handler, eq(reports.handledBy, handler.id))
       .where(eq(reports.status, resolved ? "resolved" : "open")).orderBy(desc(resolved ? reports.handledAt : reports.createdAt), asc(reports.id)).limit(PAGE + 1).offset(pageOf(req) * PAGE);
     return {

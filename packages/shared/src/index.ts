@@ -8,5 +8,7 @@ export * from "./search";
 export * from "./emoji";
 export * from "./poll";
 export * from "./events";
+export * from "./calendar";
+export * from "./apps";
 export * from "./notify";
 export * from "./membership";

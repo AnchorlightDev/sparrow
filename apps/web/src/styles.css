@@ -1176,3 +1176,14 @@ img.nest-mark { border: 0; object-fit: cover; }
 
 .terms-line { text-align: center; }
 .terms-line .link { font-size: inherit; }
+
+/* Apps */
+.app-picture { width: 100%; height: 100%; background: var(--sp-ui-surface); color: var(--sp-ui-text-muted); }
+.app-picture svg { width: 55%; height: 55%; }
+.app-tag { padding: 1px 6px; border-radius: 6px; background: var(--sp-ui-selected); color: var(--sp-ui-text); font-size: 11px; font-weight: 600; }
+.card-title { margin: 2px 0 4px; padding-left: 10px; border-left: 3px solid var(--sp-ui-border); font-weight: 600; overflow-wrap: anywhere; }
+.app-list li { align-items: flex-start; }
+.app-list .event-manage { flex-wrap: wrap; margin: 6px 0 0; }
+.event-follow { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--sp-ui-border); }
+.event-follow > .invite-link { flex-wrap: nowrap; }
+.card-title a { color: var(--sp-ui-primary); }

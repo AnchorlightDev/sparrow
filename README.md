@@ -28,7 +28,8 @@ Sparrow is in beta, at version 0.2.0, and Crafting For Christ uses it every day.
 **What works today**
 
 - **Talking:** channels, replies, threads, reactions, polls, pinned messages, search, pictures, video, audio and files
-- **Getting together:** events with replies and reminders, events that repeat, and a calendar
+- **Getting together:** events with replies and reminders, events that repeat, and a calendar you can follow from Google, Apple or Outlook
+- **Apps:** news from GitHub, a game server or anything else that can call a web address, posted into a channel
 - **Notifications:** all messages, only mentions, or nothing, for each nest and channel
 - **Looking after people:** reports, blocking, warnings, mutes, bans, slow mode, approving new members, and word and link filters
 - **Accounts:** email verification, two-factor sign-in, a list of your devices, downloading your data and deleting your account
@@ -42,12 +43,11 @@ The order is rough, and not a promise.
 
 - Reaction roles: people pick a role by reacting to a message
 - An age check before joining
-- Hiding pictures until someone chooses to see them
 - Automatic backups
 - Passkeys for signing in
 - An iPhone app
 - Voice channels, then screen sharing, then video
-- Bots and webhooks
+- An API, so apps can do more than post messages. See [the plan](docs/integrations-plan.md)
 - Settings, branding and a setup guide for people who want to run their own Sparrow
 - End-to-end encryption for sensitive channels
 

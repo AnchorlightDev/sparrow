@@ -258,6 +258,40 @@ const statements = [
   )`,
   `ALTER TABLE events ADD COLUMN IF NOT EXISTS repeats text`,
   `ALTER TABLE events ADD COLUMN IF NOT EXISTS timezone text`,
+  `CREATE TABLE IF NOT EXISTS apps (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    name text NOT NULL,
+    picture_id uuid REFERENCES attachments(id) ON DELETE SET NULL,
+    channel_id uuid REFERENCES channels(id) ON DELETE SET NULL,
+    secret_hash text NOT NULL,
+    mentions boolean NOT NULL DEFAULT false,
+    created_by uuid REFERENCES users(id) ON DELETE SET NULL,
+    last_used_at timestamptz,
+    switched_off_at timestamptz,
+    removed_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS apps_nest ON apps (workspace_id)`,
+  `ALTER TABLE messages ADD COLUMN IF NOT EXISTS app_id uuid REFERENCES apps(id) ON DELETE CASCADE`,
+  `ALTER TABLE messages ADD COLUMN IF NOT EXISTS card_title text`,
+  `ALTER TABLE messages ADD COLUMN IF NOT EXISTS card_link text`,
+  `ALTER TABLE messages ADD COLUMN IF NOT EXISTS card_colour text`,
+  `ALTER TABLE messages ALTER COLUMN author_id DROP NOT NULL`,
+  `DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'messages_one_author' AND conrelid = 'messages'::regclass) THEN
+      ALTER TABLE messages ADD CONSTRAINT messages_one_author CHECK (num_nonnulls(author_id, app_id) = 1);
+    END IF;
+  END $$`,
+  `CREATE INDEX IF NOT EXISTS messages_app ON messages (app_id) WHERE app_id IS NOT NULL`,
+  `CREATE TABLE IF NOT EXISTS calendar_links (
+    workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    secret_hash text NOT NULL UNIQUE,
+    last_used_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (workspace_id, user_id)
+  )`,
   `CREATE INDEX IF NOT EXISTS events_nest ON events (workspace_id, starts_at)`,
   `CREATE TABLE IF NOT EXISTS event_replies (
     event_id uuid NOT NULL REFERENCES events(id) ON DELETE CASCADE,

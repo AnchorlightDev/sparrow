@@ -19,6 +19,7 @@ import { store } from "./store";
 import { ReportDialog, type ReportTarget } from "./Report";
 import { APP_CODE_LABEL, AppKey, DeleteAccount, RecoveryCodes, SecurityDialog } from "./Security";
 import { NestEmojis } from "./customEmoji";
+import { AppsDialog } from "./Apps";
 import { EmojiManager } from "./NestEmojis";
 import { EventsDialog, whenText } from "./Events";
 import { PollDialog, newPoll, type PollForm } from "./Polls";
@@ -817,7 +818,7 @@ export function App() {
   const [nestId, setNestId] = useState("");
   const [nestMenu, setNestMenu] = useState(false);
   const [addNest, setAddNest] = useState<{ code: string } | null>(null);
-  const [nestDialog, setNestDialog] = useState<"invite" | "settings" | "emojis" | "events" | "notifications" | null>(null);
+  const [nestDialog, setNestDialog] = useState<"invite" | "settings" | "apps" | "emojis" | "events" | "notifications" | null>(null);
   const [events, setEvents] = useState<NestEvent[] | null>(null);
   const [emojis, setEmojis] = useState<EmojiList | null>(null);
   const emojiContext = useMemo(() => ({ items: emojis?.items ?? null, onManage: () => setNestDialog("emojis") }), [emojis]);
@@ -1344,7 +1345,7 @@ export function App() {
       }
       else if (msg.type === "message.new") {
         const m = msg.message;
-        patchChannel(m.channelId, () => ({ last: { id: m.id, authorId: m.authorId, authorName: m.authorName, text: (m.content || stickerLabel(m.sticker?.name) || m.attachments?.[0]?.filename || "").slice(0, 120), system: m.system, at: m.createdAt } }));
+        patchChannel(m.channelId, () => ({ last: { id: m.id, authorId: m.authorId, authorName: m.authorName, text: (m.content || m.card?.title || stickerLabel(m.sticker?.name) || m.attachments?.[0]?.filename || "").slice(0, 120), system: m.system, at: m.createdAt } }));
         if (msg.nonce) { sending.current.delete(msg.nonce); sendingPolls.current.delete(msg.nonce); }
         if (m.channelId !== activeRef.current) return;
         setTyping((t) => { if (!t[m.authorId]) return t; const n = { ...t }; delete n[m.authorId]; return n; });
@@ -1356,7 +1357,7 @@ export function App() {
         if (mine) { if (msg.nonce) atBottom.current = true; setDivider(null); }
         else if (unseen || !atBottom.current) {
           setDivider((d) => (d && live.current.messages.some((x) => x.id === d) && lastAck.current !== live.current.messages.at(-1)?.id ? d : m.id));
-          if ((away || (unseen && pinged)) && !live.current.ignored.includes(m.authorId) && msg.notify) alertUser(m.system ? `New member: ${m.authorName}` : m.authorName, m.content || stickerLabel(m.sticker?.name) || "Sent a file", m.channelId, { nestId: nestRef.current.id, channelId: m.channelId });
+          if ((away || (unseen && pinged)) && !live.current.ignored.includes(m.authorId) && msg.notify) alertUser(m.system ? `New member: ${m.authorName}` : m.authorName, m.content || m.card?.title || stickerLabel(m.sticker?.name) || "Sent a file", m.channelId, { nestId: nestRef.current.id, channelId: m.channelId });
         }
         setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
       }
@@ -1632,9 +1633,9 @@ export function App() {
     if (canThread || m.thread) items.push({ label: m.thread ? "Open thread" : "Start a thread", onClick: () => openThread(m) });
     if (can("manage_messages")) items.push({ label: m.pinned ? "Unpin" : "Pin", onClick: () => togglePin(m) });
     if (mine) items.push({ label: "Edit", onClick: () => setEditingId(m.id) });
-    items.push({ label: "Copy text", onClick: () => { try { void navigator.clipboard?.writeText(m.content); } catch { /* ignore */ } } });
-    items.push({ label: "View profile", onClick: () => openUserProfile(m.authorId) });
-    if (!mine) items.push({ label: `Block ${m.authorName}`, onClick: () => void toggleBlock(m.authorId, m.authorName) });
+    items.push({ label: "Copy text", onClick: () => { try { void navigator.clipboard?.writeText([m.card?.title, m.card?.link, m.content].filter(Boolean).join("\n")); } catch { /* ignore */ } } });
+    if (!m.app) items.push({ label: "View profile", onClick: () => openUserProfile(m.authorId) });
+    if (!mine && !m.app) items.push({ label: `Block ${m.authorName}`, onClick: () => void toggleBlock(m.authorId, m.authorName) });
     if (!mine) items.push({ label: "Report", onClick: () => setReporting({ messageId: m.id, name: m.authorName, text: m.content }) });
     if (mine || can("manage_messages")) items.push({ label: "Delete", danger: true, onClick: () => deleteMsg(m) });
     setCtx({ x: e.clientX, y: e.clientY, items });
@@ -1940,6 +1941,7 @@ export function App() {
                   <div className="nest-menu" role="menu">
                     {can("manage_invites") && <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setNestDialog("invite"); }}>Invite people</button>}
                     <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setNestDialog("emojis"); }}>Emojis and stickers</button>
+                    {!nest.closed && <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setNestDialog("apps"); }}>Apps</button>}
                     {!nest.closed && <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setNestDialog("notifications"); }}>Notifications</button>}
                     {isStaff && <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setShowAdmin(true); }}>Staff tools</button>}
                     <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setNestDialog("settings"); }}>{nest.owner || can("manage_nest") ? "Nest settings" : "Leave nest"}</button>
@@ -2119,6 +2121,7 @@ export function App() {
       {nestDialog === "invite" && nest && <InviteDialog token={tokenRef.current} nest={nest} onClose={() => setNestDialog(null)} />}
       {pollDraft && <PollDialog start={pollDraft.form} onSend={(form) => sendPoll(pollDraft.channelId, form)} onClose={() => setPollDraft(null)} />}
       {nestDialog === "events" && nest && <EventsDialog token={tokenRef.current} list={events} canManage={can("manage_events")} nameOf={(id) => byId.get(id)?.displayName ?? "Former member"} onChanged={loadEvents} onClose={() => setNestDialog(null)} />}
+      {nestDialog === "apps" && nest && <AppsDialog token={tokenRef.current} nestName={nest.name} channels={channels} canManage={can("manage_apps")} canMention={can("mention_everyone")} onClose={() => setNestDialog(null)} />}
       {nestDialog === "emojis" && nest && emojis && <EmojiManager token={tokenRef.current} nestName={nest.name} list={emojis} canManage={can("manage_emojis")} profile={profile} onChanged={loadEmojis} onClose={() => setNestDialog(null)} />}
       {nestDialog === "notifications" && nest && <NotificationsDialog token={tokenRef.current} nest={nest} channels={channels} device={needsHomeScreen ? "home-screen" : !canPush ? null : pushOn ? "on" : "off"}
         onNest={(notify) => setNests((prev) => prev.map((n) => (n.id === nest.id ? { ...n, notify } : n)))} onChannel={(id, notify) => patchChannel(id, () => ({ notify }))} onClose={() => setNestDialog(null)} />}

@@ -6,8 +6,8 @@ import { mkdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { alias } from "drizzle-orm/pg-core";
 import {
-  db, attachments, auditLog, channelNotify, channels, memberships, messages, nestEmojis, roles, users, workspaces,
-  loadMessages, publish, toAttachment
+  db, apps, attachments, auditLog, channelNotify, channels, memberships, messages, nestEmojis, roles, users, workspaces,
+  loadMessages, publish, toAttachment, writerName
 } from "@sparrow/db";
 import { canPostIn, canViewChannel, cleanChannelName, hasPerm, isNotifyLevel, isSearchable, parseSearch, stickerLabel, MAX_UPLOAD_BYTES, type Viewer } from "@sparrow/shared";
 import { fileUrl, verifyFileUrl } from "@sparrow/shared/token";
@@ -90,7 +90,7 @@ export function registerCommunity(app: FastifyInstance): void {
     const counts = (await db.execute(sql`
       select c.id, cn.level as notify, coalesce(rs.mention_count, 0)::int as mentions,
         (select count(*) from (
-          select 1 from messages m where m.channel_id = c.id and m.deleted_at is null and not m.system and m.author_id <> ${me}
+          select 1 from messages m where m.channel_id = c.id and m.deleted_at is null and not m.system and m.author_id is distinct from ${me}
             and m.created_at > coalesce(rs.last_read_at, greatest(mb.joined_at, w.read_tracking_since)) limit 100
         ) recent)::int as unread
       from channels c join workspaces w on w.id = c.workspace_id join memberships mb on mb.workspace_id = w.id and mb.user_id = ${me}
@@ -99,10 +99,10 @@ export function registerCommunity(app: FastifyInstance): void {
     const by = new Map(counts.map((c) => [c.id, c]));
     // The newest message in each, for the line under its name.
     const newest = (await db.execute(sql`
-      select c.id as channel_id, m.id, m.author_id, u.display_name, left(m.content, 120) as content, m.sticker_name, m.system, m.created_at,
+      select c.id as channel_id, m.id, coalesce(m.author_id, m.app_id) as author_id, coalesce(u.display_name, ap.name) as display_name, left(coalesce(nullif(m.content, ''), m.card_title, ''), 120) as content, m.sticker_name, m.system, m.created_at,
         (select a.filename from attachments a where a.message_id = m.id order by a.position limit 1) as filename
       from channels c join lateral (select * from messages m where m.channel_id = c.id and m.deleted_at is null order by m.created_at desc, m.id desc limit 1) m on true
-      join users u on u.id = m.author_id where c.workspace_id = ${workspaceId}`)) as unknown as { channel_id: string; id: string; author_id: string; display_name: string; content: string; sticker_name: string | null; system: boolean; created_at: string | Date; filename: string | null }[];
+      left join users u on u.id = m.author_id left join apps ap on ap.id = m.app_id where c.workspace_id = ${workspaceId}`)) as unknown as { channel_id: string; id: string; author_id: string; display_name: string; content: string; sticker_name: string | null; system: boolean; created_at: string | Date; filename: string | null }[];
     const last = new Map(newest.map((m) => [m.channel_id, { id: m.id, authorId: m.author_id, authorName: m.display_name, text: m.content || stickerLabel(m.sticker_name) || m.filename || "", system: m.system, at: new Date(m.created_at).toISOString() }]));
     return { channels: rows.map((r) => ({ ...publicChannel(r, accessOf(req), by.get(r.id)?.unread, by.get(r.id)?.mentions), notify: by.get(r.id)?.notify ?? null, last: last.get(r.id) ?? null })), categories: await categoriesFor(accessOf(req), workspaceId, all, rows) };
   });
@@ -242,10 +242,10 @@ export function registerCommunity(app: FastifyInstance): void {
   app.get("/channels/:id/pins", { preHandler: requireAuth }, async (req, reply) => {
     const found = await visibleChannel(req, reply);
     if (!found) return reply;
-    const rows = await db.select({ id: messages.id, content: messages.content, stickerName: messages.stickerName, createdAt: messages.createdAt, authorName: users.displayName })
-      .from(messages).innerJoin(users, eq(messages.authorId, users.id))
+    const rows = await db.select({ id: messages.id, content: messages.content, cardTitle: messages.cardTitle, stickerName: messages.stickerName, createdAt: messages.createdAt, authorName: writerName })
+      .from(messages).leftJoin(users, eq(messages.authorId, users.id)).leftJoin(apps, eq(messages.appId, apps.id))
       .where(and(eq(messages.channelId, found.channel.id), isNotNull(messages.pinnedAt), isNull(messages.deletedAt))).orderBy(desc(messages.pinnedAt));
-    return { pins: rows.map(({ stickerName, ...r }) => ({ ...r, content: r.content || stickerLabel(stickerName), createdAt: r.createdAt.toISOString() })) };
+    return { pins: rows.map(({ stickerName, cardTitle, ...r }) => ({ ...r, content: r.content || cardTitle || stickerLabel(stickerName), createdAt: r.createdAt.toISOString() })) };
   });
 
   app.get("/search", { preHandler: [requireVerified, requireMember] }, async (req) => {
@@ -257,20 +257,20 @@ export function registerCommunity(app: FastifyInstance): void {
     const like = (v: string) => `%${v.replace(/[\\%_]/g, "\\$&")}%`;
     const file = (image: boolean) => sql`exists (select 1 from attachments a where a.message_id = ${messages.id}${image ? sql` and a.mime like 'image/%'` : sql``})`;
     const parent = alias(channels, "parent");
-    const rows = await db.select({ id: messages.id, channelId: messages.channelId, channelName: channels.name, authorName: users.displayName, content: messages.content, stickerName: messages.stickerName, createdAt: messages.createdAt })
-      .from(messages).innerJoin(users, eq(messages.authorId, users.id)).innerJoin(channels, eq(messages.channelId, channels.id)).leftJoin(parent, eq(channels.parentId, parent.id))
+    const rows = await db.select({ id: messages.id, channelId: messages.channelId, channelName: channels.name, authorName: writerName, content: messages.content, cardTitle: messages.cardTitle, stickerName: messages.stickerName, createdAt: messages.createdAt })
+      .from(messages).leftJoin(users, eq(messages.authorId, users.id)).leftJoin(apps, eq(messages.appId, apps.id)).innerJoin(channels, eq(messages.channelId, channels.id)).leftJoin(parent, eq(channels.parentId, parent.id))
       .where(and(
         inArray(messages.channelId, open), isNull(messages.deletedAt), eq(messages.system, false),
-        q.text ? ilike(messages.content, like(q.text)) : undefined,
+        q.text ? or(ilike(messages.content, like(q.text)), ilike(messages.cardTitle, like(q.text))) : undefined,
         q.from ? eq(users.username, q.from) : undefined,
         q.in ? sql`(lower(${channels.name}) = ${q.in} or ${parent.name} = ${q.in})` : undefined,
         q.before ? lt(messages.createdAt, new Date(`${q.before}T00:00:00Z`)) : undefined,
         q.after ? gte(messages.createdAt, new Date(Date.parse(`${q.after}T00:00:00Z`) + DAY)) : undefined,
-        q.has.includes("link") ? sql`${messages.content} ~* 'https?://'` : undefined,
+        q.has.includes("link") ? or(sql`${messages.content} ~* 'https?://'`, isNotNull(messages.cardLink)) : undefined,
         q.has.includes("file") ? file(false) : undefined,
         q.has.includes("image") ? file(true) : undefined
       )).orderBy(desc(messages.createdAt)).limit(50);
-    return { results: rows.map(({ stickerName, ...r }) => ({ ...r, content: r.content || stickerLabel(stickerName), createdAt: r.createdAt.toISOString() })) };
+    return { results: rows.map(({ stickerName, cardTitle, ...r }) => ({ ...r, content: r.content || cardTitle || stickerLabel(stickerName), createdAt: r.createdAt.toISOString() })) };
   });
 
   // ---------- files ----------
@@ -400,7 +400,9 @@ export function registerCommunity(app: FastifyInstance): void {
     const lost = await db.select({ id: attachments.id }).from(attachments).leftJoin(nestEmojis, eq(nestEmojis.fileId, attachments.id)).where(and(inArray(attachments.kind, ["emoji", "sticker"]), isNull(nestEmojis.id)));
     // Pictures of nests that were deleted.
     const bare = await db.select({ id: attachments.id }).from(attachments).leftJoin(workspaces, eq(workspaces.iconId, attachments.id)).where(and(eq(attachments.kind, "nest"), isNull(workspaces.id)));
-    await removeFiles([...old, ...lost, ...bare].map((o) => o.id));
+    // Pictures an app no longer uses, or whose nest was deleted.
+    const loose = await db.select({ id: attachments.id }).from(attachments).leftJoin(apps, eq(apps.pictureId, attachments.id)).where(and(eq(attachments.kind, "app"), isNull(apps.id)));
+    await removeFiles([...old, ...lost, ...bare, ...loose].map((o) => o.id));
     await clearDeletedMessages(); // after their files, which are found through them
   }
   const timer = setInterval(() => void sweep().catch((err) => app.log.error(err)), 60 * 60 * 1000);

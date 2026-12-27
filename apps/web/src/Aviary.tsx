@@ -7,6 +7,7 @@ import {
 } from "./api";
 import { ACTIONS, Modal, WarningList, errorText } from "./Panels";
 import { StickerView } from "./customEmoji";
+import { AppPicture } from "./Apps";
 import { whenText } from "./Events";
 import { Avatar, IconBack, NestMark, Spark, sizeOf, whenOf } from "./ui";
 
@@ -200,7 +201,7 @@ function NestView({ id, api, keeper, me, stamp, ask, suspend, read, back }: Shar
   useEffect(() => { api.nest(id).then(setData, (e) => { if (data) back(); else setErr(errorText(e, "Could not load this nest")); }); }, [stamp]); // eslint-disable-line react-hooks/exhaustive-deps
   if (err) return <><p className="error">{err}</p><button className="link" onClick={back}>All nests</button></>;
   if (!data) return <p className="muted">Loading...</p>;
-  const { nest: n, channels, members, emojis, events } = data;
+  const { nest: n, channels, members, emojis, events, apps } = data;
   const act = (m: AviaryNestDetail["members"][number], action: "ban" | "unban" | "remove", title: string, text: string, button: string, done: string) => ask({ title, body: <p>{text}</p>, button, danger: action !== "unban", run: () => api.member(n.id, m.id, action), done });
   return (
     <>
@@ -225,6 +226,14 @@ function NestView({ id, api, keeper, me, stamp, ask, suspend, read, back }: Shar
         <ul className="aviary-list tight">{events.map((e) => (
           <li key={e.id}><div className="grow"><strong>{e.title}</strong> <span className="muted small">{whenText(e.startsAt, e.endsAt)}{e.createdBy && `, by ${e.createdBy}`}{e.cancelled && ", cancelled"}</span>{e.place && <p className="small">{e.place}</p>}{e.description && <p className="muted small">{e.description}</p>}</div>
             <button className="ghost" onClick={() => ask({ title: `Remove ${e.title}?`, body: <p>It disappears for everyone in the nest, along with its replies.</p>, button: "Remove event", danger: true, run: () => api.removeEvent(e.id), done: "Event removed." })}>Remove</button></li>
+        ))}</ul>
+      </>}
+      {apps.length > 0 && <>
+        <h3>Apps</h3>
+        <ul className="emoji-list">{apps.map((a) => (
+          <li key={a.id}><AppPicture url={a.pictureUrl} size={30} /><span className="grow"><strong>{a.name}</strong><span className="muted small">{a.channel ? `Posts in #${a.channel.name}` : "Has no channel"}. Added by {a.addedBy ?? "a former member"}. {a.lastUsedAt ? `Last posted ${whenOf(a.lastUsedAt)}.` : "Has not posted yet."}{a.switchedOff && " Switched off."}</span></span>
+            {a.switchedOff ? <button className="ghost" onClick={() => ask({ title: `Switch ${a.name} back on?`, body: <p>It can post in the nest again, with the same link.</p>, button: "Switch on", run: () => api.switchApp(a.id, true), done: `${a.name} is on again.` })}>Switch on</button>
+              : <button className="ghost" onClick={() => ask({ title: `Switch ${a.name} off?`, body: <p>It cannot post until someone in the Aviary switches it back on. The nest's staff can see that it is off.</p>, button: "Switch off", danger: true, run: () => api.switchApp(a.id, false), done: `${a.name} is off.` })}>Switch off</button>}</li>
         ))}</ul>
       </>}
       {emojis.length > 0 && <>

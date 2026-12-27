@@ -54,7 +54,7 @@ export const TERMS: LegalDoc = {
 
 export const PRIVACY: LegalDoc = {
   title: "Privacy Policy",
-  updated: "24 December 2026",
+  updated: "27 December 2026",
   intro: [
     "This policy explains how Anchorlight (\"we\", \"us\") handles personal information for our community on Sparrow. We handle personal information in line with the Privacy Act 1988 (Cth) and the Australian Privacy Principles (APPs). Sparrow is self-hosted, so your information is stored on our own server, not on a central Sparrow service."
   ],
@@ -70,7 +70,7 @@ export const PRIVACY: LegalDoc = {
       "We do not sell your personal information, and we do not use it for advertising."
     ] },
     { h: "Who we share it with", body: [
-      "We do not share your personal information except as needed to run the service. Some external providers process limited information on our behalf: our email provider (Resend) delivers verification and password-reset emails, which means your email address passes through it; Cloudflare carries network traffic to and from the service; and if you turn on notifications, the company behind your browser or phone (such as Google, Apple, Mozilla or Microsoft) delivers them. Notifications are encrypted so that only your device can read them. These providers may process information outside Australia (APP 8). We do not disclose your personal information to anyone else, except where required or authorised by law."
+      "We do not share your personal information except as needed to run the service. Some external providers process limited information on our behalf: our email provider (Resend) delivers verification and password-reset emails, which means your email address passes through it; Cloudflare carries network traffic to and from the service; and if you turn on notifications, the company behind your browser or phone (such as Google, Apple, Mozilla or Microsoft) delivers them. Notifications are encrypted so that only your device can read them. If you follow a nest's events from a calendar app, the company behind it (such as Google, Apple or Microsoft) reads the names, times, places and descriptions of those events through your private link, but not who is going. These providers may process information outside Australia (APP 8). We do not disclose your personal information to anyone else, except where required or authorised by law."
     ] },
     { h: "Children and young people", body: [
       "This community may include children and teenagers, and their safety is a priority. We ask that a parent or guardian consents to a young person's use of the service. We minimise the information we collect from everyone. We operate in line with the Online Safety Act 2021 (Cth), act on reports about a young person's safety, and will report serious concerns to the appropriate authorities. The eSafety Commissioner (esafety.gov.au) offers help and reporting options.",
