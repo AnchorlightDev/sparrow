@@ -1,6 +1,6 @@
 // Lets menus and windows fade out. React takes them off the page the moment they
 // close, so put each one back for an instant, out of reach, while it animates.
-const FADES = ".ctx-backdrop, .nest-menu, .pin-pop, .emoji-pop, .status-pop, .modal-backdrop, .toast";
+const FADES = ".ctx-backdrop, .nest-menu, .pin-pop, .emoji-pop, .status-pop, .modal-backdrop, .lightbox, .toast";
 const LEAVE_MS = 140; // the same as in styles.css
 
 export function fadeOutWhenClosed(root: HTMLElement): void {

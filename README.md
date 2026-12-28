@@ -2,14 +2,20 @@
 
 A private home for your community: channels, events and polls, with no ads and no tracking.
 
-Sparrow is community chat for churches, clubs, classes and groups of friends. Each community gets its own space, called a nest, with its own channels, members, roles and rules. It is made and run by [Anchorlight](https://anchorlight.dev).
+Sparrow is community chat for churches, clubs, classes and groups of friends. Each community gets its own space, called a nest, with its own channels, members, roles and rules. It is made by [Anchorlight](https://anchorlight.dev), and it is open source.
 
-- **Try it:** [app.sparrowapp.au](https://app.sparrowapp.au), in a browser or added to your home screen
+There are two ways to use it:
+
+- **Use the one we host.** Anchorlight runs a public Sparrow at [app.sparrowapp.au](https://app.sparrowapp.au). Sign up, start a nest and invite your people. It works in a browser or added to your home screen.
+- **Host your own.** Run the same app on your own server and domain, so everything your community says stays with you. See [Host your own Sparrow](docs/self-hosting.md).
+
+More:
+
 - **Read about it:** [sparrowapp.au](https://sparrowapp.au)
 - **See what is new:** [CHANGELOG.md](CHANGELOG.md)
 - **Get help:** hello@sparrowapp.au
 
-**Run it on your computer:** see [Quick start](#quick-start).
+**Work on the code:** see [Quick start](#quick-start).
 
 ## Words we use
 
@@ -48,7 +54,7 @@ The order is rough, and not a promise.
 - An iPhone app
 - Voice channels, then screen sharing, then video
 - An API, so apps can do more than post messages. See [the plan](docs/integrations-plan.md)
-- Settings, branding and a setup guide for people who want to run their own Sparrow
+- More for people who run their own Sparrow: settings in the app instead of a file, and their own name and colours
 - End-to-end encryption for sensitive channels
 
 Private one-to-one messages are left out on purpose for now.
@@ -85,14 +91,14 @@ Sparrow is built to be a safe space for communities, including families and youn
 apps/
   api/        The API
   gateway/    The gateway
-  web/        The web app, and the public website in web/site
+  web/        The web app
   android/    The Android app: a frame around the web app
 packages/
   db/         The database tables, and the script that creates and updates them
   shared/     Code all three services use, such as message types and filters
   tokens/     Colours, fonts and sizes
-docs/         Notes for the app stores
-infra/        Example proxy and tunnel settings
+docs/         The self-hosting guide, and notes for the app stores
+infra/        Proxy and tunnel settings
 scripts/      Build and signing helpers
 ```
 
@@ -132,24 +138,23 @@ Set `GATEWAY_TOKEN_SECRET` in `.env` to a long random value of your own (for exa
 docker compose up --build
 ```
 
-## Put it on your own domain
+This is for trying it on one computer. It has no HTTPS, so do not put it on the internet like this.
 
-This is not how sparrowapp.au runs. That is hosted on Arcten, Anchorlight's hosting panel, and **a push to the `staging` branch goes live**. `master` holds released versions, and a push to it deploys nothing.
+## Host your own Sparrow
 
-The production settings add a Caddy reverse proxy that serves the web app, API and
-gateway on one domain over HTTPS, and build the web client with the public URLs.
-
-Requirements: the domain resolves to the host, and ports 80 and 443 are reachable
-from the internet so Caddy can obtain a certificate. Set real secrets in `.env`
-(SESSION_SECRET, GATEWAY_TOKEN_SECRET).
+[docs/self-hosting.md](docs/self-hosting.md) is the full guide. In short: point a domain at a server with Docker, set `SPARROW_DOMAIN`, `SPARROW_OPERATOR`, `SPARROW_CONTACT`, `GATEWAY_TOKEN_SECRET` and your email settings in `.env`, then:
 
 ```
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
 ```
 
-Routing (in infra/Caddyfile): `/` serves the web client, `/api/*` goes to the API
-(prefix stripped), and `/ws` is the gateway WebSocket. To change the domain, edit
-infra/Caddyfile and the VITE_* build args in docker-compose.prod.yml.
+That adds Caddy, which serves the app, the API and the gateway on your one domain with HTTPS. The first person to sign up runs the whole Sparrow.
+
+## How the public Sparrow is hosted
+
+sparrowapp.au does not use the files above. It runs on Arcten, Anchorlight's hosting panel, with the app at app.sparrowapp.au, the API at api.sparrowapp.au and the gateway at ws.sparrowapp.au. **A push to the `staging` branch goes live.** `master` holds released versions, and a push to it deploys nothing.
+
+The website at sparrowapp.au is separate from the app. It lives in its own repository, sparrow-website, and runs as its own service.
 
 ## Selling Songbird
 
@@ -178,4 +183,8 @@ The web app finds the API and gateway from the address it is opened on, so nothi
 
 ## Licence
 
-Not decided yet. Until it is, please ask before using the code.
+Sparrow is free software under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0).
+
+You may use it, change it and share it. If you change the code and let people use your version over a network, you must offer them the source of your version. The sign-in screen has a Source code link for this, and hosts who change the code point it at their own with `SPARROW_SOURCE_URL`.
+
+The name Sparrow, the logo and Pip the mascot belong to Anchorlight. If you host your own, please make clear who runs it, which `SPARROW_OPERATOR` does in the Terms and Privacy Policy.

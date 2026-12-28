@@ -1,6 +1,6 @@
 // On phones the back button closes the window on top, instead of leaving what is
 // behind it. While one is open there is an extra step in the history to go back from.
-const WINDOWS = ".modal-backdrop:not([data-leaving]), .ctx-backdrop:not([data-leaving]), .lightbox";
+const WINDOWS = ".modal-backdrop:not([data-leaving]), .ctx-backdrop:not([data-leaving]), .lightbox:not([data-leaving])";
 
 export function backClosesWindows(root: HTMLElement): void {
   const phone = window.matchMedia("(max-width: 760px)");

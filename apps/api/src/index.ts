@@ -8,7 +8,7 @@ import {
 } from "@sparrow/db";
 import { signToken, verifyToken, fileUrl } from "@sparrow/shared/token";
 import type { User } from "@sparrow/shared";
-import { hasPerm, canViewChannel, cleanAutoMod, cleanPermissions, isAviaryStaff, roleKey, stickerLabel, MAX_BLOCKED_WORD, MAX_DISPLAY_NAME, MAX_ROLE_NAME, MAX_RULES, RESERVED_USERNAMES } from "@sparrow/shared";
+import { hasPerm, canViewChannel, cleanAutoMod, cleanPermissions, isAviaryStaff, moveRole, roleKey, sortRoles, stickerLabel, MAX_BLOCKED_WORD, MAX_DISPLAY_NAME, MAX_ROLE_NAME, MAX_RULES, RESERVED_USERNAMES } from "@sparrow/shared";
 import { loggerOptions, quietNotFound } from "./log.js";
 import { UUID, accessOf, appRoleOf, audit, body, cleanText, dropMember, guardTarget, homeNest, loadNest, nameOf, requireAnyStaff, requireAuth, requireMember, requirePermission, requireVerified, userId, isPremium, premiumEnds } from "./access.js";
 import { registerAviary } from "./aviary.js";
@@ -483,7 +483,7 @@ const beyond = (mine: string[], perms: string[]) => perms.some((p) => !hasPerm(m
 const BEYOND = { error: "you cannot give out a permission you do not have" };
 
 app.get("/roles", { preHandler: requireMember }, async (req) => {
-  const rows = await db.select().from(roles).where(eq(roles.workspaceId, accessOf(req).workspaceId)).orderBy(desc(roles.rank));
+  const rows = sortRoles(await db.select().from(roles).where(eq(roles.workspaceId, accessOf(req).workspaceId)));
   return { roles: rows.map((r) => ({ id: r.id, name: r.name, label: r.label, color: r.color ?? null, rank: r.rank, permissions: parsePerms(r.permissions), isSystem: r.isSystem })) };
 });
 
@@ -541,6 +541,35 @@ app.patch("/admin/roles/:id", { preHandler: requirePermission("manage_roles") },
   await publish({ type: "roles", nestId: workspaceId });
   const [updated] = await db.select().from(roles).where(eq(roles.id, id));
   return { role: { id: updated!.id, name: updated!.name, label: updated!.label, color: updated!.color ?? null, rank: updated!.rank, permissions: parsePerms(updated!.permissions), isSystem: updated!.isSystem } };
+});
+
+// Put a role just above another one in the list, or as low as it can go when "before" is null.
+// The order is the ranks, so this is also who has authority over whom.
+app.post("/admin/roles/:id/move", { preHandler: requirePermission("manage_roles") }, async (req, reply) => {
+  const id = (req.params as { id: string }).id;
+  const { workspaceId, rank: actorRank, perms: actorPerms } = accessOf(req);
+  const actorAdmin = hasPerm(actorPerms, "administrator");
+  const before = ((req.body ?? {}) as Record<string, unknown>).before ?? null;
+  if (before !== null && typeof before !== "string") return reply.code(400).send({ error: "no such role" });
+  const out = await db.transaction(async (tx) => {
+    const all = await tx.select().from(roles).where(eq(roles.workspaceId, workspaceId)).for("update");
+    const lowest = sortRoles(all).at(-1);
+    // Member is always last, so "the end" means just above it.
+    const move = moveRole(all, id, before ?? (lowest?.isSystem && lowest.id !== id ? lowest.id : null));
+    if ("error" in move) return move;
+    for (const [roleId, rank] of move.ranks) {
+      const was = all.find((r) => r.id === roleId)!.rank;
+      if (!actorAdmin && (was >= actorRank || rank >= actorRank)) return { error: "you cannot move a role to or above your own" };
+    }
+    for (const [roleId, rank] of move.ranks) await tx.update(roles).set({ rank }).where(eq(roles.id, roleId));
+    return { moved: all.find((r) => r.id === id)!.label, changed: move.ranks.size };
+  });
+  if ("error" in out) return reply.code(out.error === "no such role" ? 404 : 400).send(out);
+  if (out.changed) {
+    await audit(req, "role.update", out.moved, "order");
+    await publish({ type: "roles", nestId: workspaceId });
+  }
+  return { ok: true };
 });
 
 app.delete("/admin/roles/:id", { preHandler: requirePermission("manage_roles") }, async (req, reply) => {

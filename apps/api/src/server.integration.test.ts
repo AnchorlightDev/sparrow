@@ -210,6 +210,64 @@ function inject(method: string, url: string, token?: string, body?: unknown) {
     expect((await inject("DELETE", `/admin/roles/${sys.id}`, tok(ids.admin, "admin"))).statusCode).toBe(400);
   });
 
+  it("moves a custom role between others and keeps built-in roles in place", async () => {
+    const admin = tok(ids.admin, "admin");
+    const make = async (label: string) => JSON.parse((await inject("POST", "/admin/roles", admin, { label, rank: 10, permissions: [] })).body).role;
+    const first = await make("Greeter");
+    const second = await make("Scribe");
+    const order = async () => JSON.parse((await inject("GET", "/roles", admin)).body).roles.map((r: any) => r.name);
+    const roles = JSON.parse((await inject("GET", "/roles", admin)).body).roles;
+    const mod = roles.find((r: any) => r.name === "moderator");
+
+    // Above moderator: lands between admin and moderator.
+    expect((await inject("POST", `/admin/roles/${second.id}/move`, admin, { before: mod.id })).statusCode).toBe(200);
+    let names = await order();
+    expect(names[0]).toBe("admin");
+    expect(names.indexOf("scribe")).toBe(names.indexOf("moderator") - 1);
+    // Directly above another custom role.
+    expect((await inject("POST", `/admin/roles/${first.id}/move`, admin, { before: second.id })).statusCode).toBe(200);
+    names = await order();
+    expect(names.indexOf("greeter")).toBe(names.indexOf("scribe") - 1);
+    expect(names.at(-1)).toBe("member");
+    // To the end: still above member.
+    expect((await inject("POST", `/admin/roles/${first.id}/move`, admin, { before: null })).statusCode).toBe(200);
+    names = await order();
+    expect(names.at(-1)).toBe("member");
+    expect(names.at(-2)).toBe("greeter");
+
+    // Built-in roles do not move, and nothing goes above admin.
+    expect((await inject("POST", `/admin/roles/${mod.id}/move`, admin, { before: first.id })).statusCode).toBe(400);
+    const top = roles.find((r: any) => r.name === "admin");
+    expect((await inject("POST", `/admin/roles/${first.id}/move`, admin, { before: top.id })).statusCode).toBe(400);
+    expect((await inject("POST", `/admin/roles/${first.id}/move`, tok(ids.member, "member"), { before: null })).statusCode).toBe(403);
+  });
+
+  it("stops someone who manages roles from lifting a role to their own level", async () => {
+    const admin = tok(ids.admin, "admin");
+    const keeper = JSON.parse((await inject("POST", "/admin/roles", admin, { label: "Warden", rank: 40, permissions: ["manage_roles"] })).body).role;
+    const low = JSON.parse((await inject("POST", "/admin/roles", admin, { label: "Usher", rank: 5, permissions: [] })).body).role;
+    const [holder] = await person({ email: "warden@t.co", displayName: "Warden", passwordHash: "x:y", role: keeper.name, emailVerified: true });
+    const res = await inject("POST", `/admin/roles/${low.id}/move`, tok(holder.id, keeper.name), { before: keeper.id });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it("arranges channels in one go and files them in a category", async () => {
+    const admin = tok(ids.admin, "admin");
+    const make = async (name: string) => JSON.parse((await inject("POST", "/channels", admin, { name })).body).channel;
+    const a = await make("order-a");
+    const b = await make("order-b");
+    const c = await make("order-c");
+    expect((await inject("POST", "/categories", admin, { name: "Shelf" })).statusCode).toBe(200);
+    expect((await inject("PUT", "/channels/order", admin, { category: "Shelf", ids: [c.id, a.id, b.id] })).statusCode).toBe(200);
+    const list = JSON.parse((await inject("GET", "/channels", admin)).body).channels.filter((ch: any) => ch.category === "Shelf");
+    expect(list.sort((x: any, y: any) => x.position - y.position).map((ch: any) => ch.name)).toEqual(["order-c", "order-a", "order-b"]);
+
+    const general = JSON.parse((await inject("GET", "/channels", admin)).body).channels.find((ch: any) => ch.name === "general");
+    expect((await inject("PUT", "/channels/order", admin, { category: "Shelf", ids: [general.id, a.id] })).statusCode).toBe(400);
+    expect((await inject("PUT", "/channels/order", admin, { category: null, ids: ["00000000-0000-4000-8000-000000000000"] })).statusCode).toBe(404);
+    expect((await inject("PUT", "/channels/order", tok(ids.member, "member"), { category: null, ids: [a.id] })).statusCode).toBe(403);
+  });
+
   it("rejects an unauthenticated request", async () => {
     expect((await inject("GET", "/admin/members")).statusCode).toBe(401);
   });

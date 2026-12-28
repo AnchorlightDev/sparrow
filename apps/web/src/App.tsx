@@ -1,31 +1,31 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { ClientMessage, NestEmoji, NestEvent, ServerMessage, ChatMessage, PresenceEntry, PresenceStatus } from "@sparrow/shared";
-import { hasPerm, isAviaryStaff, isStaff as permIsStaff, MAX_DISPLAY_NAME, MAX_ROLE_NAME, MAX_RULES, PERMISSIONS, stickerLabel } from "@sparrow/shared";
+import { hasPerm, isAviaryStaff, isStaff as permIsStaff, MAX_DISPLAY_NAME, stickerLabel } from "@sparrow/shared";
 import { canPush, clearNotices, needsHomeScreen, pausePush, pushWanted, showNotice, turnPushOff, turnPushOn } from "./push";
-import { answerRequest, listRequests, type JoinRequest, listBlocks, setBlock, downloadMyData, pushTest, verifyEmail, listEmojis, listEvents, type EmojiList, register, login, getMe, updateProfile, getUserProfile, getRules, setRules, acceptRules, getChannels, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaLater, mfaEnable, mfaVerify, mfaEmailCode, reportContent, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, refreshPremium, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, adminWords, addWord, removeWord, listMembers, getMessages, setAvatar, uploadFile, getRoles, createRole, updateRole, deleteRole, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type BlockedWord, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
+import { answerRequest, listRequests, type JoinRequest, listBlocks, setBlock, downloadMyData, pushTest, verifyEmail, listEmojis, listEvents, type EmojiList, register, login, getMe, updateProfile, getUserProfile, acceptRules, getChannels, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaLater, mfaEnable, mfaVerify, mfaEmailCode, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, refreshPremium, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, listMembers, getMessages, setAvatar, uploadFile, getRoles, orderChannels, updateCategory, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
 import { Composer, clearDrafts, draftFor } from "./Composer";
 import { version } from "../package.json";
 import { putBack, type Draft } from "./drafts";
 import { forgetToken, untilAnswered } from "./session";
 import { MessageList } from "./MessageList";
 import { CategoryDialog, CreateChannel } from "./Channels";
+import { placed, useDragOrder } from "./dragOrder";
+import { NestSettingsWindow, type SettingsTab } from "./Settings";
 import { deviceZone, zoneGroups, zoneLabel } from "./timezones";
-import { AuditLog, Blocked, ChannelSettings, Devices, MemberPanel, Modules, PinsPopover, QuickSwitcher, SearchDialog, StatusPicker, ThreadDialog, WarningList, WarningNotice, errorText } from "./Panels";
+import { AuditLog, Blocked, ChannelSettings, Devices, MemberPanel, PinsPopover, QuickSwitcher, SearchDialog, StatusPicker, ThreadDialog, WarningList, WarningNotice, errorText } from "./Panels";
 import { Ask, Aviary, type Question } from "./Aviary";
-import { AddNest, InviteDialog, NestRail, NestSettings, NoNest } from "./Nests";
+import { AddNest, NestRail, NoNest } from "./Nests";
 import { NotificationsDialog } from "./Notifications";
 import { PremiumBox } from "./Premium";
 import { store } from "./store";
 import { ReportDialog, type ReportTarget } from "./Report";
 import { APP_CODE_LABEL, AppKey, DeleteAccount, RecoveryCodes, SecurityDialog } from "./Security";
 import { NestEmojis } from "./customEmoji";
-import { AppsDialog } from "./Apps";
-import { EmojiManager } from "./NestEmojis";
 import { EventsDialog, whenText } from "./Events";
 import { PollDialog, newPoll, type PollForm } from "./Polls";
 import { cropPicture } from "./upload";
-import { mentionsMe, agoOf, Avatar, IconBack, IconCalendar, IconChevron, IconFeather, IconLock, IconMegaphone, IconMore, IconPeople, IconPlus, IconSearch, IconShield, IconThread, Spark, whenOf } from "./ui";
-import { TERMS, PRIVACY, type LegalDoc } from "./legal";
+import { mentionsMe, agoOf, Avatar, IconBack, IconCalendar, IconCheck, IconChevron, IconFeather, IconLock, IconMegaphone, IconMore, IconPeople, IconPlus, IconSearch, IconShield, IconThread, Spark, whenOf } from "./ui";
+import { CONTACT, TERMS, PRIVACY, type LegalDoc } from "./legal";
 
 function resolveGateway(): string {
   if (import.meta.env.VITE_GATEWAY_URL) return import.meta.env.VITE_GATEWAY_URL;
@@ -66,27 +66,37 @@ function SkyBackground() {
   );
 }
 
+// Sparrow's licence asks whoever hosts it to offer their version of the source. Hosts who change the code point this at theirs.
+const REPO = import.meta.env.VITE_SOURCE_URL || "https://github.com/AnchorlightDev/sparrow";
+const POINTS = ["Private by design, with no ads or tracking", "Download or delete your data whenever you like", "Open source, so you can run your own"];
+
+// The page around signing in, and around every step that comes before the app itself.
+function AuthShell({ title = "Every voice matters.", sub = "Your people. Your conversations. Your freedom.", welcome = false, children }: { title?: string; sub?: string; welcome?: boolean; children: ReactNode }) {
+  return (
+    <div className="gate" data-theme="dark">
+      <div className="gate-inner">
+        <header className="gate-side">
+          <img className="gate-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
+          <h1 className="gate-title">{title}</h1>
+          <p className="gate-sub">{sub}</p>
+          {welcome && <ul className="gate-points">{POINTS.map((p) => <li key={p}><span className="gate-tick"><IconCheck /></span>{p}</li>)}</ul>}
+        </header>
+        <main className="gate-main">
+          {welcome && <img className="gate-pip" src="/sparrow/pip/svg/pip-welcome.svg" alt="" aria-hidden="true" />}
+          <div className="auth-card">{children}</div>
+        </main>
+      </div>
+      <footer className="gate-foot">
+        <span>{APP_VERSION}</span><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href={REPO} target="_blank" rel="noopener noreferrer">Source code</a>
+      </footer>
+    </div>
+  );
+}
+
 // Lives outside MfaFlow: defined inside, it was a new component on every
 // keystroke, so the code box kept losing focus.
 function Frame({ children }: { children: ReactNode }) {
-  return (
-    <div className="landing">
-      <section className="hero">
-        <SkyBackground />
-        <div className="hero-content">
-          <img className="hero-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
-          <h1 className="hero-title">Every voice matters.</h1>
-          <p className="hero-sub">Your people. Your conversations. Your freedom.</p>
-        </div>
-      </section>
-      <section className="auth">
-        <div className="auth-card">
-          <img className="auth-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
-          {children}
-        </div>
-      </section>
-    </div>
-  );
+  return <AuthShell>{children}</AuthShell>;
 }
 
 function MfaFlow({ stage, mfaToken, email, hasApp, laterLeft, onComplete, onBack }: {
@@ -234,26 +244,13 @@ function MfaFlow({ stage, mfaToken, email, hasApp, laterLeft, onComplete, onBack
 function RulesGate({ nest, rules, others, onGo, onAgree, onLogout }: { nest: string; rules: string | null; others: Nest[]; onGo: (n: Nest) => void; onAgree: () => Promise<void>; onLogout: () => void }) {
   const [busy, setBusy] = useState(false);
   return (
-    <div className="landing">
-      <section className="hero">
-        <SkyBackground />
-        <div className="hero-content">
-          <img className="hero-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
-          <h1 className="hero-title">A safe place to gather.</h1>
-          <p className="hero-sub">Please read and agree to the rules of {nest} before you join in.</p>
-        </div>
-      </section>
-      <section className="auth">
-        <div className="auth-card">
-          <img className="auth-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
+    <AuthShell title="A safe place to gather." sub={`Please read and agree to the rules of ${nest} before you join in.`}>
           <h2 className="auth-title">Rules of {nest}</h2>
           <div className="rules-box">{rules}</div>
           <button className="button block" disabled={busy} onClick={async () => { setBusy(true); try { await onAgree(); } finally { setBusy(false); } }}>{busy ? "Please wait..." : "I agree and continue"}</button>
           {others.map((n) => <button key={n.id} className="link center" onClick={() => onGo(n)}>Go to {n.name} instead</button>)}
           <button className="link center" onClick={onLogout}>Log out</button>
-        </div>
-      </section>
-    </div>
+    </AuthShell>
   );
 }
 
@@ -264,50 +261,25 @@ function VerifyWall({ email, onCheck, onResend, onLogout }: {
   onLogout: () => void;
 }) {
   return (
-    <div className="landing">
-      <section className="hero">
-        <SkyBackground />
-        <div className="hero-content">
-          <img className="hero-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
-          <h1 className="hero-title">Every voice matters.</h1>
-          <p className="hero-sub">Your people. Your conversations. Your freedom.</p>
-        </div>
-      </section>
-      <section className="auth">
-        <div className="auth-card">
-          <img className="auth-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
+    <AuthShell>
           <img className="auth-pip" src="/sparrow/pip/svg/pip-message.svg" alt="" aria-hidden="true" />
           <h2 className="auth-title">Verify your email</h2>
           <p className="auth-lede">We sent a confirmation link to {email}. Click it, then come back here. You cannot use Sparrow until your email is verified.</p>
           <button className="button block" onClick={onCheck}>I have verified, continue</button>
           <button className="link center" onClick={onResend}>Resend the email</button>
           <button className="link center" onClick={onLogout}>Log out</button>
-        </div>
-      </section>
-    </div>
+    </AuthShell>
   );
 }
 
 function BannedScreen({ onBack }: { onBack: () => void }) {
   return (
-    <div className="landing">
-      <section className="hero">
-        <SkyBackground />
-        <div className="hero-content">
-          <img className="hero-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
-          <h1 className="hero-title">Every voice matters.</h1>
-          <p className="hero-sub">Your people. Your conversations. Your freedom.</p>
-        </div>
-      </section>
-      <section className="auth">
-        <div className="auth-card">
+    <AuthShell>
           <img className="auth-pip" src="/sparrow/moderation/mascot/svg/pip-banned.svg" alt="" aria-hidden="true" />
           <h2 className="auth-title">Your account is suspended</h2>
-          <p className="auth-lede">Your account has been suspended by the staff who run Sparrow. If you think this is a mistake, email hello@sparrowapp.au.</p>
+          <p className="auth-lede">Your account has been suspended by the staff who run Sparrow. If you think this is a mistake, email {CONTACT}.</p>
           <button className="button block" onClick={onBack}>Back to log in</button>
-        </div>
-      </section>
-    </div>
+    </AuthShell>
   );
 }
 
@@ -472,18 +444,7 @@ function ResetScreen({ token }: { token: string }) {
     finally { setBusy(false); }
   }
   return (
-    <div className="landing">
-      <section className="hero">
-        <SkyBackground />
-        <div className="hero-content">
-          <img className="hero-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
-          <h1 className="hero-title">Every voice matters.</h1>
-          <p className="hero-sub">Your people. Your conversations. Your freedom.</p>
-        </div>
-      </section>
-      <section className="auth">
-        <div className="auth-card">
-          <img className="auth-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
+    <AuthShell>
           {done ? (
             <>
               <img className="auth-pip" src="/sparrow/pip/svg/pip-success.svg" alt="" aria-hidden="true" />
@@ -508,9 +469,7 @@ function ResetScreen({ token }: { token: string }) {
               {err && <p className="error small">{err}</p>}
             </>
           )}
-        </div>
-      </section>
-    </div>
+    </AuthShell>
   );
 }
 
@@ -526,16 +485,12 @@ const warnQuestion = (token: string, id: string, name: string): Question => ({
 
 function AdminPanel({ token, perms, owner, start, onClose }: { token: string; perms: string[]; owner: boolean; start?: "requests"; onClose: () => void }) {
   const can = (k: string) => hasPerm(perms, k);
-  const [tab, setTab] = useState<"reports" | "requests" | "members" | "roles" | "stats" | "filter" | "rules" | "audit">(start ?? (can("view_reports") ? "reports" : "members"));
+  const [tab, setTab] = useState<"reports" | "requests" | "members" | "stats" | "audit">(start ?? (can("view_reports") ? "reports" : "members"));
   const [requests, setRequests] = useState<JoinRequest[] | null>(null);
   const [roles, setRoles] = useState<Role[]>([]);
-  const [editingRole, setEditingRole] = useState<null | { id?: string; label: string; color: string; rank: number; permissions: string[]; isSystem: boolean }>(null);
-  const [rulesDraft, setRulesDraft] = useState<string | null>(null); // null until loaded, so saving cannot wipe them
   const [reports, setReports] = useState<AdminReport[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
-  const [words, setWords] = useState<BlockedWord[]>([]);
-  const [newWord, setNewWord] = useState("");
   const [warning, setWarning] = useState<Question | null>(null);
   const [warned, setWarned] = useState("");
   const [msg, setMsg] = useState("");
@@ -548,17 +503,13 @@ function AdminPanel({ token, perms, owner, start, onClose }: { token: string; pe
   }
   async function loadMembers() { try { setMembers(await adminMembers(token)); } catch { /* ignore */ } }
   async function loadStats() { try { setStats(await adminStats(token)); } catch { /* ignore */ } }
-  async function loadWords() { try { setWords(await adminWords(token)); } catch { /* ignore */ } }
   async function loadRoles() { try { setRoles(await getRoles(token)); } catch { /* ignore */ } }
 
   useEffect(() => {
     if (tab === "reports") loadReports();
     else if (tab === "requests") void loadRequests();
     else if (tab === "members") { loadMembers(); loadRoles(); }
-    else if (tab === "roles") loadRoles();
     else if (tab === "stats") loadStats();
-    else if (tab === "rules") { getRules(token).then((r) => setRulesDraft(r.rules ?? "")).catch((e) => setMsg(errorText(e, "Could not load the rules"))); }
-    else if (tab === "filter") loadWords();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
@@ -578,22 +529,6 @@ function AdminPanel({ token, perms, owner, start, onClose }: { token: string; pe
   async function remove(m: Member) { if (!window.confirm(`Remove ${m.username ?? m.displayName} from this nest? They can come back with a new invite.`)) return; try { await removeMember(token, m.id); setMsg("Member removed."); } catch (e) { setMsg(errorText(e, "Could not remove")); } loadMembers(); }
   async function unban(m: Member) { await act(() => unbanMember(token, m.id), "Member unbanned."); loadMembers(); }
   async function setRole(m: Member, r: string) { try { const res = await setMemberRole(token, m.id, r); const label = roles.find((x) => x.name === res.role)?.label ?? res.role; setMsg(`${m.username ?? m.displayName} is now ${label}.`); loadMembers(); } catch (e) { setMsg(errorText(e, "Could not change role")); } }
-  async function saveRole() {
-    if (!editingRole) return;
-    try {
-      const body = { label: editingRole.label.trim(), color: editingRole.color || null, rank: editingRole.rank, permissions: editingRole.permissions };
-      if (editingRole.id) await updateRole(token, editingRole.id, body); else await createRole(token, body);
-      setEditingRole(null); setMsg("Role saved."); loadRoles();
-    } catch (e) { setMsg(errorText(e, "Could not save role")); }
-  }
-  async function removeRole(r: Role) {
-    if (!window.confirm(`Delete the ${r.label} role? Members with it become regular members.`)) return;
-    try { await deleteRole(token, r.id); setMsg("Role deleted."); loadRoles(); loadMembers(); } catch (e) { setMsg(errorText(e, "Could not delete role")); }
-  }
-  function togglePerm(key: string) { setEditingRole((er) => er ? { ...er, permissions: er.permissions.includes(key) ? er.permissions.filter((x) => x !== key) : [...er.permissions, key] } : er); }
-  async function addW() { const w = newWord.trim(); if (!w) return; await act(async () => { await addWord(token, w); setNewWord(""); }, "Word blocked."); loadWords(); }
-  async function removeW(id: string) { await act(() => removeWord(token, id), "Word removed."); loadWords(); }
-
   return (
     <>
     <div className="modal-backdrop" onClick={onClose}>
@@ -602,10 +537,7 @@ function AdminPanel({ token, perms, owner, start, onClose }: { token: string; pe
           {can("view_reports") && <button className={tab === "reports" ? "active" : ""} onClick={() => setTab("reports")}>Reports</button>}
           {can("manage_invites") && <button className={tab === "requests" ? "active" : ""} onClick={() => setTab("requests")}>Requests</button>}
           <button className={tab === "members" ? "active" : ""} onClick={() => setTab("members")}>Members</button>
-          {can("manage_roles") && <button className={tab === "roles" ? "active" : ""} onClick={() => setTab("roles")}>Roles</button>}
           {can("view_analytics") && <button className={tab === "stats" ? "active" : ""} onClick={() => setTab("stats")}>Analytics</button>}
-          {can("manage_words") && <button className={tab === "filter" ? "active" : ""} onClick={() => setTab("filter")}>Modules</button>}
-          {can("manage_rules") && <button className={tab === "rules" ? "active" : ""} onClick={() => setTab("rules")}>Rules</button>}
           {can("view_audit_log") && <button className={tab === "audit" ? "active" : ""} onClick={() => setTab("audit")}>Audit log</button>}
         </div>
         {msg && <p className="small">{msg}</p>}
@@ -644,6 +576,7 @@ function AdminPanel({ token, perms, owner, start, onClose }: { token: string; pe
             ))}
           </ul>
         ))}
+        {tab === "members" && can("manage_roles") && <p className="muted small">Choose someone's role here. To add roles or change what they can do, open Nest settings and choose Roles.</p>}
         {tab === "members" && (
           <ul className="admin-list">
             {members.map((m) => (
@@ -680,46 +613,6 @@ function AdminPanel({ token, perms, owner, start, onClose }: { token: string; pe
             ))}
           </ul>
         )}
-        {tab === "roles" && (
-          <div className="roles-tab">
-            <div className="roles-head">
-              <p className="muted small">Roles bundle permissions. A member's role sets what they can do; higher rank means more authority.</p>
-              <button className="button sm" onClick={() => setEditingRole({ label: "", color: "#B5CF72", rank: 1, permissions: [], isSystem: false })}>New role</button>
-            </div>
-            <ul className="role-list">
-              {roles.map((r) => (
-                <li key={r.id}>
-                  <span className="role-chip"><span className="role-dot" style={{ background: r.color ?? "#555" }} />{r.label}</span>
-                  <span className="muted small">rank {r.rank} · {r.permissions.includes("administrator") ? "all permissions" : `${r.permissions.length} permission${r.permissions.length === 1 ? "" : "s"}`}{r.isSystem ? " · built-in" : ""}</span>
-                  <button className="ghost" onClick={() => setEditingRole({ id: r.id, label: r.label, color: r.color ?? "#B5CF72", rank: r.rank, permissions: r.permissions, isSystem: r.isSystem })}>Edit</button>
-                </li>
-              ))}
-            </ul>
-            {editingRole && (
-              <div className="role-editor">
-                <h4 className="stats-h">{editingRole.id ? "Edit role" : "New role"}</h4>
-                <label className="field"><span>Name</span><input className="input" maxLength={MAX_ROLE_NAME} value={editingRole.label} disabled={editingRole.isSystem} onChange={(e) => setEditingRole({ ...editingRole, label: e.target.value })} /></label>
-                <div className="role-editor-row">
-                  <label className="field role-color-field"><span>Colour</span><input className="input role-color" type="color" value={editingRole.color} onChange={(e) => setEditingRole({ ...editingRole, color: e.target.value })} /></label>
-                  <label className="field"><span>Rank</span><input className="input" type="number" min={0} max={99} value={editingRole.rank} disabled={editingRole.isSystem} onChange={(e) => setEditingRole({ ...editingRole, rank: Number(e.target.value) })} /></label>
-                </div>
-                <div className="perm-list">
-                  {PERMISSIONS.map((perm) => (
-                    <label key={perm.key} className="perm-item">
-                      <input type="checkbox" checked={editingRole.permissions.includes(perm.key)} disabled={!can(perm.key) && !roles.find((r) => r.id === editingRole.id)?.permissions.includes(perm.key)} onChange={() => togglePerm(perm.key)} />
-                      <span className="perm-main"><span className="perm-label">{perm.label}</span><span className="muted small">{perm.desc}</span></span>
-                    </label>
-                  ))}
-                </div>
-                <div className="role-editor-actions">
-                  <button className="button" onClick={saveRole}>Save role</button>
-                  <button className="link" onClick={() => setEditingRole(null)}>Cancel</button>
-                  {editingRole.id && !editingRole.isSystem && <button className="link danger" onClick={() => { const r = roles.find((x) => x.id === editingRole.id); if (r) removeRole(r); setEditingRole(null); }}>Delete role</button>}
-                </div>
-              </div>
-            )}
-          </div>
-        )}
         {tab === "stats" && stats && (
           <div className="stats">
             <div className="stat-tiles">
@@ -743,30 +636,7 @@ function AdminPanel({ token, perms, owner, start, onClose }: { token: string; pe
             <p className="muted small">First-party, aggregate counts from your own database. No third-party tracking.</p>
           </div>
         )}
-        {tab === "filter" && (
-          <div className="filter-tab">
-            <Modules token={token}>
-            <div className="field"><label htmlFor="sp-new-word">Word to block</label><div className="inline">
-              <input id="sp-new-word" className="input" value={newWord} onChange={(e) => setNewWord(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addW()} />
-              <button className="button" onClick={addW}>Add</button>
-            </div></div>
-            {words.length === 0 ? <p className="muted small">You have not added any words yet.</p> : (
-              <ul className="word-list">
-                {words.map((w) => (<li key={w.id}><span>{w.word}</span><button className="msg-act danger" onClick={() => removeW(w.id)}>Remove</button></li>))}
-              </ul>
-            )}
-            </Modules>
-          </div>
-        )}
-
         {tab === "audit" && <AuditLog token={token} />}
-        {tab === "rules" && (
-          <div className="filter-tab">
-            <p className="muted small">Members must agree to these rules before they can post. Saving changes asks everyone to agree again. Leave blank to turn the gate off.</p>
-            <label className="field"><span>Rules of this nest</span><textarea className="input bio-input" rows={10} maxLength={MAX_RULES} disabled={rulesDraft === null} value={rulesDraft ?? ""} onChange={(e) => setRulesDraft(e.target.value)} /></label>
-            <button className="button" disabled={rulesDraft === null} onClick={async () => { try { await setRules(token, rulesDraft ?? ""); setMsg("Rules saved."); } catch (e) { setMsg(errorText(e, "Could not save")); } }}>Save rules</button>
-          </div>
-        )}
         <button className="link center" onClick={onClose}>Close</button>
       </div>
     </div>
@@ -795,6 +665,7 @@ function menuPlace(x: number, y: number, items: number) {
 
 export function App() {
   const [mode, setMode] = useState<"login" | "register" | "forgot">("login");
+  const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -818,10 +689,11 @@ export function App() {
   const [nestId, setNestId] = useState("");
   const [nestMenu, setNestMenu] = useState(false);
   const [addNest, setAddNest] = useState<{ code: string } | null>(null);
-  const [nestDialog, setNestDialog] = useState<"invite" | "settings" | "apps" | "emojis" | "events" | "notifications" | null>(null);
+  const [nestDialog, setNestDialog] = useState<"events" | "notifications" | null>(null);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null); // which part of Nest settings is open
   const [events, setEvents] = useState<NestEvent[] | null>(null);
   const [emojis, setEmojis] = useState<EmojiList | null>(null);
-  const emojiContext = useMemo(() => ({ items: emojis?.items ?? null, onManage: () => setNestDialog("emojis") }), [emojis]);
+  const emojiContext = useMemo(() => ({ items: emojis?.items ?? null, onManage: () => setSettingsTab("emojis") }), [emojis]);
   const [aviaryReports, setAviaryReports] = useState(0);
   const [me, setMe] = useState("");
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -888,6 +760,41 @@ export function App() {
   const [sBio, setSBio] = useState("");
   const [sTz, setSTz] = useState("");
   const [viewProfile, setViewProfile] = useState<PublicProfile | null>(null);
+  // The nest's roles, for choosing someone's role from their profile.
+  const [nestRoles, setNestRoles] = useState<Role[] | null>(null);
+  const canGiveRoles = hasPerm(perms, "manage_roles");
+  useEffect(() => { if (viewProfile && canGiveRoles) getRoles(tokenRef.current).then(setNestRoles, () => setNestRoles(null)); }, [viewProfile?.id, canGiveRoles, nestId]); // eslint-disable-line react-hooks/exhaustive-deps
+  async function giveRole(who: PublicProfile, role: string) {
+    try {
+      await setMemberRole(tokenRef.current, who.id, role);
+      setToast(`${who.displayName} is now ${nestRoles?.find((r) => r.name === role)?.label ?? role}.`);
+      await loadRoster();
+    } catch (e) { setToast(errorText(e, "Could not change their role")); }
+  }
+
+  // Dragging in the list of conversations: a channel within or between categories, or a whole category.
+  const channelDrag = useDragOrder((item, target, where) => {
+    const token = tokenRef.current;
+    const failed = (e: unknown) => { setToast(errorText(e, "Could not move that")); void syncChannels(token); };
+    if (item.kind === "category") {
+      if (target.kind !== "category") return;
+      const order = placed(categories, item.id, target.id, where);
+      setCategories(order);
+      void updateCategory(token, item.id, { before: order[order.indexOf(item.id) + 1] ?? null }).catch(failed);
+      return;
+    }
+    const categoryOf = (c: Channel) => (c.category ?? "").trim() || null;
+    const moved = channels.find((c) => c.id === item.id);
+    const onto = target.kind === "channel" ? channels.find((c) => c.id === target.id) : null;
+    if (!moved || (target.kind === "channel" && !onto)) return;
+    const category = onto ? categoryOf(onto) : target.id || null; // a heading's id is its name, and "" is no category
+    const siblings = channels.filter((c) => c.kind !== "thread" && categoryOf(c) === category);
+    const order = onto ? placed(siblings, moved, onto, where) : [...siblings.filter((c) => c !== moved), moved];
+    const at = new Map(order.map((c, i) => [c.id, i]));
+    // Shown at once, then the server's answer replaces it.
+    setChannels((prev) => prev.map((c) => (at.has(c.id) ? { ...c, category, position: at.get(c.id) } : c)).sort((a, b) => (a.position ?? 0) - (b.position ?? 0)));
+    void orderChannels(token, category, order.map((c) => c.id)).catch(failed);
+  });
   const [rulesRequired, setRulesRequired] = useState(false);
   const [rulesText, setRulesText] = useState<string | null>(null);
   const [ctx, setCtx] = useState<{ x: number; y: number; items: { label: string; danger?: boolean; onClick: () => void }[] } | null>(null);
@@ -1140,7 +1047,7 @@ export function App() {
     clearView();
     live.current.channels = [];
     setChannels([]); setCategories([]); setChannelsError(false); setRoster([]); setEmojis(null); setEvents(null); setPerms([]); setRulesRequired(false); setRulesText(null);
-    setShowPins(false); setShowThreads(false); setShowAdmin(false); setManage(null); setNestMenu(false); setNestDialog(null);
+    setShowPins(false); setShowThreads(false); setShowAdmin(false); setManage(null); setNestMenu(false); setNestDialog(null); setSettingsTab(null);
     if (next && !next.closed) await Promise.all([refreshMe(), syncChannels(tokenRef.current)]);
   }
 
@@ -1821,86 +1728,67 @@ export function App() {
 
   if (!connected && !everConnectedRef.current) {
     return (
-      <div className="landing">
-        <section className="hero">
-          <SkyBackground />
-          <div className="hero-content">
-            <img className="hero-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
-            <h1 className="hero-title">Every voice matters.</h1>
-            <p className="hero-sub">Your people. Your conversations. Your freedom.</p>
-            <ul className="hero-points">
-              <li><span className="hero-ic">&#9679;</span> Private by design, with no ads or tracking</li>
-              <li><span className="hero-ic">&#9679;</span> Download or delete your data whenever you like</li>
-              <li><span className="hero-ic">&#9679;</span> Built for communities, not engagement metrics</li>
-            </ul>
-            <p className="hero-foot">A private home for your community.</p>
-            <img className="hero-pip" src="/sparrow/pip/svg/pip-welcome.svg" alt="" aria-hidden="true" />
-          </div>
-        </section>
-        <section className="auth">
-          <div className="auth-card">
-            <img className="auth-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
-            {notice && <p className="notice small">{notice}</p>}
-            {mode === "forgot" ? (
-              <>
-                <h2 className="auth-title">Reset your password</h2>
-                {forgotSent ? (
-                  <p className="auth-lede">If an account exists for that email, a reset link is on its way. Check your inbox.</p>
-                ) : (
-                  <>
-                    <p className="auth-lede">Enter your email and we will send you a reset link.</p>
-                    <label className="field">
-                      <span>Email</span>
-                      <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-                        onKeyDown={(e) => e.key === "Enter" && submitForgot()} />
-                    </label>
-                    <button className="button block" onClick={submitForgot} disabled={busy}>{busy ? "Please wait..." : "Send reset link"}</button>
-                    {error && <p className="error small">{error}</p>}
-                  </>
-                )}
-                <button className="link center" onClick={() => { setMode("login"); setError(""); setForgotSent(false); }}>Back to log in</button>
-              </>
+      <AuthShell welcome>
+        {notice && <p className="notice small" role="status">{notice}</p>}
+        {mode === "forgot" ? (
+          <form onSubmit={(e) => { e.preventDefault(); void submitForgot(); }}>
+            <h2 className="auth-title">Reset your password</h2>
+            {forgotSent ? (
+              <p className="auth-lede">If an account exists for that email, a reset link is on its way. Check your inbox, and your spam or junk folder.</p>
             ) : (
               <>
-                <h2 className="auth-title">{mode === "register" ? "Create your account" : "Welcome back"}</h2>
-                <p className="auth-lede">{mode === "register" ? "Join your community on Sparrow." : "Log in to your community."}</p>
+                <p className="auth-lede">Enter your email and we will send you a reset link.</p>
                 <label className="field">
                   <span>Email</span>
-                  <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+                  <input className="input" type="email" name="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
                 </label>
-                {mode === "register" && (
-                  <>
-                    <label className="field">
-                      <span>Username (yours alone, for mentions)</span>
-                      <input className="input" value={username} onChange={(e) => setUsername(e.target.value)} />
-                    </label>
-                    <label className="field">
-                      <span>Display name, how others see you <span className="muted">(optional)</span></span>
-                      <input className="input" maxLength={MAX_DISPLAY_NAME} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
-                    </label>
-                  </>
-                )}
-                <label className="field">
-                  <span>Password</span>
-                  <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && submitAuth()} />
-                </label>
-                <button className="button block" onClick={submitAuth} disabled={busy}>
-                  {busy ? "Please wait..." : mode === "register" ? "Create account" : "Log in"}
-                </button>
-                {mode === "register" && <p className="muted small terms-line">By creating an account you agree to the <button className="link" onClick={() => navigate("/terms")}>Terms</button> and <button className="link" onClick={() => navigate("/privacy")}>Privacy Policy</button>.</p>}
-                {error && <p className="error small">{error}</p>}
-                {mode === "login" && (
-                  <button className="link center" onClick={() => { setMode("forgot"); setError(""); }}>Forgot your password?</button>
-                )}
-                <button className="link center" onClick={() => { setMode(mode === "register" ? "login" : "register"); setError(""); }}>
-                  {mode === "register" ? "Already have an account? Log in" : "New here? Create an account"}
-                </button>
+                <button className="button block" disabled={busy}>{busy ? "Please wait..." : "Send reset link"}</button>
+                {error && <p className="error small" role="alert">{error}</p>}
               </>
             )}
-          </div>
-        </section>
-      </div>
+            <button type="button" className="link center" onClick={() => { setMode("login"); setError(""); setForgotSent(false); }}>Back to log in</button>
+          </form>
+        ) : (
+          <form onSubmit={(e) => { e.preventDefault(); void submitAuth(); }}>
+            <h2 className="auth-title">{mode === "register" ? "Create your account" : "Welcome back"}</h2>
+            <p className="auth-lede">{mode === "register" ? "Join your community on Sparrow." : "Log in to your community."}</p>
+            <label className="field">
+              <span>Email</span>
+              <input className="input" type="email" name="email" autoComplete="email" required autoFocus={!window.matchMedia("(pointer: coarse)").matches} value={email} onChange={(e) => setEmail(e.target.value)} />
+            </label>
+            {mode === "register" && (
+              <>
+                <label className="field">
+                  <span>Username (yours alone, for mentions)</span>
+                  <input className="input" name="username" autoComplete="username" autoCapitalize="none" required value={username} onChange={(e) => setUsername(e.target.value)} />
+                </label>
+                <label className="field">
+                  <span>Display name, how others see you <span className="muted">(optional)</span></span>
+                  <input className="input" name="name" autoComplete="nickname" maxLength={MAX_DISPLAY_NAME} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+                </label>
+              </>
+            )}
+            <div className="field">
+              <label htmlFor="sp-password">Password{mode === "register" && " (at least 8 characters)"}</label>
+              <span className="pw-wrap">
+                <input id="sp-password" className="input" type={showPassword ? "text" : "password"} name="password" autoComplete={mode === "register" ? "new-password" : "current-password"} required value={password} onChange={(e) => setPassword(e.target.value)} />
+                <button type="button" className="pw-show" aria-pressed={showPassword} aria-label={showPassword ? "Hide password" : "Show password"} onClick={() => setShowPassword((v) => !v)}>{showPassword ? "Hide" : "Show"}</button>
+              </span>
+            </div>
+            <button className="button block" disabled={busy}>
+              {busy ? "Please wait..." : mode === "register" ? "Create account" : "Log in"}
+            </button>
+            {mode === "register" && <p className="muted small terms-line">By creating an account you agree to the <button type="button" className="link" onClick={() => navigate("/terms")}>Terms</button> and <button type="button" className="link" onClick={() => navigate("/privacy")}>Privacy Policy</button>.</p>}
+            {error && <p className="error small" role="alert">{error}</p>}
+            {mode === "login" && (
+              <button type="button" className="link center" onClick={() => { setMode("forgot"); setError(""); }}>Forgot your password?</button>
+            )}
+            <button type="button" className="link center" onClick={() => { setMode(mode === "register" ? "login" : "register"); setError(""); }}>
+              {mode === "register" ? "Already have an account? Log in" : "New here? Create an account"}
+            </button>
+          </form>
+        )}
+      </AuthShell>
     );
   }
 
@@ -1922,7 +1810,7 @@ export function App() {
               <button role="menuitem" className="ctx-item" onClick={() => { setMeMenu(false); setShowStatus(true); }}>Set your status</button>
               <button role="menuitem" className="ctx-item" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? "Use light colours" : "Use dark colours"}</button>
               <div className="app-foot">
-                <button className="link" onClick={() => navigate("/terms")}>Terms</button> · <button className="link" onClick={() => navigate("/privacy")}>Privacy</button>
+                <button className="link" onClick={() => navigate("/terms")}>Terms</button> · <button className="link" onClick={() => navigate("/privacy")}>Privacy</button> · <a className="link" href={REPO} target="_blank" rel="noopener noreferrer">Source code</a>
                 <div>Beta {APP_VERSION} · © {new Date().getFullYear()} Anchorlight</div>
               </div>
             </div>
@@ -1939,12 +1827,10 @@ export function App() {
                 <>
                   <div className="pop-backdrop" onClick={() => setNestMenu(false)} />
                   <div className="nest-menu" role="menu">
-                    {can("manage_invites") && <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setNestDialog("invite"); }}>Invite people</button>}
-                    <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setNestDialog("emojis"); }}>Emojis and stickers</button>
-                    {!nest.closed && <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setNestDialog("apps"); }}>Apps</button>}
+                    {can("manage_invites") && !nest.closed && <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setSettingsTab("invites"); }}>Invite people</button>}
                     {!nest.closed && <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setNestDialog("notifications"); }}>Notifications</button>}
                     {isStaff && <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setShowAdmin(true); }}>Staff tools</button>}
-                    <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setNestDialog("settings"); }}>{nest.owner || can("manage_nest") ? "Nest settings" : "Leave nest"}</button>
+                    <button role="menuitem" className="ctx-item" onClick={() => { setNestMenu(false); setSettingsTab("overview"); }}>Nest settings</button>
                   </div>
                 </>
               )}
@@ -1956,7 +1842,7 @@ export function App() {
           </div>
         </div>
         {nest && !nest.closed && <button className="channel events-row" onClick={() => setNestDialog("events")}><span className="ch-name with-icon"><IconCalendar /> Events</span>{!!events?.some((e) => !e.cancelled) && <span className="muted small">{events.filter((e) => !e.cancelled).length} coming up</span>}</button>}
-        {nest && !nest.closed && <div className="section-label">
+        {nest && !nest.closed && <div className="section-label" {...(can("manage_channels") ? channelDrag.spot("category", "", { into: "channel" }) : {})}>
           <span>Conversations</span>
           {can("manage_channels") && <div className="pin-anchor">
             <button className="add-ch" title="Create" aria-label="Create a channel or category" aria-haspopup="menu" aria-expanded={addMenu} onClick={() => setAddMenu((v) => !v)}><IconPlus /></button>
@@ -1975,8 +1861,10 @@ export function App() {
             if (ignored.includes(c.last.authorId)) return "Message hidden";
             return c.last.system ? c.last.text : `${c.last.authorId === user?.id ? "You" : c.last.authorName}: ${c.last.text}`;
           };
+          // People who manage channels can drag them. The built-in System category stays as it is.
+          const movable = (c: Channel) => can("manage_channels") && c.kind !== "thread" && (c.category ?? "").trim() !== "System";
           const row = (c: Channel) => (
-            <button key={c.id} className={`channel${c.id === active && !inAviary ? " active" : ""}${c.unread ? " unread" : ""}${c.kind === "thread" ? " thread" : ""}`} onClick={() => { if (inAviary) navigate("/"); setNavOpen(false); joinChannel(c.id); }}>
+            <button key={c.id} {...(movable(c) ? channelDrag.spot("channel", c.id, { drag: true, takes: "channel" }) : {})} className={`channel${c.id === active && !inAviary ? " active" : ""}${c.unread ? " unread" : ""}${c.kind === "thread" ? " thread" : ""}`} onClick={() => { if (inAviary) navigate("/"); setNavOpen(false); joinChannel(c.id); }}>
               <span className="ch-tile">{c.kind === "thread" ? <IconThread /> : c.kind === "announcement" ? <IconMegaphone /> : <IconFeather />}</span>
               <span className="ch-text">
                 <span className="ch-name"><span>{c.name}</span></span>
@@ -1999,9 +1887,10 @@ export function App() {
           const otherCats = [...categories, ...[...inUse].filter((c) => c !== "System" && !categories.includes(c))];
           const renderCat = (cat: string) => {
             const key = `${nestId}:${cat}`, shut = !!collapsedCats[key], mine = tops.filter((c) => (c.category ?? "").trim() === cat);
+            const arrange = cat !== "System" && can("manage_channels");
             return (
               <div key={cat} className={cat === "System" ? "cat-group cat-system" : "cat-group"}>
-                <div className="cat-row">
+                <div className="cat-row" {...(arrange ? channelDrag.spot("category", cat, { drag: true, takes: "category", into: "channel" }) : {})}>
                   <button className="cat-head" aria-expanded={!shut} onClick={() => setCollapsedCats((m) => ({ ...m, [key]: !m[key] }))}>
                     <span className={shut ? "cat-caret collapsed" : "cat-caret"} aria-hidden="true">›</span>
                     <span className="cat-name">{cat}</span>
@@ -2101,7 +1990,7 @@ export function App() {
           onEditLast={() => { const last = [...messages].reverse().find((m) => m.authorId === user?.id && !m.system && !m.sticker && !m.poll); if (last) setEditingId(last.id); }} />}
         </NestEmojis.Provider>
       </main>}
-      {withMembers && <MemberPanel roster={roster} online={online} onProfile={(id) => void openUserProfile(id)} onMenu={openUserCtx} onClose={() => setShowMembers(false)} />}
+      {withMembers && <MemberPanel roster={roster} online={online} blocked={ignored} onProfile={(id) => void openUserProfile(id)} onMenu={openUserCtx} onClose={() => setShowMembers(false)} />}
 
       {toastBox}
       {ctx && (
@@ -2118,15 +2007,13 @@ export function App() {
       {warnings[0] && <WarningNotice key={warnings[0].id} warning={warnings[0]} onRead={async () => { const { id } = warnings[0]!; await acknowledgeWarning(tokenRef.current, id); setWarnings((w) => w.filter((x) => x.id !== id)); }} />}
       {addNest && <AddNest token={tokenRef.current} code={addNest.code} canCreate={canStartNest} profile={profile} onClose={() => setAddNest(null)}
         onDone={(id) => { setAddNest(null); if (inAviary) navigate("/"); void syncNests(id); }} />}
-      {nestDialog === "invite" && nest && <InviteDialog token={tokenRef.current} nest={nest} onClose={() => setNestDialog(null)} />}
       {pollDraft && <PollDialog start={pollDraft.form} onSend={(form) => sendPoll(pollDraft.channelId, form)} onClose={() => setPollDraft(null)} />}
       {nestDialog === "events" && nest && <EventsDialog token={tokenRef.current} list={events} canManage={can("manage_events")} nameOf={(id) => byId.get(id)?.displayName ?? "Former member"} onChanged={loadEvents} onClose={() => setNestDialog(null)} />}
-      {nestDialog === "apps" && nest && <AppsDialog token={tokenRef.current} nestName={nest.name} channels={channels} canManage={can("manage_apps")} canMention={can("mention_everyone")} onClose={() => setNestDialog(null)} />}
-      {nestDialog === "emojis" && nest && emojis && <EmojiManager token={tokenRef.current} nestName={nest.name} list={emojis} canManage={can("manage_emojis")} profile={profile} onChanged={loadEmojis} onClose={() => setNestDialog(null)} />}
       {nestDialog === "notifications" && nest && <NotificationsDialog token={tokenRef.current} nest={nest} channels={channels} device={needsHomeScreen ? "home-screen" : !canPush ? null : pushOn ? "on" : "off"}
         onNest={(notify) => setNests((prev) => prev.map((n) => (n.id === nest.id ? { ...n, notify } : n)))} onChannel={(id, notify) => patchChannel(id, () => ({ notify }))} onClose={() => setNestDialog(null)} />}
-      {nestDialog === "settings" && nest && <NestSettings token={tokenRef.current} nest={nest} roster={roster} myId={user?.id ?? ""} canEdit={can("manage_nest")} onDone={(text) => { setToast(text); void syncNests(); }}
-        onGone={(text) => void enterNest(null).then(() => syncNests()).then(() => setToast(text))} onClose={() => setNestDialog(null)} />}
+      {settingsTab && nest && <NestSettingsWindow token={tokenRef.current} nest={nest} roster={roster} myId={user?.id ?? ""} perms={perms} channels={channels} emojis={emojis} profile={profile} start={settingsTab}
+        onToast={setToast} onChanged={() => void syncNests()} onEmojis={loadEmojis} onRoster={loadRoster}
+        onGone={(text) => void enterNest(null).then(() => syncNests()).then(() => setToast(text))} onClose={() => setSettingsTab(null)} />}
       {showSearch && <SearchDialog token={tokenRef.current} onOpen={openMessage} onClose={() => setShowSearch(false)} />}
       {showSwitch && <QuickSwitcher channels={channels} onPick={joinChannel} onClose={() => setShowSwitch(false)} />}
       {manage && <ChannelSettings token={tokenRef.current} channel={manage} channels={channels} categories={categories} canStaff={can("view_staff_channels")} onDone={setToast}
@@ -2213,11 +2100,26 @@ export function App() {
               </div>
             </div>
             <div className="profile-tags">
-              {viewProfile.role !== "member" && <span className="tag">{byId.get(viewProfile.id)?.roleLabel ?? viewProfile.role}</span>}
+              {(byId.get(viewProfile.id)?.role ?? viewProfile.role) !== "member" && <span className="tag">{byId.get(viewProfile.id)?.roleLabel ?? viewProfile.role}</span>}
+              {ignored.includes(viewProfile.id) && <span className="tag danger">Blocked</span>}
               {viewProfile.timezone && <span className="tag">{viewProfile.timezone}</span>}
             </div>
             {viewProfile.bio && <p className="profile-bio">{viewProfile.bio}</p>}
             <p className="muted small">Joined {new Date(viewProfile.joinedAt).toLocaleDateString()}</p>
+            {ignored.includes(viewProfile.id) && <p className="notice small blocked-note">You have blocked {viewProfile.displayName}. Their messages are hidden from you, and they are not told.</p>}
+            {canGiveRoles && viewProfile.id !== user?.id && nestRoles && byId.has(viewProfile.id) && (() => {
+              const now = byId.get(viewProfile.id)!.role, mine = byId.get(user?.id ?? "")?.rank ?? 0;
+              // Only roles below your own, with nothing you cannot do yourself.
+              const mayGive = (r: Role) => r.name === now || can("administrator") || (r.rank < mine && r.permissions.every(can));
+              return (
+                <label className="field profile-role"><span>Role in {nest?.name ?? "this nest"}</span>
+                  <select className="input" value={now} onChange={(e) => void giveRole(viewProfile, e.target.value)}>
+                    {!nestRoles.some((r) => r.name === now) && <option value={now}>{now}</option>}
+                    {nestRoles.map((r) => <option key={r.id} value={r.name} disabled={!mayGive(r)}>{r.label}</option>)}
+                  </select>
+                </label>
+              );
+            })()}
             {viewProfile.id !== user?.id && <div className="account-row">
               <button className="ghost" onClick={() => { void toggleBlock(viewProfile.id, viewProfile.displayName); setViewProfile(null); }}>{ignored.includes(viewProfile.id) ? "Unblock" : "Block"}</button>
               <button className="ghost" onClick={() => { setReporting({ userId: viewProfile.id, name: viewProfile.displayName }); setViewProfile(null); }}>Report</button>

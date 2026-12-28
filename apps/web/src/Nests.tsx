@@ -167,7 +167,7 @@ export function InviteDialog({ token, nest, onClose }: { token: string; nest: Ne
         <label className="field"><span>Can be used</span>
           <select className="input" value={maxUses} onChange={(e) => setMaxUses(Number(e.target.value))}><option value={0}>No limit</option><option value={1}>Once</option><option value={10}>10 times</option><option value={50}>50 times</option></select></label>
       </div>
-      {nest.approval && <p className="muted small">New members wait for approval, even with a link. Requests are in the staff tools.</p>}
+      {nest.approval && <p className="muted small">New members wait for approval, even with a link. Requests are in Staff tools.</p>}
       <button className="button block" onClick={() => void make()}>Make an invite link</button>
       {link && <div className="inline invite-link"><input className="input" readOnly value={link} aria-label="Invite link" onFocus={(e) => e.target.select()} /><button className="button" onClick={() => void copy(link)}>{copied ? "Copied" : "Copy"}</button></div>}
       {err && <p className="error small">{err}</p>}
@@ -185,7 +185,7 @@ export function InviteDialog({ token, nest, onClose }: { token: string; nest: Ne
           })}</ul>
         </>
       )}
-      <button className="link center" onClick={onClose}>Close</button>
+      <button className="link center close-row" onClick={onClose}>Close</button>
     </Modal>
   );
 }
@@ -205,14 +205,15 @@ export function NestSettings({ token, nest, roster, myId, canEdit, onDone, onGon
   async function changePicture(file: File | null) {
     setBusy(true);
     await run(async () => {
-      const small = file && await cropPicture(file, "avatar").catch(() => { throw new Error("That file is not an image Sparrow can read."); });
+      const small = file && await cropPicture(file, "logo").catch(() => { throw new Error("That file is not an image Sparrow can read."); });
       setIcon((await setNestPicture(token, nest.id, small ? (await uploadFile(token, small, small.name)).id : null)).iconUrl);
     }, () => onDone(file ? "Nest picture updated." : "Nest picture removed."));
     setBusy(false);
   }
   async function run(work: () => Promise<unknown>, after: () => void) { setErr(""); try { await work(); after(); } catch (e) { setErr(errorText(e, "That did not work")); } }
   return (
-    <Modal title="Nest settings" onClose={onClose}>
+    <Modal title="Overview" onClose={onClose}>
+      {!canEdit && <div className="invite-card"><NestMark name={nest.name} url={icon} size={56} /><div><strong>{nest.name}</strong>{nest.description && <p className="muted small">{nest.description}</p>}</div></div>}
       {canEdit && (
         <>
           <div className="avatar-edit">
@@ -220,6 +221,7 @@ export function NestSettings({ token, nest, roster, myId, canEdit, onDone, onGon
             <label className="ghost file-label">{busy ? "Saving..." : icon ? "Change picture" : "Add a picture"}<input type="file" accept="image/*" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void changePicture(f); }} /></label>
             {icon && <button className="link small" disabled={busy} onClick={() => void changePicture(null)}>Remove</button>}
           </div>
+          <p className="muted small">A logo of any shape works. The whole picture is shown, with nothing cut off.</p>
           <label className="field"><span className="field-top">Name<span className="field-count">{name.length}/{MAX_NEST_NAME}</span></span><input className="input" maxLength={MAX_NEST_NAME} value={name} onChange={(e) => setName(e.target.value)} /></label>
           <label className="field"><span>Description, shown to people you invite</span><textarea className="input bio-input" maxLength={300} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
           {!nest.home && (
@@ -228,7 +230,7 @@ export function NestSettings({ token, nest, roster, myId, canEdit, onDone, onGon
               <p className="muted small">People with an invite ask to join, and wait until someone who can manage invites lets them in.</p>
             </div>
           )}
-          <button className="button block" disabled={!name.trim()} onClick={() => void run(() => updateNest(token, nest.id, { name, description, ...(nest.home ? {} : { approval }) }), () => { onDone("Nest updated."); onClose(); })}>Save</button>
+          <button className="button block" disabled={!name.trim()} onClick={() => void run(() => updateNest(token, nest.id, { name, description, ...(nest.home ? {} : { approval }) }), () => onDone("Nest updated."))}>Save</button>
         </>
       )}
       {err && <p className="error small">{err}</p>}
@@ -251,7 +253,7 @@ export function NestSettings({ token, nest, roster, myId, canEdit, onDone, onGon
         </div>
       )}
       {!nest.owner && <button className="link center danger" onClick={() => { if (window.confirm(`Leave ${nest.name}? You will need an invite to come back.`)) void run(() => leaveNest(token, nest.id), () => onGone(`You left ${nest.name}.`)); }}>Leave this nest</button>}
-      <button className="link center" onClick={onClose}>Close</button>
+      <button className="link center close-row" onClick={onClose}>Close</button>
     </Modal>
   );
 }

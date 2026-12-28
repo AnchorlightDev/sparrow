@@ -131,6 +131,28 @@ export function registerCommunity(app: FastifyInstance): void {
     return { channel: publicChannel(created!, accessOf(req)) };
   });
 
+  // Rearranges one category in a single step: the channels in "ids" end up in it, in that order.
+  // Dragging a channel into another category is the same request, with it added to the list.
+  app.put("/channels/order", { preHandler: requirePermission("manage_channels") }, async (req, reply) => {
+    const b = body(req);
+    const who = accessOf(req);
+    const ids = Array.isArray(b.ids) ? [...new Set(b.ids.filter((id): id is string => typeof id === "string" && UUID.test(id)))] : [];
+    if (!ids.length || ids.length > 500) return reply.code(400).send({ error: "choose the channels to arrange" });
+    const found = await db.select().from(channels).where(and(eq(channels.workspaceId, who.workspaceId), inArray(channels.id, ids), ne(channels.kind, "thread")));
+    if (found.length !== ids.length || found.some((c) => !canViewChannel(who, c))) return reply.code(404).send({ error: "no such channel" });
+    // The general channel stays in System, on its own.
+    if (found.some((c) => c.name === "general")) return reply.code(400).send({ error: "the general channel stays where it is" });
+    const filed = await useCategory(who.workspaceId, b.category);
+    if ("error" in filed) return reply.code(400).send(filed);
+    const moving = found.filter((c) => c.category !== filed.category);
+    await db.transaction(async (tx) => {
+      for (const [position, id] of ids.entries()) await tx.update(channels).set({ position, category: filed.category }).where(eq(channels.id, id));
+    });
+    await audit(req, "channel.update", moving.length === 1 ? `#${moving[0]!.name}` : filed.category ?? "channels", moving.length ? `moved to ${filed.category ?? "no category"}` : "order");
+    await publish({ type: "channels", nestId: who.workspaceId });
+    return { ok: true };
+  });
+
   app.patch("/channels/:id", { preHandler: requireAuth }, async (req, reply) => {
     const found = await visibleChannel(req, reply, "manage_channels");
     if (!found) return reply;

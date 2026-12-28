@@ -1,5 +1,5 @@
 import { errorText } from "./text";
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode, useId } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode, useId } from "react";
 import { AUTOMOD_MUTES, MAX_SITES, cleanSite, type AutoMod, type PresenceEntry, type PresenceStatus } from "@sparrow/shared";
 import { adminAudit, endOtherSignIns, endSignIn, listBlocks, type BlockedPerson, listSignIns, getAutoMod, getRoles, saveAutoMod, channelPins, deleteChannel, searchMessages, updateChannel, type AuditEntry, type Channel, type PinnedMessage, type Role, type RosterMember, type SearchResult, type SignIn, type PendingWarning, type Warning } from "./api";
 import { CategoryPicker } from "./Channels";
@@ -7,12 +7,18 @@ import { Avatar, STATUS_LABEL, roleStyle, whenOf } from "./ui";
 
 export { errorText };
 
+// True inside Nest settings, where a window's contents are shown as one of its sections instead.
+export const Embedded = createContext(false);
+
 export function Modal({ title, onClose, children, className = "" }: { title: string; onClose: () => void; children: ReactNode; className?: string }) {
+  const embedded = useContext(Embedded);
   useEffect(() => {
+    if (embedded) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, embedded]);
+  if (embedded) return <section className={`pane ${className}`} aria-label={title}><h3 className="modal-title">{title}</h3>{children}</section>;
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className={`modal ${className}`} role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}>
@@ -24,8 +30,8 @@ export function Modal({ title, onClose, children, className = "" }: { title: str
 }
 
 // ---------- members ----------
-export function MemberPanel({ roster, online, onProfile, onMenu, onClose }: {
-  roster: RosterMember[]; online: PresenceEntry[]; onProfile: (id: string) => void; onMenu: (e: MouseEvent, id: string, name: string) => void; onClose: () => void;
+export function MemberPanel({ roster, online, blocked, onProfile, onMenu, onClose }: {
+  roster: RosterMember[]; online: PresenceEntry[]; blocked: string[]; onProfile: (id: string) => void; onMenu: (e: MouseEvent, id: string, name: string) => void; onClose: () => void;
 }) {
   const here = new Map(online.map((o) => [o.userId, o]));
   const groups = new Map<string, RosterMember[]>();
@@ -43,11 +49,11 @@ export function MemberPanel({ roster, online, onProfile, onMenu, onClose }: {
             {list.map((m) => {
               const p = here.get(m.id);
               return (
-                <button key={m.id} className="member-row" onClick={() => onProfile(m.id)} onContextMenu={(e) => onMenu(e, m.id, m.displayName)}>
+                <button key={m.id} className={blocked.includes(m.id) ? "member-row is-blocked" : "member-row"} onClick={() => onProfile(m.id)} onContextMenu={(e) => onMenu(e, m.id, m.displayName)}>
                   <Avatar id={m.id} url={m.avatarUrl} size={32} status={p?.status ?? "offline"} />
                   <span className="member-text">
                     <span className="member-name" style={roleStyle(m.roleColor)}>{m.displayName}</span>
-                    {p?.customStatus && <span className="member-status">{p.customStatus}</span>}
+                    {blocked.includes(m.id) ? <span className="member-status blocked">Blocked</span> : p?.customStatus && <span className="member-status">{p.customStatus}</span>}
                   </span>
                 </button>
               );

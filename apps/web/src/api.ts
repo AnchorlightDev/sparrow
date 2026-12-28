@@ -234,6 +234,10 @@ export async function createRole(token: string, body: { label: string; color?: s
 export async function updateRole(token: string, id: string, body: { label?: string; color?: string | null; rank?: number; permissions?: string[] }): Promise<Role> {
   return (await request<{ role: Role }>(`/admin/roles/${id}`, { method: "PATCH", body, token })).role;
 }
+// Puts a role just above another, or as low as it can go when before is null.
+export function moveRole(token: string, id: string, before: string | null): Promise<unknown> {
+  return request(`/admin/roles/${id}/move`, { method: "POST", body: { before }, token });
+}
 export async function deleteRole(token: string, id: string): Promise<{ ok: boolean }> {
   return request(`/admin/roles/${id}`, { method: "DELETE", token });
 }
@@ -245,6 +249,10 @@ export function setMemberRole(token: string, id: string, role: string): Promise<
 export interface ChannelPatch { name?: string; topic?: string | null; category?: string | null; kind?: string; visibility?: string; viewRoles?: string[]; postRoles?: string[] | null; slowModeSeconds?: number; position?: number; }
 export async function updateChannel(token: string, id: string, body: ChannelPatch): Promise<Channel> {
   return (await request<{ channel: Channel }>(`/channels/${id}`, { method: "PATCH", body, token })).channel;
+}
+// Arranges one category: the channels listed end up in it, in that order.
+export function orderChannels(token: string, category: string | null, ids: string[]): Promise<unknown> {
+  return request("/channels/order", { method: "PUT", body: { category, ids }, token });
 }
 export async function createThread(token: string, channelId: string, messageId: string, name: string): Promise<Channel> {
   return (await request<{ channel: Channel }>(`/channels/${channelId}/threads`, { method: "POST", body: { messageId, name }, token })).channel;

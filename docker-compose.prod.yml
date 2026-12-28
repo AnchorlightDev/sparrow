@@ -1,19 +1,46 @@
-# Production overlay: adds Caddy (HTTPS reverse proxy) and builds the web client
-# with the public domain URLs. Run with:
+# Hosting Sparrow on your own domain. Adds Caddy, which answers on ports 80 and
+# 443 with HTTPS, and builds the app for the address in SPARROW_DOMAIN.
+#
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
+#
+# The steps are in docs/self-hosting.md.
 services:
+  # Only Caddy is reachable from outside. Everything else talks inside Docker.
+  postgres:
+    ports: !reset []
+  redis:
+    ports: !reset []
+
+  api:
+    ports: !reset []
+    environment:
+      APP_URL: "https://${SPARROW_DOMAIN:?set SPARROW_DOMAIN in .env}"
+      API_URL: "https://${SPARROW_DOMAIN}/api"
+
+  gateway:
+    ports: !reset []
+    environment:
+      APP_URL: "https://${SPARROW_DOMAIN}"
+
   web:
+    ports: !reset []
     build:
       args:
-        VITE_API_URL: "https://sparrowapp.au/api"
-        VITE_GATEWAY_URL: "wss://sparrowapp.au/ws"
+        VITE_API_URL: "https://${SPARROW_DOMAIN}/api"
+        VITE_GATEWAY_URL: "wss://${SPARROW_DOMAIN}/ws"
+        VITE_OPERATOR: "${SPARROW_OPERATOR:?set SPARROW_OPERATOR in .env}"
+        VITE_CONTACT: "${SPARROW_CONTACT:?set SPARROW_CONTACT in .env}"
+        VITE_SOURCE_URL: "${SPARROW_SOURCE_URL:-}"
 
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
+    environment:
+      SPARROW_DOMAIN: "${SPARROW_DOMAIN}"
     ports:
       - "80:80"
       - "443:443"
+      - "443:443/udp"
     volumes:
       - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

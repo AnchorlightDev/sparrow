@@ -1,20 +1,21 @@
 // The Terms and Privacy Policy shown inside the app. The website has its own copies in
-// apps/web/site/terms and apps/web/site/privacy: change both together, so they always match.
+// the sparrow-website repository (public/terms and public/privacy): change both together, so they always match.
 // This is a starting template, not legal advice. Have an Australian solicitor
 // review it, and fill the [bracketed] placeholders, before relying on it.
 
 export interface LegalSection { h: string; body: string[]; }
 export interface LegalDoc { title: string; updated: string; intro: string[]; sections: LegalSection[]; }
 
-const OPERATOR = "Anchorlight";
-const CONTACT = "hello@sparrowapp.au";
-const UPDATED = "13 December 2026";
+// Who runs this Sparrow, and how to reach them. Someone hosting their own sets these in .env.
+const OPERATOR = (import.meta.env.VITE_OPERATOR as string) || "Anchorlight";
+export const CONTACT = (import.meta.env.VITE_CONTACT as string) || "hello@sparrowapp.au";
+const UPDATED = "28 December 2026";
 
 export const TERMS: LegalDoc = {
   title: "Terms of Service",
   updated: UPDATED,
   intro: [
-    `These Terms govern your use of the ${OPERATOR} community on Sparrow (the "service"). Sparrow is self-hosted software, and this community is operated by ${OPERATOR} ("we", "us"). By creating an account or using the service, you agree to these Terms.`
+    `These Terms govern your use of the ${OPERATOR} community on Sparrow (the "service"). Sparrow is open source software that anyone can host, and this community is operated by ${OPERATOR} ("we", "us"). By creating an account or using the service, you agree to these Terms.`
   ],
   sections: [
     { h: "Who can use the service", body: [
@@ -32,7 +33,7 @@ export const TERMS: LegalDoc = {
       "To keep the community safe, our staff may remove content, and mute, suspend or ban accounts, at their discretion, including without prior notice where needed to protect members. We may also act on reports from members."
     ] },
     { h: "Availability", body: [
-      "The service is self-hosted and provided on an as-is and as-available basis. We do not guarantee it will always be available, uninterrupted or error-free, and we may change or discontinue features."
+      "The service is provided on an as-is and as-available basis. We do not guarantee it will always be available, uninterrupted or error-free, and we may change or discontinue features."
     ] },
     { h: "Liability", body: [
       "To the maximum extent permitted by law, we are not liable for any loss or damage arising from your use of the service. Nothing in these Terms excludes, restricts or modifies any guarantee, right or remedy you have under the Australian Consumer Law that cannot lawfully be excluded."
@@ -54,9 +55,9 @@ export const TERMS: LegalDoc = {
 
 export const PRIVACY: LegalDoc = {
   title: "Privacy Policy",
-  updated: "27 December 2026",
+  updated: "28 December 2026",
   intro: [
-    "This policy explains how Anchorlight (\"we\", \"us\") handles personal information for our community on Sparrow. We handle personal information in line with the Privacy Act 1988 (Cth) and the Australian Privacy Principles (APPs). Sparrow is self-hosted, so your information is stored on our own server, not on a central Sparrow service."
+    `This policy explains how ${OPERATOR} ("we", "us") handles personal information for our community on Sparrow. We handle personal information in line with the Privacy Act 1988 (Cth) and the Australian Privacy Principles (APPs). Each Sparrow is run by whoever hosts it, so your information is stored on our own server, not on a central Sparrow service.`
   ],
   sections: [
     { h: "What we collect", body: [
@@ -85,7 +86,7 @@ export const PRIVACY: LegalDoc = {
       "If we ever introduce automated or AI-assisted decision-making that could significantly affect a member, we will update this policy to describe the kinds of personal information used and the nature of those decisions, in line with the automated decision-making transparency obligation that applies under the Privacy Act from 10 December 2026."
     ] },
     { h: "Access and correction", body: [
-      "You can ask to see the personal information we hold about you, and to correct it if it is wrong, in line with APPs 12 and 13. Contact us at hello@sparrowapp.au. You can change your profile yourself in the app, and Download my data, in your profile, gives you a copy of your information at any time."
+      `You can ask to see the personal information we hold about you, and to correct it if it is wrong, in line with APPs 12 and 13. Contact us at ${CONTACT}. You can change your profile yourself in the app, and Download my data, in your profile, gives you a copy of your information at any time.`
     ] },
     { h: "Keeping and deleting information", body: [
       "We keep your information while your account is active and for as long as needed to run the community or meet legal obligations.",
@@ -100,7 +101,7 @@ export const PRIVACY: LegalDoc = {
       "We may update this policy from time to time and will update the date above."
     ] },
     { h: "Contact and complaints", body: [
-      "For any privacy question or concern, contact us at hello@sparrowapp.au. If you are not satisfied with our response, you can complain to the OAIC at oaic.gov.au."
+      `For any privacy question or concern, contact us at ${CONTACT}. If you are not satisfied with our response, you can complain to the OAIC at oaic.gov.au.`
     ] }
   ]
 };

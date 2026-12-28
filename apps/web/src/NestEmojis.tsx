@@ -79,7 +79,7 @@ export function EmojiManager({ token, nestName, list, canManage, profile, onChan
       {err && <p className="error small">{err}</p>}
       {here.length ? <ul className="emoji-list">{here.map(row)}</ul> : <p className="muted">Nobody has added {kind === "emoji" ? "an emoji" : "a sticker"} to this nest yet.</p>}
       {elsewhere.length > 0 && <><h4 className="stats-h">Yours in other nests</h4><ul className="emoji-list">{elsewhere.map(row)}</ul></>}
-      <button className="link center" onClick={onClose}>Close</button>
+      <button className="link center close-row" onClick={onClose}>Close</button>
     </Modal>
   );
 }

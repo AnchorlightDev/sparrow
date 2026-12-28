@@ -59,15 +59,22 @@ export async function shrinkEmoji(file: File, kind: EmojiKind): Promise<File> {
 }
 
 // Profile pictures and banners: cut from the middle and made small, whatever was chosen.
-const SHAPES = { avatar: [256, 256, "image/png"], banner: [900, 300, "image/jpeg"] } as const;
+// A nest's logo is made small too, but kept whole, with clear space around it where it is not square.
+const SHAPES = { avatar: [256, 256, "image/png"], logo: [256, 256, "image/png"], banner: [900, 300, "image/jpeg"] } as const;
 export async function cropPicture(file: File, kind: keyof typeof SHAPES): Promise<File> {
   const [w, h, type] = SHAPES[kind];
   const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
-  const scale = Math.min(bmp.width / w, bmp.height / h);
-  const cw = w * scale, ch = h * scale;
   const canvas = document.createElement("canvas");
   canvas.width = w; canvas.height = h;
-  canvas.getContext("2d")!.drawImage(bmp, (bmp.width - cw) / 2, (bmp.height - ch) / 2, cw, ch, 0, 0, w, h);
+  if (kind === "logo") {
+    const fit = Math.min(w / bmp.width, h / bmp.height);
+    const dw = bmp.width * fit, dh = bmp.height * fit;
+    canvas.getContext("2d")!.drawImage(bmp, (w - dw) / 2, (h - dh) / 2, dw, dh);
+  } else {
+    const scale = Math.min(bmp.width / w, bmp.height / h);
+    const cw = w * scale, ch = h * scale;
+    canvas.getContext("2d")!.drawImage(bmp, (bmp.width - cw) / 2, (bmp.height - ch) / 2, cw, ch, 0, 0, w, h);
+  }
   bmp.close();
   const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, type, 0.88));
   if (!blob) throw new Error("could not read that image");

@@ -12,6 +12,13 @@ ARG VITE_COMMIT
 ARG VITE_VERSION
 ENV VITE_COMMIT=$VITE_COMMIT
 ENV VITE_VERSION=$VITE_VERSION
+# Who runs this Sparrow, how to reach them, and where its source code is. Shown on the sign-in screen and in the terms.
+ARG VITE_OPERATOR
+ARG VITE_CONTACT
+ARG VITE_SOURCE_URL
+ENV VITE_OPERATOR=$VITE_OPERATOR
+ENV VITE_CONTACT=$VITE_CONTACT
+ENV VITE_SOURCE_URL=$VITE_SOURCE_URL
 RUN pnpm --filter @sparrow/web build
 
 # Runs without root, for hosts that drop container privileges. Listens on 8080.
@@ -20,8 +27,5 @@ USER root
 RUN apk upgrade --no-cache
 USER nginx
 COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
-# app (SPA) at /app, marketing site at /site (brand assets from public, then site overlay)
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html/app
-COPY apps/web/public/ /usr/share/nginx/html/site/
-COPY apps/web/site/ /usr/share/nginx/html/site/
 EXPOSE 8080

@@ -73,7 +73,7 @@ export function AppsDialog({ token, nestName, channels, canManage, canMention, o
           </li>
         ))}</ul>
       )}
-      <button className="link center" onClick={onClose}>Close</button>
+      <button className="link center close-row" onClick={onClose}>Close</button>
     </Modal>
   );
 }

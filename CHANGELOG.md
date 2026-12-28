@@ -6,6 +6,14 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 
 ### Added
 
+- Sparrow is now open source, under the AGPL-3.0 licence. You can host your own on your own server and domain: see docs/self-hosting.md. The sign-in screen has a Source code link.
+- Hosting your own needs only a domain and a few settings in `.env`. Set `SPARROW_DOMAIN`, `SPARROW_OPERATOR` and `SPARROW_CONTACT`, and the Terms and Privacy Policy name you as the one who runs it.
+- Drag channels and categories with a mouse to rearrange them, or to move a channel into another category. Move up and Move down are still there for phones and keyboards.
+- Drag roles into order. A role has authority over the roles below it, and this replaces typing a number.
+- Give someone a role from their profile, if you are allowed to give that role.
+- Each role has a People tab: see who has it, add people by name, or take it away.
+- A Blocked label on people you have blocked, in the member list and on their profile.
+- Pictures open and close with a short animation, unless your device asks for less motion.
 - Apps: post into a channel from GitHub, a game server or anything else that can call a web address. Staff with the new Manage apps permission add one under Apps in the nest's menu and get a secret link for it. Its messages carry an App label, and everyone in the nest can see which apps are there. Up to 10 in a nest.
 - Follow a nest's events in Google, Apple or Outlook calendars with your own private link, at the bottom of the Events window. New events, changes and cancellations turn up there by themselves. The link stops working when you leave the nest.
 - Wardens and keepers can switch an app off from the Aviary.
@@ -14,6 +22,11 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 
 ### Changed
 
+- One Nest settings window holds everything about a nest: overview, roles, invites, rules, filters, emojis and stickers, and apps. Roles, rules and filters moved there from Staff tools, which keeps reports, requests, members, counts and the log.
+- A new sign-in screen, with a button to show your password, and it works better with password managers.
+- A nest's picture is shown whole in a rounded square, so a wide or tall logo is no longer cut off. Pictures added before this were already cropped, so add yours again to see all of it.
+- The Terms say Sparrow is open source software that anyone can host.
+- The website moved to its own repository, and the app's web server now serves only the app, at any address.
 - The Privacy Policy says that keepers and wardens can open any channel, that each time is logged, and that keepers can see account email addresses. It also covers calendar apps that follow a nest's events.
 
 ### Fixed

@@ -1,20 +1,31 @@
-# Sparrow reverse proxy. Serves the web app, API and gateway on one domain
-# with automatic HTTPS. Requires sparrowapp.au to resolve to this host and
-# ports 80 and 443 reachable from the internet (for the Let's Encrypt challenge).
-sparrowapp.au {
+# Sparrow on one address, with HTTPS that renews itself.
+# SPARROW_DOMAIN comes from .env. It has to point at this computer, and ports
+# 80 and 443 have to be reachable from the internet so a certificate can be issued.
+{$SPARROW_DOMAIN} {
 	encode zstd gzip
 
-	# API: /api/* -> api service, with the /api prefix stripped.
+	# Apps that draw a card for a link cannot run Sparrow, so an invite link
+	# sends them to a small page from the API instead.
+	@link_reader {
+		path_regexp invite ^/join/([A-Za-z0-9_-]+)$
+		header_regexp User-Agent (?i)(discordbot|facebookexternalhit|whatsapp|twitterbot|slackbot|telegrambot|linkedinbot|redditbot|skypeuripreview)
+	}
+	handle @link_reader {
+		rewrite * /invites/{re.invite.1}/preview
+		reverse_proxy api:3001
+	}
+
+	# The API, at /api (the prefix is removed before it gets there).
 	handle_path /api/* {
 		reverse_proxy api:3001
 	}
 
-	# Realtime gateway WebSocket.
+	# Live updates, over a WebSocket.
 	handle /ws* {
 		reverse_proxy gateway:3002
 	}
 
-	# Everything else: the web client.
+	# Everything else is the app itself.
 	handle {
 		reverse_proxy web:8080
 	}
