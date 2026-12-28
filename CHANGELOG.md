@@ -6,7 +6,7 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 
 ### Added
 
-- Sparrow is now open source, under the AGPL-3.0 licence. You can host your own on your own server and domain: see docs/self-hosting.md. The sign-in screen has a Source code link.
+- Sparrow is now open source, under the AGPL-3.0 licence. You can host your own on your own server and domain: see the guide at https://anchorlight.dev/docs/products/sparrow/self-hosting. The sign-in screen has a Source code link.
 - Hosting your own needs only a domain and a few settings in `.env`. Set `SPARROW_DOMAIN`, `SPARROW_OPERATOR` and `SPARROW_CONTACT`, and the Terms and Privacy Policy name you as the one who runs it.
 - Drag channels and categories with a mouse to rearrange them, or to move a channel into another category. Move up and Move down are still there for phones and keyboards.
 - Drag roles into order. A role has authority over the roles below it, and this replaces typing a number.

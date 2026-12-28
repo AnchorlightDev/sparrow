@@ -7,7 +7,7 @@ Sparrow is community chat for churches, clubs, classes and groups of friends. Ea
 There are two ways to use it:
 
 - **Use the one we host.** Anchorlight runs a public Sparrow at [app.sparrowapp.au](https://app.sparrowapp.au). Sign up, start a nest and invite your people. It works in a browser or added to your home screen.
-- **Host your own.** Run the same app on your own server and domain, so everything your community says stays with you. See [Host your own Sparrow](docs/self-hosting.md).
+- **Host your own.** Run the same app on your own server and domain, so everything your community says stays with you. See [Host your own Sparrow](https://anchorlight.dev/docs/products/sparrow/self-hosting).
 
 More:
 
@@ -97,7 +97,7 @@ packages/
   db/         The database tables, and the script that creates and updates them
   shared/     Code all three services use, such as message types and filters
   tokens/     Colours, fonts and sizes
-docs/         The self-hosting guide, and notes for the app stores
+docs/         Notes for the app stores
 infra/        Proxy and tunnel settings
 scripts/      Build and signing helpers
 ```
@@ -142,7 +142,7 @@ This is for trying it on one computer. It has no HTTPS, so do not put it on the 
 
 ## Host your own Sparrow
 
-[docs/self-hosting.md](docs/self-hosting.md) is the full guide. In short: point a domain at a server with Docker, set `SPARROW_DOMAIN`, `SPARROW_OPERATOR`, `SPARROW_CONTACT`, `GATEWAY_TOKEN_SECRET` and your email settings in `.env`, then:
+The full guide is at [anchorlight.dev](https://anchorlight.dev/docs/products/sparrow/self-hosting), with the rest of the Sparrow documentation. In short: point a domain at a server with Docker, set `SPARROW_DOMAIN`, `SPARROW_OPERATOR`, `SPARROW_CONTACT`, `GATEWAY_TOKEN_SECRET` and your email settings in `.env`, then:
 
 ```
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d

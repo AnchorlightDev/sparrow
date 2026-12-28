@@ -3,7 +3,7 @@
 #
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
 #
-# The steps are in docs/self-hosting.md.
+# The steps are at https://anchorlight.dev/docs/products/sparrow/self-hosting
 services:
   # Only Caddy is reachable from outside. Everything else talks inside Docker.
   postgres:
