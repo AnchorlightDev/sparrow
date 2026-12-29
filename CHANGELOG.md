@@ -2,6 +2,24 @@
 
 What changed in each release of Sparrow, newest first. Versions follow [semantic versioning](https://semver.org): before 1.0, a minor version may change how things work.
 
+## 0.4.0 (2026-12-29)
+
+### Added
+
+- With Songbird, a nest's owner can add a banner. It shows behind the nest's name and on its invites. Aviary staff can take one down.
+- With Songbird, a nest's owner can write a message for the people they invite. It shows on the invite, and in other apps when a link is shared.
+
+### Changed
+
+- The loading, sign-in, Terms and Privacy pages now come in light as well as dark. Until you choose one in Sparrow, it uses whichever your device does.
+- The general channel no longer sits in a built-in System category. It starts outside any category, and you can drag it, or file it under a category, like any other channel.
+
+### Fixed
+
+- On phones Sparrow opens on your list of conversations. It used to open inside one, and going back before touching anything closed the app, so it had to load again.
+- Tapping the back arrow twice no longer loads the whole app again.
+- Logging out no longer says you have been signed out, as if it were a surprise.
+
 ## 0.3.0 (2026-12-29)
 
 ### Added
