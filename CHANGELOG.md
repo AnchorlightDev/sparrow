@@ -2,32 +2,7 @@
 
 What changed in each release of Sparrow, newest first. Versions follow [semantic versioning](https://semver.org): before 1.0, a minor version may change how things work.
 
-## Unreleased
-
-### Added
-
-- People with Songbird have a mark beside their name in the member list and a Songbird badge on their profile, for everyone in their nests to see.
-- Kick someone from the menu on their name. They leave the nest but can come back with an invite. Staff tools already had this, called Remove, and now says Kick too.
-
-## 0.4.0 (2026-12-29)
-
-### Added
-
-- With Songbird, a nest's owner can add a banner. It shows behind the nest's name and on its invites. Aviary staff can take one down.
-- With Songbird, a nest's owner can write a message for the people they invite. It shows on the invite, and in other apps when a link is shared.
-
-### Changed
-
-- The loading, sign-in, Terms and Privacy pages now come in light as well as dark. Until you choose one in Sparrow, it uses whichever your device does.
-- The general channel no longer sits in a built-in System category. It starts outside any category, and you can drag it, or file it under a category, like any other channel.
-
-### Fixed
-
-- On phones Sparrow opens on your list of conversations. It used to open inside one, and going back before touching anything closed the app, so it had to load again.
-- Tapping the back arrow twice no longer loads the whole app again.
-- Logging out no longer says you have been signed out, as if it were a surprise.
-
-## 0.3.0 (2026-12-29)
+## 0.3.0 (2026-12-30)
 
 ### Added
 
@@ -39,11 +14,17 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 - Each role has a People tab: see who has it, add people by name, or take it away.
 - A Blocked label on people you have blocked, in the member list and on their profile.
 - Pictures open and close with a short animation, unless your device asks for less motion.
-- Apps: post into a channel from GitHub, a game server or anything else that can call a web address. Staff with the new Manage apps permission add one under Apps in the nest's menu and get a secret link for it. Its messages carry an App label, and everyone in the nest can see which apps are there. Up to 10 in a nest.
+- Apps: post into a channel from GitHub, a game server or anything else that can call a web address. Staff with the new Manage apps permission add one under Apps in Nest settings and get a secret link for it. Its messages carry an App label, and everyone in the nest can see which apps are there. Up to 10 in a nest.
 - Follow a nest's events in Google, Apple or Outlook calendars with your own private link, at the bottom of the Events window. New events, changes and cancellations turn up there by themselves. The link stops working when you leave the nest.
 - Wardens and keepers can switch an app off from the Aviary.
 - Add an event to Google Calendar, or save a file that phone and computer calendars can open. For a repeating event, each date can be added on its own.
 - Hide a picture or video when you send it. It stays covered, and is not downloaded, until someone taps it.
+- With Songbird, a nest's owner can add a banner. It shows behind the nest's name and on its invites. Aviary staff can take one down.
+- With Songbird, a nest's owner can write a message for the people they invite. It shows on the invite, and in other apps when a link is shared.
+- People with Songbird have a mark beside their name in the member list and a Songbird badge on their profile, for everyone in their nests to see.
+- Kick someone from the menu on their name. They leave the nest but can come back with an invite. Staff tools already had this, called Remove, and now says Kick too.
+- Messages can have headings, bulleted and numbered lists, underlined words and named links, such as `[our rules](https://example.com)`. The site a named link opens is always shown beside it.
+- Buttons for formatting. Select some of what you are writing to see them, or choose + then Format text to keep them open. Ctrl+B and Ctrl+I work too, or Command on a Mac.
 
 ### Changed
 
@@ -53,12 +34,19 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 - The Terms say Sparrow is open source software that anyone can host.
 - The website moved to its own repository, and the app's web server now serves only the app, at any address.
 - The Privacy Policy says that keepers and wardens can open any channel, that each time is logged, and that keepers can see account email addresses. It also covers calendar apps that follow a nest's events.
+- The loading, sign-in, Terms and Privacy pages now come in light as well as dark. Until you choose one in Sparrow, it uses whichever your device does.
+- The general channel no longer sits in a built-in System category. It starts outside any category, and you can drag it, or file it under a category, like any other channel.
+- The channel list, replies, search, pins and notifications show the words of a message without its formatting marks.
 
 ### Fixed
 
 - Server logs no longer keep the words people search for, or the codes in emailed links.
 - The event form no longer says reminders only arrive while Sparrow is open.
 - The screen for a suspended account says who to contact.
+- On phones Sparrow opens on your list of conversations. It used to open inside one, and going back before touching anything closed the app, so it had to load again.
+- Tapping the back arrow twice no longer loads the whole app again.
+- Logging out no longer says you have been signed out, as if it were a surprise.
+- Someone kicked while they were offline stayed in everyone's member list until it was reloaded, and kicking them again said "No such member".
 
 ## 0.2.0 (2026-12-24)
 
