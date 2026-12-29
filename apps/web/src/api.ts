@@ -359,10 +359,13 @@ export function addEmoji(token: string, kind: EmojiKind, name: string, attachmen
 export function removeEmoji(token: string, id: string): Promise<{ ok: boolean }> { return request(`/emojis/${id}`, { method: "DELETE", token }); }
 
 // ---------- nests ----------
-export interface Nest { id: string; name: string; description: string | null; iconUrl: string | null; home: boolean; approval: boolean; owner: boolean; closed: boolean; closedReason: string | null; unread: boolean; mentions: number; notify: NotifyLevel; }
+// "saved" is only for the owner: what they set up with Songbird, even while it does not show.
+export interface Nest { id: string; name: string; description: string | null; iconUrl: string | null; bannerUrl: string | null; saved?: { bannerUrl: string | null; inviteMessage: string | null }; home: boolean; approval: boolean; owner: boolean; closed: boolean; closedReason: string | null; unread: boolean; mentions: number; notify: NotifyLevel; }
 export function listNests(token: string): Promise<{ nests: Nest[]; canCreate: boolean; needsPremium: boolean }> { return request("/nests", { token }); }
 export async function createNest(token: string, name: string): Promise<{ id: string; name: string }> { return (await request<{ nest: { id: string; name: string } }>("/nests", { method: "POST", body: { name }, token })).nest; }
 export function updateNest(token: string, id: string, body: { name?: string; description?: string; approval?: boolean }): Promise<unknown> { return request(`/nests/${id}`, { method: "PATCH", body, token }); }
+export function setNestBanner(token: string, id: string, attachmentId: string | null): Promise<{ bannerUrl: string | null }> { return request(`/nests/${id}/banner`, { method: "PUT", body: { attachmentId }, token }); }
+export function setInviteMessage(token: string, id: string, inviteMessage: string): Promise<unknown> { return request(`/nests/${id}`, { method: "PATCH", body: { inviteMessage }, token }); }
 export function setNestPicture(token: string, id: string, attachmentId: string | null): Promise<{ iconUrl: string | null }> { return request(`/nests/${id}/picture`, { method: "PUT", body: { attachmentId }, token }); }
 export function deleteNest(token: string, id: string, confirm: string): Promise<unknown> { return request(`/nests/${id}`, { method: "DELETE", body: { confirm }, token }); }
 export function setNestNotify(token: string, id: string, level: NotifyLevel): Promise<unknown> { return request(`/nests/${id}/notify`, { method: "PUT", body: { level }, token }); }
@@ -371,7 +374,7 @@ export function leaveNest(token: string, id: string): Promise<unknown> { return 
 export function transferNest(token: string, id: string, userId: string): Promise<unknown> { return request(`/nests/${id}/owner`, { method: "POST", body: { userId }, token }); }
 
 export interface Invite { code: string; uses: number; maxUses: number | null; expiresAt: string | null; createdAt: string; createdBy: string | null; }
-export interface InvitePreview { id: string; name: string; description: string | null; iconUrl: string | null; members: number; joined: boolean; approval: boolean; waiting: boolean; }
+export interface InvitePreview { id: string; name: string; description: string | null; iconUrl: string | null; bannerUrl: string | null; inviteMessage: string | null; members: number; joined: boolean; approval: boolean; waiting: boolean; }
 export interface JoinRequest { id: string; displayName: string; username: string | null; avatarUrl: string | null; joinedAt: string; note: string | null; at: string; }
 export async function listInvites(token: string): Promise<Invite[]> { return (await request<{ invites: Invite[] }>("/admin/invites", { token })).invites; }
 export async function createInvite(token: string, days: number, maxUses: number): Promise<string> { return (await request<{ code: string }>("/admin/invites", { method: "POST", body: { days, maxUses }, token })).code; }
@@ -385,7 +388,7 @@ export function withdrawRequest(token: string, nestId: string): Promise<unknown>
 // ---------- the Aviary ----------
 type Day = { day: string; count: number };
 export interface AviaryOverview { totals: { nests: number; closed: number; people: number; suspended: number; messages: number; reports: number }; messagesPerDay: Day[]; joinsPerDay: Day[]; }
-export interface AviaryNest { id: string; name: string; description: string | null; iconUrl: string | null; ownerId: string | null; ownerName: string | null; ownerUsername: string | null; home: boolean; closedAt: string | null; closedReason: string | null; createdAt: string; members: number; messages: number; reports: number; lastMessageAt: string | null; }
+export interface AviaryNest { id: string; name: string; description: string | null; iconUrl: string | null; bannerUrl: string | null; inviteMessage: string | null; ownerId: string | null; ownerName: string | null; ownerUsername: string | null; home: boolean; closedAt: string | null; closedReason: string | null; createdAt: string; members: number; messages: number; reports: number; lastMessageAt: string | null; }
 export interface AviaryNestDetail {
   emojis: NestEmoji[];
   events: NestEvent[];

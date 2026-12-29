@@ -8,6 +8,7 @@ import { version } from "../package.json";
 import { putBack, type Draft } from "./drafts";
 import { forgetToken, untilAnswered } from "./session";
 import { MessageList } from "./MessageList";
+import { replacePage, stepBack } from "./back";
 import { CategoryDialog, CreateChannel } from "./Channels";
 import { placed, useDragOrder } from "./dragOrder";
 import { NestSettingsWindow, type SettingsTab } from "./Settings";
@@ -51,6 +52,11 @@ function Bird({ top, duration, delay, scale }: { top: number; duration: number; 
   );
 }
 
+// One is drawn for dark pages and one for light. The styles show the one that fits.
+function Wordmark({ className, onClick }: { className: string; onClick?: () => void }) {
+  return <>{(["dark", "light"] as const).map((on) => <img key={on} className={`${className} on-${on}`} src={`/sparrow-wordmark-${on}.svg?v=${APP_COMMIT}`} alt="Sparrow" style={onClick && { cursor: "pointer" }} onClick={onClick} />)}</>;
+}
+
 function SkyBackground() {
   return (
     <div className="sky" aria-hidden="true">
@@ -73,10 +79,10 @@ const POINTS = ["Private by design, with no ads or tracking", "Download or delet
 // The page around signing in, and around every step that comes before the app itself.
 function AuthShell({ title = "Every voice matters.", sub = "Your people. Your conversations. Your freedom.", welcome = false, children }: { title?: string; sub?: string; welcome?: boolean; children: ReactNode }) {
   return (
-    <div className="gate" data-theme="dark">
+    <div className="gate">
       <div className="gate-inner">
         <header className="gate-side">
-          <img className="gate-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
+          <Wordmark className="gate-logo" />
           <h1 className="gate-title">{title}</h1>
           <p className="gate-sub">{sub}</p>
           {welcome && <ul className="gate-points">{POINTS.map((p) => <li key={p}><span className="gate-tick"><IconCheck /></span>{p}</li>)}</ul>}
@@ -327,7 +333,7 @@ function LoadingScreen({ slow, onLogout }: { slow: boolean; onLogout: () => void
           <img className="pip-fly" src="/sparrow/pip/svg/pip-loading.svg" width="66" height="66" alt="" aria-hidden="true" />
         </div>
       </div>
-      <img className="loading-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
+      <Wordmark className="loading-logo" />
       {slow ? <div className="loading-quip"><p>Sparrow is taking a while to answer. You are still signed in, and we will keep trying.</p><button className="link" onClick={onLogout}>Log out</button></div>
         : <p className="loading-quip" key={quip}>{quip}</p>}
     </div>
@@ -338,7 +344,7 @@ function LegalPage({ doc, onHome, onLogin }: { doc: LegalDoc; onHome: () => void
   return (
     <div className="legal">
       <nav className="mk-nav">
-        <img className="mk-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" style={{ cursor: "pointer" }} onClick={onHome} />
+        <Wordmark className="mk-logo" onClick={onHome} />
         <button className="button mk-login" onClick={onLogin}>Log in</button>
       </nav>
       <div className="legal-body">
@@ -367,7 +373,7 @@ function MarketingLanding({ onLogin, onTerms, onPrivacy }: { onLogin: () => void
   return (
     <div className="mk">
       <nav className="mk-nav">
-        <img className="mk-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
+        <Wordmark className="mk-logo" />
         <button className="button mk-login" onClick={onLogin}>Log in</button>
       </nav>
       <header className="mk-hero">
@@ -396,7 +402,7 @@ function MarketingLanding({ onLogin, onTerms, onPrivacy }: { onLogin: () => void
         <button className="button mk-primary" onClick={onLogin}>Get started</button>
       </section>
       <footer className="mk-footer">
-        <img className="mk-logo" src={`/sparrow-wordmark-dark.svg?v=${APP_COMMIT}`} alt="Sparrow" />
+        <Wordmark className="mk-logo" />
         <span className="mk-foot-tag">Your people. Your conversations. Your freedom.</span>
         <span className="mk-foot-links">
           <button className="link" onClick={onTerms}>Terms</button>
@@ -704,12 +710,17 @@ export function App() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [online, setOnline] = useState<PresenceEntry[]>([]);
   const [roster, setRoster] = useState<RosterMember[]>([]);
-  const [theme, setTheme] = useState<"dark" | "light">(() => { try { return localStorage.getItem("sparrow.theme") === "light" ? "light" : "dark"; } catch { return "dark"; } });
+  const [theme, setTheme] = useState<"dark" | "light">(() => document.documentElement.dataset.theme === "light" ? "light" : "dark"); // chosen in index.html
+  function chooseTheme(next: "dark" | "light") { setTheme(next); try { localStorage.setItem("sparrow.theme", next); } catch { /* storage is off, so it only lasts until a reload */ } }
   const [categories, setCategories] = useState<string[]>([]);
   const [addMenu, setAddMenu] = useState(false);
   const [adding, setAdding] = useState<{ category: string } | null>(null); // the category it starts in
   const [editCat, setEditCat] = useState<{ name?: string } | null>(null); // no name: a new one
-  const [navOpen, setNavOpen] = useState(false);
+  // Phones open on the list of conversations. Browsers ignore steps added to the history before the
+  // first tap, so opening inside a conversation made the back button close Sparrow. A tapped
+  // notification still goes straight to its conversation, and a reload stays where it was.
+  const startOnList = useRef(window.matchMedia(PHONE).matches && window.location.pathname !== "/aviary" && !window.history.state?.chat && !new URLSearchParams(window.location.search).has("open"));
+  const [navOpen, setNavOpen] = useState(startOnList.current);
   const [showAdmin, setShowAdmin] = useState<boolean | "requests">(false);
   const [reporting, setReporting] = useState<ReportTarget | null>(null);
   const [openFirst, setOpenFirst] = useState<{ nest: string; what: "reports" | "requests" | "events" } | null>(null); // from a tapped notification
@@ -1060,6 +1071,7 @@ export function App() {
       const current = nestRef.current;
       const want = prefer || current.id || localStorage.getItem("sparrow.nest");
       const next = list.find((n) => n.id === want) ?? list.find((n) => !n.closed) ?? list[0] ?? null;
+      if (startOnList.current && (!next || next.closed)) { startOnList.current = false; setNavOpen(false); } // nothing to list
       if (current.id && !prefer && next?.id !== current.id) setToast("You are no longer in that nest.");
       if ((next?.id ?? "") !== current.id || !!next?.closed !== current.closed) await enterNest(next);
     } catch {
@@ -1107,7 +1119,10 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [connected]);
 
-  useEffect(() => { document.documentElement.setAttribute("data-theme", theme); try { localStorage.setItem("sparrow.theme", theme); } catch { /* storage is off, so it only lasts until a reload */ } }, [theme]);
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#E9E5D6" : "#111814");
+  }, [theme]);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("premium") === "paid") setBackFromPaying(true);
@@ -1151,7 +1166,8 @@ export function App() {
   useEffect(() => {
     if (connected && !navOpen && path === "/" && !window.history.state?.chat && window.matchMedia(PHONE).matches) window.history.pushState({ chat: true }, "", "/");
   }, [connected, navOpen, path]);
-  const goHome = () => { if (window.history.state?.chat) window.history.back(); else setNavOpen(true); };
+  const signingOut = useRef(false); // the gateway then says the session ended, which is no news
+  const goHome = () => { setNavOpen(true); void stepBack("chat"); };
   useEffect(() => { if (connected) setBooting(false); }, [connected]);
   useEffect(() => {
     if (!connected || !nestsReady) return;
@@ -1234,9 +1250,9 @@ export function App() {
         void refreshMe(); // roles or rules may have changed while it was cut off
         if (keepaliveRef.current) clearInterval(keepaliveRef.current);
         keepaliveRef.current = setInterval(checkAlive.current, 25000);
-      } else if (msg.type === "auth.error") { if (/suspend|banned/i.test(msg.reason)) setBanned(true); setError(errorText(null, msg.reason)); forgetToken(localStorage, token); tokenRef.current = ""; everConnectedRef.current = false; clearDrafts(); setUser(null); socket.close();
+      } else if (msg.type === "auth.error") { if (signingOut.current) return; if (/suspend|banned/i.test(msg.reason)) setBanned(true); setError(errorText(null, msg.reason)); forgetToken(localStorage, token); tokenRef.current = ""; everConnectedRef.current = false; clearDrafts(); setUser(null); socket.close();
         // Loads the page afresh, as when signing out, so whoever signs in next starts clean.
-        if (!/suspend|banned/i.test(msg.reason)) { try { sessionStorage.setItem("sparrow.signed-out", errorText(null, msg.reason)); } catch { /* only the reason is lost */ } window.location.assign("/login"); } }
+        if (!/suspend|banned/i.test(msg.reason)) { try { sessionStorage.setItem("sparrow.signed-out", errorText(null, msg.reason)); } catch { /* only the reason is lost */ } void replacePage("/login"); } }
       else if (msg.type === "history") {
         if (msg.channelId !== activeRef.current) return;
         const jump = pendingJump.current;
@@ -1373,7 +1389,8 @@ export function App() {
         if (!list.some((c) => c.id === activeRef.current)) {
           const back = list.find((c) => c.id === lastChannel.current[at.id]) ?? list.find((c) => c.name === "general" && c.kind !== "thread") ?? list[0]!;
           if (activeRef.current) setToast("That channel is no longer available.");
-          joinChannel(back.id);
+          joinChannel(back.id, startOnList.current);
+          startOnList.current = false;
         }
         setChannels(list);
         setCategories(cats ?? []);
@@ -1472,13 +1489,14 @@ export function App() {
 
   // Loads the page afresh, so nothing of this account is left for the next person.
   async function signOut() {
+    signingOut.current = true;
     try { await logout(tokenRef.current); } catch { /* offline: still forget it here */ }
     await pausePush();
     forgetAccount();
   }
   function forgetAccount() {
     localStorage.removeItem("sparrow.token"); localStorage.removeItem("sparrow.nest"); localStorage.removeItem("sparrow.ignored"); clearDrafts();
-    window.location.assign("/login");
+    void replacePage("/login");
   }
 
   function applyAuth(result: { token: string; user: AuthUser }, reconnect: boolean) {
@@ -1572,8 +1590,8 @@ export function App() {
     catch (e) { setToast(errorText(e, "Could not ban.")); }
   }
 
-  function joinChannel(id: string) {
-    setNavOpen(false);
+  function joinChannel(id: string, keepList = false) {
+    if (!keepList) setNavOpen(false);
     if (id === activeRef.current) return;
     pendingJump.current = "";
     activeRef.current = id;
@@ -1808,7 +1826,7 @@ export function App() {
               <div className="me-info"><strong>{me}</strong><span className="muted small">{status.custom ?? (user?.username ? `@${user.username}` : "Local account")}</span></div>
               <button role="menuitem" className="ctx-item" onClick={() => { setMeMenu(false); openSettings(); }}>Profile</button>
               <button role="menuitem" className="ctx-item" onClick={() => { setMeMenu(false); setShowStatus(true); }}>Set your status</button>
-              <button role="menuitem" className="ctx-item" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? "Use light colours" : "Use dark colours"}</button>
+              <button role="menuitem" className="ctx-item" onClick={() => chooseTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? "Use light colours" : "Use dark colours"}</button>
               <div className="app-foot">
                 <button className="link" onClick={() => navigate("/terms")}>Terms</button> · <button className="link" onClick={() => navigate("/privacy")}>Privacy</button> · <a className="link" href={REPO} target="_blank" rel="noopener noreferrer">Source code</a>
                 <div>Beta {APP_VERSION} · © {new Date().getFullYear()} Anchorlight</div>
@@ -1819,7 +1837,8 @@ export function App() {
         </div>
       </NestRail>
       <aside className={navOpen ? "sidebar open" : "sidebar"}>
-        <div className="sidebar-head">
+        <div className={nest?.bannerUrl && !nest.closed ? "sidebar-head with-banner" : "sidebar-head"}>
+          {nest?.bannerUrl && !nest.closed && <img className="nest-banner" src={fileHref(nest.bannerUrl)} alt="" />}
           {nest ? (
             <div className="pin-anchor nest-anchor">
               <button className={nest.name.length > 14 ? "ws-name long" : "ws-name"} aria-haspopup="menu" aria-expanded={nestMenu} title={nest.name} onClick={() => setNestMenu((v) => !v)}><span>{nest.name}</span><span className="caret"><IconChevron /></span></button>
@@ -1861,8 +1880,7 @@ export function App() {
             if (ignored.includes(c.last.authorId)) return "Message hidden";
             return c.last.system ? c.last.text : `${c.last.authorId === user?.id ? "You" : c.last.authorName}: ${c.last.text}`;
           };
-          // People who manage channels can drag them. The built-in System category stays as it is.
-          const movable = (c: Channel) => can("manage_channels") && c.kind !== "thread" && (c.category ?? "").trim() !== "System";
+          const movable = (c: Channel) => can("manage_channels") && c.kind !== "thread";
           const row = (c: Channel) => (
             <button key={c.id} {...(movable(c) ? channelDrag.spot("channel", c.id, { drag: true, takes: "channel" }) : {})} className={`channel${c.id === active && !inAviary ? " active" : ""}${c.unread ? " unread" : ""}${c.kind === "thread" ? " thread" : ""}`} onClick={() => { if (inAviary) navigate("/"); setNavOpen(false); joinChannel(c.id); }}>
               <span className="ch-tile">{c.kind === "thread" ? <IconThread /> : c.kind === "announcement" ? <IconMegaphone /> : <IconFeather />}</span>
@@ -1883,19 +1901,17 @@ export function App() {
           const tops = channels.filter((c) => c.kind !== "thread");
           const ungrouped = tops.filter((c) => !((c.category ?? "").trim()));
           const inUse = new Set(tops.map((c) => (c.category ?? "").trim()).filter(Boolean));
-          const systemCats = inUse.has("System") ? ["System"] : [];
-          const otherCats = [...categories, ...[...inUse].filter((c) => c !== "System" && !categories.includes(c))];
+          const cats = [...categories, ...[...inUse].filter((c) => !categories.includes(c))];
           const renderCat = (cat: string) => {
             const key = `${nestId}:${cat}`, shut = !!collapsedCats[key], mine = tops.filter((c) => (c.category ?? "").trim() === cat);
-            const arrange = cat !== "System" && can("manage_channels");
             return (
-              <div key={cat} className={cat === "System" ? "cat-group cat-system" : "cat-group"}>
-                <div className="cat-row" {...(arrange ? channelDrag.spot("category", cat, { drag: true, takes: "category", into: "channel" }) : {})}>
+              <div key={cat} className="cat-group">
+                <div className="cat-row" {...(can("manage_channels") ? channelDrag.spot("category", cat, { drag: true, takes: "category", into: "channel" }) : {})}>
                   <button className="cat-head" aria-expanded={!shut} onClick={() => setCollapsedCats((m) => ({ ...m, [key]: !m[key] }))}>
                     <span className={shut ? "cat-caret collapsed" : "cat-caret"} aria-hidden="true">›</span>
                     <span className="cat-name">{cat}</span>
                   </button>
-                  {cat !== "System" && can("manage_channels") && <>
+                  {can("manage_channels") && <>
                     <button className="add-ch" title="Edit category" aria-label={`Edit the ${cat} category`} onClick={() => setEditCat({ name: cat })}><IconMore /></button>
                     <button className="add-ch" title="Create channel here" aria-label={`Create a channel in ${cat}`} onClick={() => setAdding({ category: cat })}><IconPlus /></button>
                   </>}
@@ -1907,9 +1923,8 @@ export function App() {
           };
           return (
             <>
-              {systemCats.map(renderCat)}
               {ungrouped.map(renderCh)}
-              {otherCats.map(renderCat)}
+              {cats.map(renderCat)}
             </>
           );
         })()}

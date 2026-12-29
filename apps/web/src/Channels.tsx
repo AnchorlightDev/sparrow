@@ -6,7 +6,7 @@ import { Modal, RolePicker } from "./Panels";
 import { errorText } from "./text";
 import { IconFeather, IconMegaphone } from "./ui";
 
-const taken = (names: string[], name: string) => [...names, "System"].some((n) => n.toLowerCase() === name.trim().toLowerCase());
+const taken = (names: string[], name: string) => names.some((n) => n.toLowerCase() === name.trim().toLowerCase());
 const onTouch = () => window.matchMedia("(pointer: coarse)").matches; // opening the keyboard would cover half the window
 
 const NEW = "\n"; // never a real name, those are trimmed

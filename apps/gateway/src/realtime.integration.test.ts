@@ -417,12 +417,16 @@ const unread = async (who: string, channelId: string) => (await call("GET", "/ch
     expect((await call("GET", first)).status).toBe(200);
     expect(await shown()).toBe(first);
     const second = (await set("admin", await up("admin"))).json.iconUrl;
+    const wide = await up("admin");
+    await m.db.update(m.attachments).set({ kind: "nest-banner" }).where(eq(m.attachments.id, wide));
+    await m.db.update(m.workspaces).set({ bannerId: wide }).where(eq(m.workspaces.id, id.home));
     expect([(await call("GET", first)).status, (await call("GET", second)).status]).toEqual([404, 200]);
     expect((await call("POST", `/aviary/nests/${id.home}/clear-picture`, "bob")).status).toBe(403);
     await m.db.update(m.users).set({ appRole: "warden" }).where(eq(m.users.id, id.mod));
     expect((await call("POST", `/aviary/nests/${id.home}/clear-picture`, "mod")).status).toBe(200);
     await m.db.update(m.users).set({ appRole: "member" }).where(eq(m.users.id, id.mod));
     expect([await shown(), (await call("GET", second)).status]).toEqual([null, 404]);
+    expect(await m.db.select().from(m.attachments).where(eq(m.attachments.id, wide))).toEqual([]); // its banner goes too
     await set("admin", await up("admin"));
     expect((await set("admin", null)).json.iconUrl).toBeNull();
     expect(await shown()).toBeNull();

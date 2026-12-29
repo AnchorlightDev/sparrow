@@ -161,10 +161,12 @@ function inject(method: string, url: string, token?: string, body?: unknown) {
     expect((await inject("POST", "/me/accept-rules", tok(ids.member, "member"))).statusCode).toBe(403);
   });
 
-  it("puts the default general channel in the System category", async () => {
+  it("starts the general channel outside any category", async () => {
     const body = JSON.parse((await inject("GET", "/channels", tok(ids.admin, "admin"))).body);
     const general = body.channels.find((c: any) => c.name === "general");
-    expect(general?.category).toBe("System");
+    expect(general).toBeTruthy();
+    expect(general.category).toBe(null);
+    expect(body.categories).not.toContain("System");
   });
   it("creates an announcement channel from the type field", async () => {
     const v = await person({ email: "cc@t.co", displayName: "CC", passwordHash: "x:y", role: "admin", emailVerified: true });
@@ -172,11 +174,12 @@ function inject(method: string, url: string, token?: string, body?: unknown) {
     expect(res.statusCode).toBe(200);
     expect(JSON.parse(res.body).channel.kind).toBe("announcement");
   });
-  it("does not let a new channel claim the reserved System category", async () => {
+  it("treats System like any other category name", async () => {
     const v = await person({ email: "cc2@t.co", displayName: "CC2", passwordHash: "x:y", role: "admin", emailVerified: true });
     const res = await inject("POST", "/channels", tok(v[0].id, "admin"), { name: "random", category: "system" });
     expect(res.statusCode).toBe(200);
-    expect(JSON.parse(res.body).channel.category).toBe(null);
+    expect(JSON.parse(res.body).channel.category).toBe("system");
+    expect((await inject("DELETE", "/categories?name=system", tok(v[0].id, "admin"))).statusCode).toBe(200);
   });
 
   it("exposes the built-in roles", async () => {
@@ -263,7 +266,9 @@ function inject(method: string, url: string, token?: string, body?: unknown) {
     expect(list.sort((x: any, y: any) => x.position - y.position).map((ch: any) => ch.name)).toEqual(["order-c", "order-a", "order-b"]);
 
     const general = JSON.parse((await inject("GET", "/channels", admin)).body).channels.find((ch: any) => ch.name === "general");
-    expect((await inject("PUT", "/channels/order", admin, { category: "Shelf", ids: [general.id, a.id] })).statusCode).toBe(400);
+    expect((await inject("PUT", "/channels/order", admin, { category: "Shelf", ids: [general.id, a.id] })).statusCode).toBe(200);
+    expect((await inject("PUT", "/channels/order", admin, { category: null, ids: [general.id] })).statusCode).toBe(200);
+    expect(JSON.parse((await inject("GET", "/channels", admin)).body).channels.find((ch: any) => ch.name === "general").category).toBe(null);
     expect((await inject("PUT", "/channels/order", admin, { category: null, ids: ["00000000-0000-4000-8000-000000000000"] })).statusCode).toBe(404);
     expect((await inject("PUT", "/channels/order", tok(ids.member, "member"), { category: null, ids: [a.id] })).statusCode).toBe(403);
   });

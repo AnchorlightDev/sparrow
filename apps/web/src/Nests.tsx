@@ -1,7 +1,7 @@
-import { MAX_NEST_NAME } from "@sparrow/shared";
+import { MAX_INVITE_MESSAGE, MAX_NEST_NAME } from "@sparrow/shared";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  cancelInvite, createInvite, createNest, deleteNest, getInvite, joinByInvite, leaveNest, listInvites, listNests, setNestPicture, transferNest, updateNest, uploadFile, withdrawRequest,
+  cancelInvite, createInvite, createNest, deleteNest, fileHref, getInvite, joinByInvite, leaveNest, listInvites, listNests, setInviteMessage, setNestBanner, setNestPicture, transferNest, updateNest, uploadFile, withdrawRequest,
   type Invite, type InvitePreview, type Nest, type Profile, type RosterMember
 } from "./api";
 import { Modal, errorText } from "./Panels";
@@ -53,6 +53,16 @@ export function NestRail({ nests, active, open, aviary, aviaryOpen, onPick, onAd
   );
 }
 
+// What people see of a nest when they are invited to it.
+function InviteCard({ nest, bannerUrl, children }: { nest: { name: string; iconUrl: string | null }; bannerUrl?: string | null; children: ReactNode }) {
+  return (
+    <>
+      {bannerUrl && <img className="invite-banner" src={fileHref(bannerUrl)} alt="" />}
+      <div className={bannerUrl ? "invite-card with-banner" : "invite-card"}><NestMark name={nest.name} url={nest.iconUrl} size={56} /><div><strong>{nest.name}</strong>{children}</div></div>
+    </>
+  );
+}
+
 // ---------- join or start ----------
 export function AddNest({ token, code: startCode, canCreate, profile, onDone, onClose }: { token: string; code: string; canCreate: boolean; profile: Profile; onDone: (nestId: string) => void; onClose: () => void }) {
   const [text, setText] = useState(startCode);
@@ -82,7 +92,7 @@ export function AddNest({ token, code: startCode, canCreate, profile, onDone, on
   if (found?.waiting && !found.joined) {
     return (
       <Modal title="Your request is in" onClose={onClose}>
-        <div className="invite-card"><NestMark name={found.name} url={found.iconUrl} size={56} /><div><strong>{found.name}</strong><p className="muted small">Waiting for approval</p></div></div>
+        <InviteCard nest={found} bannerUrl={found.bannerUrl}><p className="muted small">Waiting for approval</p></InviteCard>
         <p>The people who run this nest look at each request. It will show up with your nests once they let you in, and you will be told if notifications are on.</p>
         {err && <p className="error small">{err}</p>}
         <button className="button block" autoFocus onClick={onClose}>Got it</button>
@@ -94,7 +104,8 @@ export function AddNest({ token, code: startCode, canCreate, profile, onDone, on
     const asks = found.approval && !found.joined;
     return (
       <Modal title={found.joined ? "You are already in this nest" : asks ? "Ask to join this nest?" : "Join this nest?"} onClose={onClose}>
-        <div className="invite-card"><NestMark name={found.name} url={found.iconUrl} size={56} /><div><strong>{found.name}</strong><p className="muted small">{found.members} {found.members === 1 ? "member" : "members"}</p></div></div>
+        <InviteCard nest={found} bannerUrl={found.bannerUrl}><p className="muted small">{found.members} {found.members === 1 ? "member" : "members"}</p></InviteCard>
+        {found.inviteMessage && <p className="invite-welcome">{found.inviteMessage}</p>}
         {found.description && <p className="invite-desc">{found.description}</p>}
         {asks && (
           <>
@@ -141,8 +152,76 @@ export function AddNest({ token, code: startCode, canCreate, profile, onDone, on
   );
 }
 
+// Two things an owner with Songbird can add. Without it they can only take off what is there.
+const partOfSongbird = (what: string) => (store() ? "" : `${what} are part of Songbird, a monthly subscription.`);
+
+function BannerSetting({ token, nest, songbird, onDone }: { token: string; nest: Nest; songbird: boolean; onDone: (text: string) => void }) {
+  const [url, setUrl] = useState(nest.saved?.bannerUrl ?? null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  async function change(file: File | null) {
+    setBusy(true); setErr("");
+    try {
+      const small = file && await cropPicture(file, "banner").catch(() => { throw new Error("That file is not an image Sparrow can read."); });
+      setUrl((await setNestBanner(token, nest.id, small ? (await uploadFile(token, small, small.name)).id : null)).bannerUrl);
+      onDone(file ? "Banner updated." : "Banner removed.");
+    } catch (e) { setErr(errorText(e, "Could not update the banner")); }
+    setBusy(false);
+  }
+  const about = songbird ? "Shown behind the nest's name and on its invites. A wide picture works best, as it is cut to three times as wide as it is tall."
+    : url ? "Your Songbird has ended, so nobody can see this banner." : partOfSongbird("Nest banners");
+  if (!songbird && !url && !about) return null;
+  return (
+    <div className="nest-extra">
+      <h4 className="stats-h">Banner</h4>
+      {url && <img className="banner-preview" src={fileHref(url)} alt="The nest's banner" />}
+      {(songbird || url) && <div className="avatar-edit">
+        {songbird && <label className="ghost file-label">{busy ? "Saving..." : url ? "Change banner" : "Add a banner"}<input type="file" accept="image/*" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void change(f); }} /></label>}
+        {url && <button className="link small" disabled={busy} onClick={() => void change(null)}>Remove</button>}
+      </div>}
+      <p className="muted small">{about}</p>
+      {err && <p className="error small">{err}</p>}
+    </div>
+  );
+}
+
+function WelcomeSetting({ token, nest, songbird, onDone }: { token: string; nest: Nest; songbird: boolean; onDone: (text: string) => void }) {
+  const before = nest.saved?.inviteMessage ?? "";
+  const [text, setText] = useState(before);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  async function save(next: string) {
+    setBusy(true); setErr("");
+    try { await setInviteMessage(token, nest.id, next); setText(next.trim()); onDone(next.trim() ? "Invite message saved." : "Invite message removed."); } catch (e) { setErr(errorText(e, "Could not save the message")); }
+    setBusy(false);
+  }
+  const about = before ? "Your Songbird has ended, so nobody can see this message." : partOfSongbird("Personal invites");
+  if (!songbird && !about) return null;
+  return (
+    <div className="nest-extra">
+      <h4 className="stats-h">Make your invites personal</h4>
+      {songbird ? (
+        <>
+          <label className="field"><span className="field-top">Your message to people you invite<span className="field-count">{text.length}/{MAX_INVITE_MESSAGE}</span></span>
+            <textarea className="input bio-input" rows={3} maxLength={MAX_INVITE_MESSAGE} value={text} onChange={(e) => setText(e.target.value)} /></label>
+          <p className="muted small">Every invite to {nest.name} shows this{nest.saved?.bannerUrl ? " and your banner" : ". Add a banner in Overview to show that too"}. Other apps can show it as well when you share a link.</p>
+          {(text.trim() || nest.saved?.bannerUrl) && <div className="invite-sample" aria-label="How your invite looks"><InviteCard nest={nest} bannerUrl={nest.saved?.bannerUrl}><p className="muted small">How your invite looks</p></InviteCard>{text.trim() && <p className="invite-welcome">{text.trim()}</p>}</div>}
+          <button className="button" disabled={busy || text.trim() === before} onClick={() => void save(text)}>{busy ? "Saving..." : "Save message"}</button>
+        </>
+      ) : (
+        <>
+          {before && <p className="invite-welcome">{before}</p>}
+          <p className="muted small">{about}</p>
+          {before && <button className="link small" disabled={busy} onClick={() => void save("")}>Remove</button>}
+        </>
+      )}
+      {err && <p className="error small">{err}</p>}
+    </div>
+  );
+}
+
 // ---------- invites ----------
-export function InviteDialog({ token, nest, onClose }: { token: string; nest: Nest; onClose: () => void }) {
+export function InviteDialog({ token, nest, songbird, onDone, onClose }: { token: string; nest: Nest; songbird: boolean; onDone: (text: string) => void; onClose: () => void }) {
   const [rows, setRows] = useState<Invite[] | null>(null);
   const [days, setDays] = useState(7);
   const [maxUses, setMaxUses] = useState(0);
@@ -185,14 +264,15 @@ export function InviteDialog({ token, nest, onClose }: { token: string; nest: Ne
           })}</ul>
         </>
       )}
+      {nest.owner && <WelcomeSetting token={token} nest={nest} songbird={songbird} onDone={onDone} />}
       <button className="link center close-row" onClick={onClose}>Close</button>
     </Modal>
   );
 }
 
 // ---------- settings ----------
-export function NestSettings({ token, nest, roster, myId, canEdit, onDone, onGone, onClose }: {
-  token: string; nest: Nest; roster: RosterMember[]; myId: string; canEdit: boolean; onDone: (text: string) => void; onGone: (text: string) => void; onClose: () => void;
+export function NestSettings({ token, nest, roster, myId, canEdit, songbird, onDone, onGone, onClose }: {
+  token: string; nest: Nest; roster: RosterMember[]; myId: string; canEdit: boolean; songbird: boolean; onDone: (text: string) => void; onGone: (text: string) => void; onClose: () => void;
 }) {
   const [name, setName] = useState(nest.name);
   const [description, setDescription] = useState(nest.description ?? "");
@@ -234,6 +314,7 @@ export function NestSettings({ token, nest, roster, myId, canEdit, onDone, onGon
         </>
       )}
       {err && <p className="error small">{err}</p>}
+      {nest.owner && <BannerSetting token={token} nest={nest} songbird={songbird} onDone={onDone} />}
       {nest.owner && (
         <div className="danger-zone">
           <h4 className="stats-h">Hand over this nest</h4>

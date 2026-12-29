@@ -131,7 +131,7 @@ export function ChannelSettings({ token, channel, channels, categories, canStaff
     setBusy(false);
   });
   const save = () => run(async () => {
-    await updateChannel(token, channel.id, { name, topic: topic.trim() || null, slowModeSeconds: slow, ...(thread ? {} : { kind, ...(general ? {} : { category: category.trim() || null, visibility: sees, ...(sees === "roles" ? { viewRoles } : {}) }), postRoles: limitPosting ? postRoles : null }) });
+    await updateChannel(token, channel.id, { name, topic: topic.trim() || null, slowModeSeconds: slow, ...(thread ? {} : { kind, category: category.trim() || null, ...(general ? {} : { visibility: sees, ...(sees === "roles" ? { viewRoles } : {}) }), postRoles: limitPosting ? postRoles : null }) });
     onDone("Channel updated."); onClose();
   });
 
@@ -140,7 +140,7 @@ export function ChannelSettings({ token, channel, channels, categories, canStaff
       <label className="field"><span>Name</span><input className="input" value={name} disabled={general} maxLength={thread ? 80 : 60} onChange={(e) => setName(e.target.value)} /></label>
       {!thread && <>
         <label className="field"><span>Topic, what this channel is for</span><textarea className="input" rows={2} maxLength={300} value={topic} onChange={(e) => setTopic(e.target.value)} /></label>
-        {!general && <CategoryPicker categories={categories} value={category} onChange={setCategory} />}
+        <CategoryPicker categories={categories} value={category} onChange={setCategory} />
         <label className="field"><span>Type</span><select className="input" value={kind} onChange={(e) => setKind(e.target.value)}><option value="text">Text</option><option value="announcement">Announcement</option></select></label>
       </>}
       <label className="field"><span>Slow mode</span>

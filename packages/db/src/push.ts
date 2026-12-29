@@ -313,6 +313,8 @@ const statements = [
   `ALTER TABLE channels ADD COLUMN IF NOT EXISTS view_roles text[]`,
   `ALTER TABLE channels ADD COLUMN IF NOT EXISTS post_roles text[]`,
   `ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS icon_id uuid REFERENCES attachments(id) ON DELETE SET NULL`,
+  `ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS banner_id uuid REFERENCES attachments(id) ON DELETE SET NULL`,
+  `ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS invite_message text`,
   `ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS automod text NOT NULL DEFAULT '{}'`,
   `ALTER TABLE workspaces ADD COLUMN IF NOT EXISTS categories text NOT NULL DEFAULT '[]'`,
   `CREATE TABLE IF NOT EXISTS warnings (
@@ -404,6 +406,13 @@ const statements = [
         WHERE workspace_id = home AND name = 'moderator' AND NOT permissions::jsonb ? 'manage_invites';
     END IF;
     INSERT INTO app_settings (key, value) VALUES ('nests_ready', '1');
+  END $$`,
+  // Runs once: every nest used to keep its general channel in a fixed "System"
+  // category. It must not run again, as people may now use that name themselves.
+  `DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM app_settings WHERE key = 'no_system_category') THEN RETURN; END IF;
+    UPDATE channels SET category = NULL WHERE category = 'System';
+    INSERT INTO app_settings (key, value) VALUES ('no_system_category', '1');
   END $$`
 ];
 

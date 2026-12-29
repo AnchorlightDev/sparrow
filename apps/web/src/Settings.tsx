@@ -40,9 +40,9 @@ export function NestSettingsWindow({ token, nest, roster, myId, perms, channels,
   }, [onClose]);
 
   let pane: ReactNode = null;
-  if (tab === "overview") pane = <NestSettings token={token} nest={nest} roster={roster} myId={myId} canEdit={can("manage_nest")} onDone={(text) => { onToast(text); onChanged(); }} onGone={onGone} onClose={onClose} />;
+  if (tab === "overview") pane = <NestSettings token={token} nest={nest} roster={roster} myId={myId} canEdit={can("manage_nest")} songbird={!!profile.premiumUntil} onDone={(text) => { onToast(text); onChanged(); }} onGone={onGone} onClose={onClose} />;
   else if (tab === "roles") pane = <RolesPane token={token} perms={perms} roster={roster} myId={myId} onRoster={onRoster} />;
-  else if (tab === "invites") pane = <InviteDialog token={token} nest={nest} onClose={onClose} />;
+  else if (tab === "invites") pane = <InviteDialog token={token} nest={nest} songbird={!!profile.premiumUntil} onDone={(text) => { onToast(text); onChanged(); }} onClose={onClose} />;
   else if (tab === "rules") pane = <RulesPane token={token} />;
   else if (tab === "filters") pane = <FiltersPane token={token} />;
   else if (tab === "emojis") pane = emojis ? <EmojiManager token={token} nestName={nest.name} list={emojis} canManage={can("manage_emojis")} profile={profile} onChanged={onEmojis} onClose={onClose} /> : <p className="muted">Loading...</p>;

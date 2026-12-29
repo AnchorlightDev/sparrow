@@ -8,7 +8,6 @@ import { accessOf, audit, body, cleanText, query, requirePermission } from "./ac
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-const isSystem = (name: string) => same(name, "System"); // holds the built-in channels
 
 function parse(stored: string): string[] {
   try { const v: unknown = JSON.parse(stored); return Array.isArray(v) ? v.filter((n): n is string => typeof n === "string") : []; } catch { return []; }
@@ -16,7 +15,7 @@ function parse(stored: string): string[] {
 
 // Names in use but missing from the list come last, A to Z. Nests made before the list existed start out that way.
 function ordered(stored: string[], used: (string | null)[]): string[] {
-  const extra = [...new Set(used.filter((n): n is string => !!n && !isSystem(n) && !stored.includes(n)))];
+  const extra = [...new Set(used.filter((n): n is string => !!n && !stored.includes(n)))];
   return [...stored, ...extra.sort((a, b) => a.localeCompare(b))];
 }
 
@@ -45,10 +44,10 @@ async function edit<T>(workspaceId: string, work: (names: string[], tx: Tx) => P
 type Outcome = { code: number; error: string } | { name: string };
 const missing: Outcome = { code: 404, error: "no such category" };
 
-// The category to file a channel under, added to the list if it is new. "System" is reserved, so it means none.
+// The category to file a channel under, added to the list if it is new.
 export async function useCategory(workspaceId: string, value: unknown): Promise<{ category: string | null } | { error: string }> {
   const wanted = cleanText(value, MAX_CATEGORY_NAME);
-  if (!wanted || isSystem(wanted)) return { category: null };
+  if (!wanted) return { category: null };
   return edit<{ category: string } | { error: string }>(workspaceId, async (names) => {
     const known = names.find((n) => same(n, wanted));
     if (known) return { names, result: { category: known } };
@@ -65,7 +64,7 @@ export function registerCategories(app: FastifyInstance): void {
     if (!name) return reply.code(400).send({ error: "category name required" });
     const { workspaceId } = accessOf(req);
     const out = await edit<Outcome>(workspaceId, async (names) => {
-      if (isSystem(name) || names.some((n) => same(n, name))) return { result: { code: 409, error: "that category already exists" } };
+      if (names.some((n) => same(n, name))) return { result: { code: 409, error: "that category already exists" } };
       if (names.length >= MAX_CATEGORIES) return { result: { code: 400, error: `a nest can have up to ${MAX_CATEGORIES} categories` } };
       return { names: [...names, name], result: { name } };
     });
@@ -92,7 +91,7 @@ export function registerCategories(app: FastifyInstance): void {
         next.splice(at, 0, from);
       }
       if (to && to !== from) {
-        if (isSystem(to) || names.some((n) => n !== from && same(n, to))) return { result: { code: 409, error: "that category already exists" } };
+        if (names.some((n) => n !== from && same(n, to))) return { result: { code: 409, error: "that category already exists" } };
         next = next.map((n) => (n === from ? to : n));
         await tx.update(channels).set({ category: to }).where(and(eq(channels.workspaceId, workspaceId), eq(channels.category, from)));
       }

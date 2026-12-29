@@ -235,7 +235,7 @@ select.input option { background: var(--sp-ui-surface-raised); color: var(--sp-u
 .splash img { height: 38px; width: auto; opacity: 0.95; }
 
 .mk { height: 100dvh; overflow-y: auto; background: var(--sp-ui-bg); color: var(--sp-ui-text); }
-.mk-nav { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; padding: 16px 24px; background: rgba(17, 24, 20, 0.72); backdrop-filter: blur(10px); border-bottom: 1px solid var(--sp-ui-border); }
+.mk-nav { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; padding: 16px 24px; background: color-mix(in srgb, var(--sp-ui-sidebar) 72%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--sp-ui-border); }
 .mk-logo { height: 26px; width: auto; }
 .mk-login { background: var(--sp-ui-primary); color: var(--sp-ui-on-primary); padding: 9px 18px; }
 
@@ -271,12 +271,14 @@ select.input option { background: var(--sp-ui-surface-raised); color: var(--sp-u
 
 /* ---------- loading screen (Pip) ---------- */
 .loading { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; position: relative; overflow: hidden; background: radial-gradient(1200px 600px at 50% -10%, rgba(181,207,114,0.18), transparent 60%), linear-gradient(160deg, #233029 0%, #18211C 55%, #0F1511 100%); }
+[data-theme="light"] .loading { background: radial-gradient(1200px 600px at 50% -10%, rgba(181, 207, 114, 0.38), transparent 60%), linear-gradient(160deg, #FFFFFF 0%, #FBF9F2 55%, #E9E5D6 100%); }
+[data-theme="light"] .loading .cloud { background: rgba(80, 101, 45, 0.13); }
 .loading-sky { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .pip-flight { position: absolute; top: 32%; left: 0; animation: fly 7s linear infinite; }
 .loading .bird.pip { overflow: visible; }
 .loading .bird.pip .wing { stroke: #fff; stroke-width: 2.8; }
 .loading-logo { position: relative; z-index: 2; height: 34px; width: auto; }
-.loading-quip { position: relative; z-index: 2; color: rgba(255, 255, 255, 0.95); font-size: 16px; line-height: 1.5; text-align: center; max-width: 480px; padding: 0 24px; min-height: 48px; animation: quipIn 0.45s ease; }
+.loading-quip { position: relative; z-index: 2; color: var(--sp-ui-text); font-size: 16px; line-height: 1.5; text-align: center; max-width: 480px; padding: 0 24px; min-height: 48px; animation: quipIn 0.45s ease; }
 @keyframes quipIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
 
 /* ---------- rich message formatting ---------- */
@@ -435,7 +437,6 @@ select.input option { background: var(--sp-ui-surface-raised); color: var(--sp-u
 .add-label { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--sp-ui-text-muted); }
 
 /* System category: the built-in group that holds #general */
-.cat-system .cat-head { color: var(--sp-ui-accent); }
 
 /* Channel list: failed-to-load retry notice */
 .ch-reload { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
@@ -666,6 +667,11 @@ button.ws-name:hover { background: var(--sp-ui-selected); }
 
 .invite-card { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; font-size: 17px; }
 .invite-card p { margin: 2px 0 0; }
+.invite-banner { display: block; width: 100%; aspect-ratio: 3 / 1; margin-bottom: 14px; border-radius: 14px; object-fit: cover; }
+.invite-welcome { margin: 0 0 14px; padding: 12px 14px; border-radius: 12px; background: var(--ctl-fill); line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+.nest-extra { margin-top: 24px; padding-top: 4px; border-top: 1px solid var(--sp-ui-border); }
+.invite-sample { margin: 0 0 12px; padding: 14px; border: 1px dashed var(--ctl-line); border-radius: 14px; }
+.invite-sample > :last-child { margin-bottom: 0; }
 .invite-desc { margin: 0 0 16px; line-height: 1.5; }
 .invite-options { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .invite-link { margin-top: 12px; }
@@ -965,12 +971,21 @@ img.nest-mark { border: 0; object-fit: contain; }
 .sidebar { grid-area: 2 / 1; min-height: 0; padding: 4px 12px 16px; border-right: 0; background: var(--sp-ui-sidebar); }
 .sidebar-head { min-height: 44px; margin: 0; padding-left: 8px; }
 .ws-name { font-size: 20px; }
+/* A nest's banner, with its name along the bottom. Dark behind the words, so they can be read on any picture. */
+.sidebar-head.with-banner { position: relative; flex: none; align-items: flex-end; aspect-ratio: 3 / 1; margin-bottom: 10px; padding: 8px; border-radius: 14px; color: #fff; }
+.nest-banner { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.with-banner::before { content: ""; position: absolute; inset: 0; z-index: 1; border-radius: inherit; background: linear-gradient(180deg, rgba(10, 15, 12, 0.12) 0%, rgba(10, 15, 12, 0.3) 45%, rgba(10, 15, 12, 0.78) 100%); }
+.invite-card.with-banner::before { content: none; }
+.sidebar-head.with-banner > :not(.nest-banner) { position: relative; z-index: 2; }
+.sidebar-head.with-banner .ws-name { margin-left: 0; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5); }
+.sidebar-head.with-banner .ws-name .caret, .sidebar-head.with-banner .ghost.icon { color: #fff; }
+.sidebar-head.with-banner button.ws-name:hover, .sidebar-head.with-banner .ghost.icon:hover { background: rgba(255, 255, 255, 0.2); }
+.sidebar-head.with-banner .nest-menu { color: var(--sp-ui-text); }
 .app > main { grid-area: 2 / 2; height: auto; min-height: 0; margin: 0 12px 12px 0; overflow: hidden; border: 0; border-radius: 20px; background: var(--sp-ui-bg); }
 .member-panel { grid-area: 2 / 3; border-left: 0; }
 
 .section-label, .cat-head { text-transform: none; letter-spacing: 0; font-size: 13px; font-weight: 500; }
 .section-label { margin: 8px 0 4px; padding-left: 8px; }
-.cat-system .cat-head { color: var(--sp-ui-text-muted); }
 .channel { min-height: 60px; padding: 8px; gap: 12px; border-radius: 14px; }
 .channel + .channel { margin-top: 2px; }
 .channel:hover { background: color-mix(in srgb, var(--sp-ui-text) 5%, transparent); }
@@ -1137,9 +1152,12 @@ img.nest-mark { border: 0; object-fit: contain; }
 .card-title a { color: var(--sp-ui-primary); }
 
 /* ---------- signing in ---------- */
-/* One dark page for every step before the app: what Sparrow is on one side, the form on the other. */
+/* One page for every step before the app: what Sparrow is on one side, the form on the other. */
 .gate { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; color: var(--sp-ui-text);
   background: radial-gradient(900px 520px at 20% 6%, rgba(181, 207, 114, 0.16), transparent 62%), radial-gradient(720px 480px at 94% 98%, rgba(181, 207, 114, 0.07), transparent 60%), linear-gradient(165deg, #1E2A23 0%, #18211C 48%, #0F1511 100%); }
+[data-theme="light"] .gate { background: radial-gradient(900px 520px at 20% 6%, rgba(181, 207, 114, 0.34), transparent 62%), radial-gradient(720px 480px at 94% 98%, rgba(181, 207, 114, 0.2), transparent 60%), linear-gradient(165deg, #FFFFFF 0%, #FBF9F2 48%, #EFEBDD 100%); }
+[data-theme="light"] .auth-card { background: var(--sp-ui-surface-raised); box-shadow: 0 24px 70px rgba(27, 36, 30, 0.12); }
+[data-theme="light"] .on-dark, [data-theme="dark"] .on-light { display: none; }
 .gate-inner { display: grid; grid-template-columns: minmax(0, 1fr) 400px; align-items: center; gap: 72px; flex: 1; width: 100%; max-width: 1080px; margin: 0 auto; padding: 56px 40px 40px; }
 .gate-logo { display: block; width: auto; height: 34px; margin-bottom: 40px; }
 .gate-title { margin: 0 0 14px; font-family: var(--sp-font-display); font-size: clamp(36px, 4.4vw, 52px); font-weight: 700; line-height: 1.04; letter-spacing: -0.02em; text-wrap: balance; }

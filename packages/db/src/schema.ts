@@ -48,6 +48,9 @@ export const workspaces = pgTable("workspaces", {
   slug: text("slug").notNull().unique(),
   description: text("description"),
   iconId: uuid("icon_id").references((): AnyPgColumn => attachments.id, { onDelete: "set null" }), // kind "nest"
+  // Part of Songbird: only the owner sets these two, and they show while the owner has it.
+  bannerId: uuid("banner_id").references((): AnyPgColumn => attachments.id, { onDelete: "set null" }), // kind "nest-banner"
+  inviteMessage: text("invite_message"),
   ownerId: uuid("owner_id").references(() => users.id, { onDelete: "set null" }),
   // Set when Aviary staff close a nest. Its members keep their place but cannot open it.
   closedAt: timestamp("closed_at", { withTimezone: true }),
@@ -300,7 +303,7 @@ export const attachments = pgTable("attachments", {
   id: uuid("id").primaryKey().defaultRandom(),
   uploaderId: uuid("uploader_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   messageId: uuid("message_id").references(() => messages.id, { onDelete: "set null" }),
-  kind: text("kind").notNull().default("file"),       // "file" | "avatar" | "banner" | "nest" | "emoji" | "sticker"
+  kind: text("kind").notNull().default("file"),       // "file" | "avatar" | "banner" | "nest" | "nest-banner" | "emoji" | "sticker"
   filename: text("filename").notNull(),
   mime: text("mime").notNull(),
   size: integer("size").notNull(),

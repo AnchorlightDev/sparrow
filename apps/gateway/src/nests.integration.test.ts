@@ -227,7 +227,7 @@ async function login(who: string) {
       const drop = (name: string, who = "keeper") => run("DELETE", undefined, who, `/categories?name=${encodeURIComponent(name)}`);
 
       for (const name of ["Youth", "Worship / Music"]) expect((await run("POST", { name })).status).toBe(200);
-      for (const [name, code] of [["youth", 409], ["system", 409], ["  ", 400]] as const) expect((await run("POST", { name })).status).toBe(code);
+      for (const [name, code] of [["youth", 409], ["  ", 400]] as const) expect((await run("POST", { name })).status).toBe(code);
       expect((await list()).categories).toEqual(["Youth", "Worship / Music"]);
       expect((await list("bob")).categories).toEqual([]); // empty ones only show to people who can fill them
       for (const res of [await run("POST", { name: "Mine" }, "bob"), await run("PATCH", { name: "Youth", to: "Mine" }, "bob"), await drop("Youth", "bob")]) expect(res.status).toBe(403);
@@ -254,7 +254,8 @@ async function login(who: string) {
       expect((await list()).channels.find((c: any) => c.id === staff.id).category).toBe(null);
 
       const general = (await list()).channels.find((c: any) => c.name === "general");
-      expect((await call("PATCH", `/channels/${general.id}`, "keeper", { category: "YOUTH" })).json.channel.category).toBe("System");
+      expect((await call("PATCH", `/channels/${general.id}`, "keeper", { category: "YOUTH" })).json.channel.category).toBe("YOUTH");
+      expect((await call("PATCH", `/channels/${general.id}`, "keeper", { category: null })).json.channel.category).toBe(null);
 
       // A channel can start out limited to some roles.
       expect((await make({ name: "quiet", visibility: "roles", viewRoles: [] })).status).toBe(400);
@@ -346,6 +347,60 @@ async function login(who: string) {
       expect((await call("POST", `/invites/${id.code}/join`, "bob", {})).status).toBe(403);
       expect((await call("POST", `/nests/${id.nest}/leave`, "bob", {})).status).toBe(404); // leaving would clear the ban
       expect((await call("POST", `/admin/members/${id.bob}/unban`, "ada", {}, id.nest)).status).toBe(200);
+    });
+  });
+
+  describe("a nest's banner and personal invites", () => {
+    it("lets an owner with Songbird add them, and hides them when it ends", async () => {
+      const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]);
+      const up = async (name: string) => (await m.db.insert(m.attachments).values({ uploaderId: id[name], filename: "b.png", mime: "image/png", size: png.length }).returning())[0].id;
+      const banner = (who: string, attachmentId: unknown) => call("PUT", `/nests/${id.nest}/banner`, who, { attachmentId }, id.nest);
+      const message = (who: string, inviteMessage: string) => call("PATCH", `/nests/${id.nest}`, who, { inviteMessage }, id.nest);
+      const mine = async (who = "ada") => (await call("GET", "/nests", who)).json.nests.find((n: any) => n.id === id.nest);
+      const songbird = (until: Date | null) => m.db.update(m.users).set({ premiumUntil: until }).where(eq(m.users.id, id.ada));
+      const soon = new Date(Date.now() + 86_400_000);
+      const code = (await call("POST", "/admin/invites", "ada", {}, id.nest)).json.code;
+      const invite = async () => (await call("GET", `/invites/${code}`, "cat")).json.nest;
+      const card = async () => (await api.app.inject({ method: "GET", url: `/invites/${code}/preview` })).body;
+
+      const file = await up("ada");
+      expect((await banner("ada", file)).status).toBe(403); // needs Songbird
+      expect((await message("ada", "Come on in")).status).toBe(403);
+      expect(await card()).toContain("sparrow-social-card.png");
+      await songbird(soon);
+      expect((await banner("ada", await up("cat"))).status).toBe(400); // somebody else's file
+      const url = (await banner("ada", file)).json.bannerUrl;
+      expect(url).toMatch(/^\/files\//);
+      expect((await message("ada", '  Come "on" in  ')).status).toBe(200);
+      expect(await mine()).toMatchObject({ bannerUrl: url, saved: { bannerUrl: url, inviteMessage: 'Come "on" in' } });
+      expect(await invite()).toMatchObject({ bannerUrl: url, inviteMessage: 'Come "on" in' });
+      const shared = await card();
+      expect(shared).toContain('og:description" content="Come &#34;on&#34; in"');
+      expect(shared).toContain(url.replace("&", "&#38;"));
+
+      // An admin of the nest is not its owner, even with Songbird of their own.
+      await m.db.insert(m.memberships).values({ workspaceId: id.nest, userId: id.warden, role: "admin" });
+      await m.db.update(m.users).set({ premiumUntil: soon }).where(eq(m.users.id, id.warden));
+      expect((await banner("warden", await up("warden"))).status).toBe(403);
+      expect((await message("warden", "Mine now")).status).toBe(403);
+      expect(await mine("warden")).toMatchObject({ bannerUrl: url });
+      expect((await mine("warden")).saved).toBeUndefined();
+      await m.db.update(m.users).set({ premiumUntil: null }).where(eq(m.users.id, id.warden));
+      await m.db.delete(m.memberships).where(and(eq(m.memberships.workspaceId, id.nest), eq(m.memberships.userId, id.warden)));
+
+      // Songbird ends: hidden from everyone, kept for the owner, back on renewal.
+      await songbird(null);
+      expect(await mine()).toMatchObject({ bannerUrl: null, saved: { bannerUrl: url, inviteMessage: 'Come "on" in' } });
+      expect(await invite()).toMatchObject({ bannerUrl: null, inviteMessage: null });
+      expect(await card()).not.toContain("Come");
+      await songbird(soon);
+      expect((await mine()).bannerUrl).toBe(url);
+      // Without it, both can still be taken off, and the old file goes.
+      await songbird(null);
+      expect((await banner("ada", null)).status).toBe(200);
+      expect((await message("ada", "")).status).toBe(200);
+      expect((await mine()).saved).toEqual({ bannerUrl: null, inviteMessage: null });
+      expect(await m.db.select().from(m.attachments).where(eq(m.attachments.id, file))).toEqual([]);
     });
   });
 

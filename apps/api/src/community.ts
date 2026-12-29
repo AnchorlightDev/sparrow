@@ -40,15 +40,15 @@ export async function deleteFromDisk(ids: string[]): Promise<void> {
   for (let i = 0; i < ids.length; i += 50) await Promise.all(ids.slice(i, i + 50).map((id) => rm(onDisk(id), { force: true })));
 }
 
-// Swap a nest's picture and delete the old file. Returns the nest's name.
-async function changeNestPicture(nestId: string, next: string | null): Promise<string> {
+// Swap a nest's picture or banner and delete the old file. Returns the nest's name.
+async function changeNestPicture(nestId: string, next: string | null, column: "iconId" | "bannerId" = "iconId"): Promise<string> {
   const before = await db.transaction(async (tx) => {
-    const [ws] = await tx.select({ name: workspaces.name, iconId: workspaces.iconId }).from(workspaces).where(eq(workspaces.id, nestId)).for("update");
-    if (next) await tx.update(attachments).set({ kind: "nest" }).where(eq(attachments.id, next));
-    await tx.update(workspaces).set({ iconId: next }).where(eq(workspaces.id, nestId));
+    const [ws] = await tx.select({ name: workspaces.name, old: workspaces[column] }).from(workspaces).where(eq(workspaces.id, nestId)).for("update");
+    if (next) await tx.update(attachments).set({ kind: column === "iconId" ? "nest" : "nest-banner" }).where(eq(attachments.id, next));
+    await tx.update(workspaces).set({ [column]: next }).where(eq(workspaces.id, nestId));
     return ws;
   });
-  if (before?.iconId && before.iconId !== next) await removeFiles([before.iconId]);
+  if (before?.old && before.old !== next) await removeFiles([before.old]);
   await publish({ type: "nest", nestId });
   return before?.name ?? "";
 }
@@ -140,8 +140,6 @@ export function registerCommunity(app: FastifyInstance): void {
     if (!ids.length || ids.length > 500) return reply.code(400).send({ error: "choose the channels to arrange" });
     const found = await db.select().from(channels).where(and(eq(channels.workspaceId, who.workspaceId), inArray(channels.id, ids), ne(channels.kind, "thread")));
     if (found.length !== ids.length || found.some((c) => !canViewChannel(who, c))) return reply.code(404).send({ error: "no such channel" });
-    // The general channel stays in System, on its own.
-    if (found.some((c) => c.name === "general")) return reply.code(400).send({ error: "the general channel stays where it is" });
     const filed = await useCategory(who.workspaceId, b.category);
     if ("error" in filed) return reply.code(400).send(filed);
     const moving = found.filter((c) => c.category !== filed.category);
@@ -190,8 +188,8 @@ export function registerCommunity(app: FastifyInstance): void {
         if (chosen === undefined) return reply.code(400).send({ error: "choose at least one role that can post" });
         set.postRoles = chosen;
       }
-      // The general channel stays in System. Last, so a refused change never leaves a new category behind.
-      if ("category" in b && channel.name !== "general" && cleanText(b.category, 40) !== channel.category) {
+      // Last, so a refused change never leaves a new category behind.
+      if ("category" in b && cleanText(b.category, 40) !== channel.category) {
         const filed = await useCategory(channel.workspaceId, b.category);
         if ("error" in filed) return reply.code(400).send(filed);
         set.category = filed.category;
@@ -393,10 +391,29 @@ export function registerCommunity(app: FastifyInstance): void {
     await audit(req, "nest.update", name, next ? "picture" : "picture removed");
     return { iconUrl: next ? fileUrl(next, env.TOKEN_SECRET) : null };
   });
+  // Its banner, by its owner. Anyone who owns one can take it off, but putting one up needs Songbird.
+  app.put("/nests/:id/banner", { preHandler: requireVerified }, async (req, reply) => {
+    const nestId = params(req).id ?? "", me = userId(req), id = body(req).attachmentId;
+    if (!UUID.test(nestId) || !await enterNest(req, nestId)) return reply.code(404).send({ error: "that nest is not available" });
+    if (!accessOf(req).owner) return reply.code(403).send({ error: "only the owner can change the banner" });
+    let next: string | null = null;
+    if (id !== null) {
+      const [owner] = await db.select().from(users).where(eq(users.id, me));
+      if (!owner || !isPremium(owner)) return reply.code(403).send({ error: "nest banners are part of Songbird" });
+      const [file] = typeof id === "string" && UUID.test(id) ? await db.select().from(attachments).where(and(eq(attachments.id, id), eq(attachments.uploaderId, me), eq(attachments.kind, "file"), isNull(attachments.messageId))) : [];
+      if (!file || !file.mime.startsWith("image/")) return reply.code(400).send({ error: "choose a PNG, JPEG, GIF or WebP image" });
+      if (file.size > 2 * 1024 * 1024) return reply.code(400).send({ error: "nest banners can be up to 2 MB" });
+      next = file.id;
+    }
+    const name = await changeNestPicture(nestId, next, "bannerId");
+    await audit(req, "nest.update", name, next ? "banner" : "banner removed");
+    return { bannerUrl: next ? fileUrl(next, env.TOKEN_SECRET) : null };
+  });
   app.post("/aviary/nests/:id/clear-picture", { preHandler: requireAviary("warden") }, async (req, reply) => {
     const id = params(req).id ?? "";
     const [nest] = UUID.test(id) ? await db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, id)) : [];
     if (!nest) return reply.code(404).send({ error: "no such nest" });
+    await changeNestPicture(id, null, "bannerId");
     await auditAviary(req, "nest.picture", id, await changeNestPicture(id, null));
     return { ok: true };
   });
@@ -421,7 +438,7 @@ export function registerCommunity(app: FastifyInstance): void {
     // Emojis and stickers whose nest was deleted.
     const lost = await db.select({ id: attachments.id }).from(attachments).leftJoin(nestEmojis, eq(nestEmojis.fileId, attachments.id)).where(and(inArray(attachments.kind, ["emoji", "sticker"]), isNull(nestEmojis.id)));
     // Pictures of nests that were deleted.
-    const bare = await db.select({ id: attachments.id }).from(attachments).leftJoin(workspaces, eq(workspaces.iconId, attachments.id)).where(and(eq(attachments.kind, "nest"), isNull(workspaces.id)));
+    const bare = await db.select({ id: attachments.id }).from(attachments).leftJoin(workspaces, or(eq(workspaces.iconId, attachments.id), eq(workspaces.bannerId, attachments.id))).where(and(inArray(attachments.kind, ["nest", "nest-banner"]), isNull(workspaces.id)));
     // Pictures an app no longer uses, or whose nest was deleted.
     const loose = await db.select({ id: attachments.id }).from(attachments).leftJoin(apps, eq(apps.pictureId, attachments.id)).where(and(eq(attachments.kind, "app"), isNull(apps.id)));
     await removeFiles([...old, ...lost, ...bare, ...loose].map((o) => o.id));

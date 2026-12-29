@@ -58,6 +58,7 @@ export type PresenceStatus = "online" | "idle" | "dnd" | "invisible";
 export const PRESENCE_STATUSES: PresenceStatus[] = ["online", "idle", "dnd", "invisible"];
 
 export const MAX_NEST_NAME = 30;
+export const MAX_INVITE_MESSAGE = 300;
 export const MAX_DISPLAY_NAME = 50;
 export const MAX_ROLE_NAME = 40;
 export const MAX_RULES = 10_000;

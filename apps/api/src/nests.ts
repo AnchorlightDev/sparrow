@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { and, asc, desc, eq, gt, isNull, lt, or, sql, inArray } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { db, accessTo, appSettings, channels, invites, joinRequests, loadAccess, memberships, publish, roles, users, workspaces } from "@sparrow/db";
-import { MAX_NEST_NAME, canViewChannel, hasPerm, isAviaryStaff, isNotifyLevel, startingLevel } from "@sparrow/shared";
+import { MAX_INVITE_MESSAGE, MAX_NEST_NAME, canViewChannel, hasPerm, isAviaryStaff, isNotifyLevel, startingLevel } from "@sparrow/shared";
 import { isPremium, HOME_SLUG, UUID, accessOf, appRoleOf, audit, auditAviary, body, cleanText, dropMember, enterNest, homeNest, params, requireAuth, requirePermission, requireVerified, userId } from "./access.js";
 import { fileUrl } from "@sparrow/shared/token";
 import { env } from "./env.js";
@@ -16,6 +16,15 @@ const DAY = 24 * 60 * 60 * 1000;
 type Nest = typeof workspaces.$inferSelect;
 const requestsMade = limiter(10, 60 * 60 * 1000); // each one notifies staff
 const iconUrl = (ws: Nest) => (ws.iconId ? fileUrl(ws.iconId, env.TOKEN_SECRET) : null);
+
+// What the owner's Songbird adds to a nest. Kept, but not shown, once it ends.
+type Extras = { bannerUrl: string | null; inviteMessage: string | null };
+const saved = (ws: Nest): Extras => ({ bannerUrl: ws.bannerId ? fileUrl(ws.bannerId, env.TOKEN_SECRET) : null, inviteMessage: ws.inviteMessage });
+async function songbirdOwners(nests: Nest[]): Promise<Set<string>> {
+  const ids = [...new Set(nests.filter((w) => w.bannerId || w.inviteMessage).map((w) => w.ownerId).filter((x): x is string => !!x))];
+  return new Set((ids.length ? await db.select().from(users).where(inArray(users.id, ids)) : []).filter((u) => isPremium(u)).map((u) => u.id));
+}
+const shown = (ws: Nest, owners: Set<string>): Extras => (ws.ownerId && owners.has(ws.ownerId) ? saved(ws) : { bannerUrl: null, inviteMessage: null });
 
 export type NestCreation = "staff" | "everyone";
 export async function nestCreation(): Promise<NestCreation> {
@@ -32,9 +41,8 @@ const SYSTEM_ROLES = [
 // Every nest has the built-in roles and a general channel. Safe to repeat.
 async function furnish(workspaceId: string): Promise<void> {
   await db.insert(roles).values(SYSTEM_ROLES.map((r) => ({ ...r, permissions: JSON.stringify(r.permissions), workspaceId, isSystem: true }))).onConflictDoNothing();
-  const [general] = await db.select().from(channels).where(and(eq(channels.workspaceId, workspaceId), eq(channels.name, "general"), sql`${channels.kind} <> 'thread'`));
-  if (!general) await db.insert(channels).values({ workspaceId, name: "general", category: "System" });
-  else if (!general.category) await db.update(channels).set({ category: "System" }).where(eq(channels.id, general.id));
+  const [general] = await db.select({ id: channels.id }).from(channels).where(and(eq(channels.workspaceId, workspaceId), eq(channels.name, "general"), sql`${channels.kind} <> 'thread'`));
+  if (!general) await db.insert(channels).values({ workspaceId, name: "general" });
 }
 
 export async function ensureHomeNest(): Promise<Nest> {
@@ -112,6 +120,7 @@ export function registerNests(app: FastifyInstance): void {
       from memberships mb join workspaces w on w.id = mb.workspace_id join channels c on c.workspace_id = w.id
       left join read_states rs on rs.channel_id = c.id and rs.user_id = mb.user_id
       where mb.user_id = ${me}`)) as unknown as { nest: string; id: string; mentions: number; unread: boolean }[];
+    const songbird = await songbirdOwners(rows.map((r) => r.workspaces));
     const creation = await nestCreation();
     const limit = await nestLimit(me);
     const open = new Set((access.size ? await db.select().from(channels).where(inArray(channels.workspaceId, [...access.keys()])) : []).filter((c) => canViewChannel(access.get(c.workspaceId)!, c)).map((c) => c.id));
@@ -121,7 +130,7 @@ export function registerNests(app: FastifyInstance): void {
         const a = access.get(w.id)!;
         const seen = activity.filter((x) => x.nest === w.id && open.has(x.id));
         return {
-          id: w.id, name: w.name, description: w.description, iconUrl: iconUrl(w), home: w.slug === HOME_SLUG, approval: w.approveMembers, owner: a.owner, closed: a.closed, closedReason: w.closedReason, notify: m.notify ?? startingLevel(a.owner),
+          id: w.id, name: w.name, description: w.description, iconUrl: iconUrl(w), bannerUrl: shown(w, songbird).bannerUrl, ...(a.owner ? { saved: saved(w) } : {}), home: w.slug === HOME_SLUG, approval: w.approveMembers, owner: a.owner, closed: a.closed, closedReason: w.closedReason, notify: m.notify ?? startingLevel(a.owner),
           unread: seen.some((x) => x.unread), mentions: seen.reduce((n, x) => n + Number(x.mentions), 0)
         };
       })
@@ -170,6 +179,13 @@ export function registerNests(app: FastifyInstance): void {
       if (typeof b.approval !== "boolean") return reply.code(400).send({ error: "choose whether to approve new members" });
       if (b.approval && ws.slug === HOME_SLUG) return reply.code(400).send({ error: "everyone with an account joins the home nest, so it cannot approve members" });
       set.approveMembers = b.approval;
+    }
+    // The welcome on the nest's invites. Like the banner, it is the owner's and needs Songbird, but can always be cleared.
+    if ("inviteMessage" in b) {
+      if (!accessOf(req).owner) return reply.code(403).send({ error: "only the owner can change the invite message" });
+      set.inviteMessage = cleanText(b.inviteMessage, MAX_INVITE_MESSAGE);
+      const [owner] = await db.select().from(users).where(eq(users.id, userId(req)));
+      if (set.inviteMessage && !(owner && isPremium(owner))) return reply.code(403).send({ error: "personal invites are part of Songbird" });
     }
     if (!Object.keys(set).length) return { ok: true };
     await db.update(workspaces).set(set).where(eq(workspaces.id, ws.id));
@@ -251,17 +267,19 @@ export function registerNests(app: FastifyInstance): void {
     return row?.nest ?? null;
   }
 
-  // Open to anyone holding the link, as chat apps read it without an account. Only the nest's name and description.
+  const invited = async (ws: Nest | null) => ws && { name: ws.name, description: ws.description, ...shown(ws, await songbirdOwners([ws])) };
+
+  // Open to anyone holding the link, as chat apps read it without an account. Only what the nest shows to people it invites.
   app.get("/invites/:code/preview", async (req, reply) => {
     const code = params(req).code ?? "";
-    return reply.type("text/html; charset=utf-8").header("x-content-type-options", "nosniff").send(invitePreview(code, await openInvite(code)));
+    return reply.type("text/html; charset=utf-8").header("x-content-type-options", "nosniff").send(invitePreview(code, await invited(await openInvite(code))));
   });
 
   app.get("/invites/:code", { preHandler: requireAuth }, async (req, reply) => {
     const ws = await openInvite(params(req).code);
     if (!ws) return reply.code(404).send({ error: "that invite has expired or was cancelled" });
     const [n] = await db.select({ n: sql<number>`count(*)::int` }).from(memberships).where(and(eq(memberships.workspaceId, ws.id), eq(memberships.banned, false)));
-    return { nest: { id: ws.id, name: ws.name, description: ws.description, iconUrl: iconUrl(ws), members: Number(n?.n ?? 0), joined: !!(await accessTo(userId(req), ws.id))?.active, approval: ws.approveMembers, waiting: (await requestOf(ws.id, userId(req))) === "waiting" } };
+    return { nest: { id: ws.id, name: ws.name, description: ws.description, iconUrl: iconUrl(ws), ...shown(ws, await songbirdOwners([ws])), members: Number(n?.n ?? 0), joined: !!(await accessTo(userId(req), ws.id))?.active, approval: ws.approveMembers, waiting: (await requestOf(ws.id, userId(req))) === "waiting" } };
   });
 
   app.post("/invites/:code/join", { preHandler: requireVerified }, async (req, reply) => {
