@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { ClientMessage, NestEmoji, NestEvent, ServerMessage, ChatMessage, PresenceEntry, PresenceStatus } from "@sparrow/shared";
-import { hasPerm, isAviaryStaff, isStaff as permIsStaff, MAX_DISPLAY_NAME, stickerLabel } from "@sparrow/shared";
+import { hasPerm, isAviaryStaff, isStaff as permIsStaff, MAX_DISPLAY_NAME, plainText, stickerLabel } from "@sparrow/shared";
 import { canPush, clearNotices, needsHomeScreen, pausePush, pushWanted, showNotice, turnPushOff, turnPushOn } from "./push";
 import { answerRequest, listRequests, type JoinRequest, listBlocks, setBlock, downloadMyData, pushTest, verifyEmail, listEmojis, listEvents, type EmojiList, register, login, getMe, updateProfile, getUserProfile, acceptRules, getChannels, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaLater, mfaEnable, mfaVerify, mfaEmailCode, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, refreshPremium, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, listMembers, getMessages, setAvatar, uploadFile, getRoles, orderChannels, updateCategory, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
 import { Composer, clearDrafts, draftFor } from "./Composer";
@@ -1284,7 +1284,7 @@ export function App() {
         if (mine) { if (msg.nonce) atBottom.current = true; setDivider(null); }
         else if (unseen || !atBottom.current) {
           setDivider((d) => (d && live.current.messages.some((x) => x.id === d) && lastAck.current !== live.current.messages.at(-1)?.id ? d : m.id));
-          if ((away || (unseen && pinged)) && !live.current.ignored.includes(m.authorId) && msg.notify) alertUser(m.system ? `New member: ${m.authorName}` : m.authorName, m.content || m.card?.title || stickerLabel(m.sticker?.name) || "Sent a file", m.channelId, { nestId: nestRef.current.id, channelId: m.channelId });
+          if ((away || (unseen && pinged)) && !live.current.ignored.includes(m.authorId) && msg.notify) alertUser(m.system ? `New member: ${m.authorName}` : m.authorName, (m.system ? m.content : plainText(m.content)) || m.card?.title || stickerLabel(m.sticker?.name) || "Sent a file", m.channelId, { nestId: nestRef.current.id, channelId: m.channelId });
         }
         setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
       }
@@ -1883,7 +1883,7 @@ export function App() {
           const lastLine = (c: Channel) => {
             if (!c.last) return c.topic ?? "Nothing here yet";
             if (ignored.includes(c.last.authorId)) return "Message hidden";
-            return c.last.system ? c.last.text : `${c.last.authorId === user?.id ? "You" : c.last.authorName}: ${c.last.text}`;
+            return c.last.system ? c.last.text : `${c.last.authorId === user?.id ? "You" : c.last.authorName}: ${plainText(c.last.text)}`;
           };
           const movable = (c: Channel) => can("manage_channels") && c.kind !== "thread";
           const row = (c: Channel) => (
@@ -2039,7 +2039,7 @@ export function App() {
       {manage && <ChannelSettings token={tokenRef.current} channel={manage} channels={channels} categories={categories} canStaff={can("view_staff_channels")} onDone={setToast}
         onDeleted={() => { setToast(manage.kind === "thread" ? "Thread deleted." : "Channel deleted."); const next = channels.find((c) => c.id === manage.parentId) ?? channels.find((c) => c.name === "general" && c.kind !== "thread"); setChannels((prev) => prev.filter((c) => c.id !== manage.id && c.parentId !== manage.id)); if (next) joinChannel(next.id); }}
         onClose={() => setManage(null)} />}
-      {threadFrom && <ThreadDialog suggestion={threadFrom.content.split("\n")[0]!.slice(0, 60)} onCreate={(name) => startThread(threadFrom, name)} onClose={() => setThreadFrom(null)} />}
+      {threadFrom && <ThreadDialog suggestion={plainText(threadFrom.content).split("\n")[0]!.slice(0, 60)} onCreate={(name) => startThread(threadFrom, name)} onClose={() => setThreadFrom(null)} />}
       {adding && <CreateChannel token={tokenRef.current} channels={channels} categories={categories} category={adding.category} canStaff={can("view_staff_channels")} onDone={channelMade} onClose={() => setAdding(null)} />}
       {editCat && <CategoryDialog token={tokenRef.current} category={editCat.name} categories={categories} onDone={(text) => { setToast(text); void syncChannels(tokenRef.current); }} onClose={() => setEditCat(null)} />}
       {showSettings && (

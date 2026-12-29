@@ -9,7 +9,7 @@ import { tokenSecret, verifyToken } from "@sparrow/shared/token";
 import type { AutoMod, BusEvent, ClientMessage, PresenceEntry, PresenceStatus, ServerMessage, SystemList } from "@sparrow/shared";
 import {
   BUS_CHANNEL, MAX_ATTACHMENTS, MAX_POLL_QUESTION, isAviaryStaff, isPremium, messageTooLong, PRESENCE_STATUSES,
-  AUTOMOD_DEFAULT, SYSTEM_LIST_EMPTY, SpamGuard, builtInWords, canPostIn, canViewChannel, cleanAutoMod, cleanPoll, cleanSystemList, containsBlockedWord, customEmojiName, hasPerm, isEmoji, isShouting, joinMessage, linkProblem, mentionsSite, parseMentions, stickerLabel
+  AUTOMOD_DEFAULT, SYSTEM_LIST_EMPTY, SpamGuard, builtInWords, canPostIn, canViewChannel, cleanAutoMod, cleanPoll, cleanSystemList, containsBlockedWord, customEmojiName, hasPerm, isEmoji, isShouting, joinMessage, linkProblem, mentionsSite, parseMentions, stickerLabel, plainText
 } from "@sparrow/shared";
 
 // Realtime gateway: verify the signed token from the API, track presence and
@@ -217,7 +217,7 @@ async function tellIfUnread(people: string[], channelId: string, messageId: stri
 async function deliver(channel: Channel, messageId: string, author: { userId: string; socket?: WebSocket }, mentioned: Set<string>, nonce?: string): Promise<void> {
   const message = await loadMessage(messageId, SECRET);
   if (!message) return;
-  const preview = (message.content || message.card?.title || stickerLabel(message.sticker?.name) || message.attachments?.[0]?.filename || "").slice(0, 120);
+  const preview = ((message.system ? message.content : plainText(message.content)) || message.card?.title || stickerLabel(message.sticker?.name) || message.attachments?.[0]?.filename || "").slice(0, 120);
   const wanted = await peopleToNotify(channel, author.userId, mentioned).catch((err) => { console.error("[sparrow] could not work out who to notify", err); return mentioned; });
   for (const s of sessions.values()) {
     if (!canSee(s, channel)) continue;
@@ -548,6 +548,7 @@ export async function onBusEvent(event: BusEvent): Promise<void> {
       const [u] = await db.select().from(users).where(eq(users.id, event.userId));
       const theirs = [...sessions.values()].filter((s) => s.userId === event.userId);
       const nests = new Set(theirs.flatMap((s) => [...s.nests.keys()]));
+      if (event.leftNestId) nests.add(event.leftNestId); // someone offline has no session to find it in
       await refreshAccess(event.userId);
       await leaveHidden();
       for (const s of theirs) {

@@ -1,6 +1,6 @@
 import { errorText } from "./text";
 import { createContext, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode, useId } from "react";
-import { AUTOMOD_MUTES, MAX_SITES, cleanSite, type AutoMod, type PresenceEntry, type PresenceStatus } from "@sparrow/shared";
+import { AUTOMOD_MUTES, MAX_SITES, cleanSite, plainText, type AutoMod, type PresenceEntry, type PresenceStatus } from "@sparrow/shared";
 import { adminAudit, endOtherSignIns, endSignIn, listBlocks, type BlockedPerson, listSignIns, getAutoMod, getRoles, saveAutoMod, channelPins, deleteChannel, searchMessages, updateChannel, type AuditEntry, type Channel, type PinnedMessage, type Role, type RosterMember, type SearchResult, type SignIn, type PendingWarning, type Warning } from "./api";
 import { CategoryPicker } from "./Channels";
 import { Avatar, SongbirdMark, STATUS_LABEL, roleStyle, whenOf } from "./ui";
@@ -226,7 +226,7 @@ export function SearchDialog({ token, onOpen, onClose }: { token: string; onOpen
         <ul className="search-list">
           {state.results.map((r) => (
             <li key={r.id}><button onClick={() => { onOpen(r.channelId, r.id); onClose(); }}>
-              <span className="search-meta">{r.authorName} in #{r.channelName}, {whenOf(r.createdAt)}</span><span className="search-snippet">{r.content || "Attachment"}</span>
+              <span className="search-meta">{r.authorName} in #{r.channelName}, {whenOf(r.createdAt)}</span><span className="search-snippet">{plainText(r.content) || "Attachment"}</span>
             </button></li>
           ))}
         </ul>
@@ -245,7 +245,7 @@ export function PinsPopover({ token, channelId, name, onOpen, onClose }: { token
       <div className="pin-pop">
         <div className="pin-pop-head">Pinned in {name}</div>
         {err ? <p className="error small">{err}</p> : !pins ? <p className="muted small">Loading...</p> : !pins.length ? <p className="muted small">No pinned messages yet.</p> : (
-          <ul className="search-list">{pins.map((p) => <li key={p.id}><button onClick={() => { onOpen(p.id); onClose(); }}><span className="search-meta">{p.authorName}, {whenOf(p.createdAt)}</span><span className="search-snippet">{p.content || "Attachment"}</span></button></li>)}</ul>
+          <ul className="search-list">{pins.map((p) => <li key={p.id}><button onClick={() => { onOpen(p.id); onClose(); }}><span className="search-meta">{p.authorName}, {whenOf(p.createdAt)}</span><span className="search-snippet">{plainText(p.content) || "Attachment"}</span></button></li>)}</ul>
         )}
       </div>
     </>

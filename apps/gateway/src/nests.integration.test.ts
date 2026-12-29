@@ -502,6 +502,12 @@ async function login(who: string) {
         expect((await out()).status).toBe(200); expect(await until()).toBeUndefined();
         await join(); expect(await until()).toEqual(before);
       }
+      // Dan is offline, and everyone else in the nest still hears that he is gone.
+      const ada = await login("ada");
+      await ways[1]!();
+      await gateway.onBusEvent({ type: "user", userId: id.dan, leftNestId: id.nest });
+      await ada.wait((x) => x.type === "roster.changed");
+      await join();
       // Kicking needs the permission and a higher role, and shuts the nest to them.
       expect((await call("POST", `/admin/members/${id.ada}/remove`, "dan", {}, id.nest)).status).toBe(403);
       expect((await call("GET", "/members", "dan", undefined, id.nest)).status).toBe(200);

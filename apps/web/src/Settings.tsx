@@ -96,7 +96,7 @@ function RolesPane({ token, perms, roster, myId, onRoster }: { token: string; pe
 
   if (open) {
     return <RoleEditor token={token} role={list.find((r) => r.id === open) ?? null} roles={list} perms={perms} roster={roster}
-      onBack={() => setOpen(null)} onSaved={async (id) => { await load(); await onRoster(); setOpen(id); }} onRoster={onRoster} />;
+      onBack={() => setOpen(null)} onDeleted={() => { setOpen(null); void load(); }} onSaved={async (id) => { await load(); await onRoster(); setOpen(id); }} onRoster={onRoster} />;
   }
   return (
     <section className="pane">
@@ -131,8 +131,8 @@ function RolesPane({ token, perms, roster, myId, onRoster }: { token: string; pe
   );
 }
 
-function RoleEditor({ token, role, roles, perms, roster, onBack, onSaved, onRoster }: {
-  token: string; role: Role | null; roles: Role[]; perms: string[]; roster: RosterMember[]; onBack: () => void; onSaved: (id: string) => Promise<void>; onRoster: () => Promise<void>;
+function RoleEditor({ token, role, roles, perms, roster, onBack, onDeleted, onSaved, onRoster }: {
+  token: string; role: Role | null; roles: Role[]; perms: string[]; roster: RosterMember[]; onBack: () => void; onDeleted: () => void; onSaved: (id: string) => Promise<void>; onRoster: () => Promise<void>;
 }) {
   const [view, setView] = useState<"settings" | "people">("settings");
   const [label, setLabel] = useState(role?.label ?? "");
@@ -194,7 +194,7 @@ function RoleEditor({ token, role, roles, perms, roster, onBack, onSaved, onRost
           <div className="role-editor-actions">
             <button className="button" disabled={busy || !label.trim()} onClick={() => void save()}>{busy ? "Saving..." : role ? "Save" : "Create role"}</button>
             {role && !role.isSystem && <button className="link danger" disabled={busy} onClick={() => {
-              if (window.confirm(`Delete the ${role.label} role? ${holders.length ? `${people(holders.length)} with it will become ${holders.length === 1 ? "a regular member" : "regular members"}.` : "Nobody has it."}`)) void run(async () => { await deleteRole(token, role.id); await onRoster(); onBack(); });
+              if (window.confirm(`Delete the ${role.label} role? ${holders.length ? `${people(holders.length)} with it will become ${holders.length === 1 ? "a regular member" : "regular members"}.` : "Nobody has it."}`)) void run(async () => { await deleteRole(token, role.id); onDeleted(); await onRoster(); });
             }}>Delete role</button>}
           </div>
         </>
@@ -248,7 +248,7 @@ function FiltersPane({ token }: { token: string }) {
   const load = () => adminWords(token).then(setWords, (e) => setErr(errorText(e, "Could not load your words")));
   useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const run = (work: Promise<unknown>) => { setErr(""); void work.then(load, (e) => setErr(errorText(e, "That did not work"))); };
-  const add = () => { const w = word.trim(); if (w) { setWord(""); run(addWord(token, w)); } };
+  const add = () => { const w = word.trim(); if (w) run(addWord(token, w).then(() => setWord(""))); };
   return (
     <section className="pane">
       <h3 className="modal-title">Filters</h3>

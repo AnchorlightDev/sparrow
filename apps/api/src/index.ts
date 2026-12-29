@@ -634,7 +634,7 @@ app.post("/admin/members/:id/remove", { preHandler: requirePermission("ban_membe
   if (!id) return reply;
   await dropMember(accessOf(req).workspaceId, id);
   await audit(req, "member.remove", await nameOf(id));
-  await publish({ type: "user", userId: id });
+  await publish({ type: "user", userId: id, leftNestId: accessOf(req).workspaceId });
   return { ok: true };
 });
 

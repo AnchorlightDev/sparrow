@@ -1,11 +1,12 @@
 import { withoutOffer } from "./store";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type MutableRefObject } from "react";
 import type { Attachment, ChatMessage } from "@sparrow/shared";
-import { customEmojiName, messageTooLong, splitJoinMessage } from "@sparrow/shared";
+import { customEmojiName, messageTooLong, plainText, splitJoinMessage } from "@sparrow/shared";
 import { fileHref } from "./api";
 import { AppPicture } from "./Apps";
 import { CustomEmoji, StickerView } from "./customEmoji";
 import { EmojiPicker } from "./emoji";
+import { FormatBar, formatKey } from "./FormatBar";
 import { PollCard } from "./Polls";
 import { Avatar, IconEyeOff, IconFile, IconFlag, IconMore, IconPencil, IconReply, IconSmile, IconThread, IconTrash, dayOf, mentionsMe, renderRich, roleStyle, sizeOf, timeOf, whenOf } from "./ui";
 
@@ -141,7 +142,7 @@ export function MessageList(p: {
                 <div className={`msg${grouped ? " grouped" : ""}${mine ? " mine" : ""}${mentionsMe(m, me) ? " mention-hit" : ""}`} onContextMenu={(e) => p.onMenu(e, m)}>
                   {m.replyTo && (
                     <button className="reply-line" disabled={m.replyTo.deleted} onClick={() => p.onJump(m.replyTo!.id)}>
-                      <IconReply />{m.replyTo.deleted ? <em>Original message was deleted</em> : <><strong>{m.replyTo.authorName}</strong><span>{m.replyTo.content || "Attachment"}</span></>}
+                      <IconReply />{m.replyTo.deleted ? <em>Original message was deleted</em> : <><strong>{m.replyTo.authorName}</strong><span>{plainText(m.replyTo.content) || "Attachment"}</span></>}
                     </button>
                   )}
                   {grouped ? <time className="msg-gutter" title={whenOf(m.createdAt)}>{timeOf(m.createdAt)}</time>
@@ -202,12 +203,14 @@ export function MessageList(p: {
 function EditBox({ m, songbird, onDone }: { m: ChatMessage; songbird: boolean; onDone: (m: ChatMessage, content: string | null) => void }) {
   const [text, setText] = useState(m.content);
   const tooLong = withoutOffer(messageTooLong(text.trim(), songbird, m.content));
+  const box = useRef<HTMLTextAreaElement>(null);
   const save = () => tooLong ? undefined : onDone(m, text.trim() && text.trim() !== m.content ? text.trim() : null);
   return (
     <div className="edit-box">
-      <textarea className="input" autoFocus rows={Math.min(8, text.split("\n").length)} value={text} aria-label="Edit message"
+      <FormatBar box={box} onText={setText} />
+      <textarea ref={box} className="input" autoFocus rows={Math.min(8, text.split("\n").length)} value={text} aria-label="Edit message"
         onFocus={(e) => e.target.setSelectionRange(text.length, text.length)} onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save(); } if (e.key === "Escape") onDone(m, null); }} />
+        onKeyDown={(e) => { if (e.nativeEvent.isComposing || formatKey(e, setText)) return; if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save(); } if (e.key === "Escape") onDone(m, null); }} />
       {tooLong && <p className="error small" role="alert">Too long: {tooLong}</p>}
       <div className="edit-actions"><button className="msg-act" disabled={!!tooLong} onClick={save}>Save</button><button className="msg-act" onClick={() => onDone(m, null)}>Cancel</button></div>
     </div>

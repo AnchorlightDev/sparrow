@@ -126,7 +126,7 @@ export type BusEvent =
   | { type: "message.posted"; channelId: string; messageId: string } // by an app
   | { type: "roster" }
   | { type: "settings" }
-  | { type: "user"; userId: string }
+  | { type: "user"; userId: string; leftNestId?: string } // and a nest they are no longer in
   | { type: "sessions"; userId: string } // some of their sign-ins were ended
   | { type: "roles"; nestId: string }
   | { type: "emojis"; nestId: string }

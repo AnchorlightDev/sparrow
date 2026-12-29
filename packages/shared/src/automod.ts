@@ -1,3 +1,5 @@
+import { NAMED_LINK } from "./format";
+
 // The modules that check messages in one nest. The word and link filters are on
 // until its staff turn them off, and the rest are off until they turn them on.
 export type LinkMode = "listed" | "all"; // block the listed sites, or everything but the allowed ones
@@ -101,7 +103,7 @@ export function builtInWords(rules: AutoMod, system = SYSTEM_LIST_EMPTY): string
 const plainLinks = (text: string): string => text.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\u3002/g, ".").toLowerCase();
 // Where each link in the text goes. Marks for bold and italics can end one link and
 // start another without a space, so those count on their own as well.
-const linkHosts = (plain: string): (string | null)[] => (plain.match(LINKS) ?? [])
+const linkHosts = (plain: string): (string | null)[] => [...(plain.match(LINKS) ?? []), ...[...plain.matchAll(new RegExp(NAMED_LINK.source, "gi"))].map((m) => m[2]!)] // two named links can sit side by side without a space
   .flatMap((link) => [link, ...link.split(/[*~`]+/).filter((part, i) => part !== link && (i === 0 || /^https?:\/\/\S/.test(part)))]).map(hostOf);
 const isIn = (host: string | null, sites: string[]): boolean => !!host && sites.some((s) => host === s || host.endsWith(`.${s}`));
 // Whether the text names any of these sites. The name alone is enough, as people

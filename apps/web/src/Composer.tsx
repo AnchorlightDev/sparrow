@@ -5,9 +5,10 @@ import { NestEmojis } from "./customEmoji";
 import { discardUpload, fileHref, type RosterMember } from "./api";
 import { isEmpty, type Draft, type Upload } from "./drafts";
 import { EmojiPicker, findEmoji } from "./emoji";
+import { FormatBar, formatKey } from "./FormatBar";
 import { errorText } from "./text";
 import { prepareAndUpload } from "./upload";
-import { Avatar, IconAttach, IconClose, IconFile, IconPlus, IconPoll, IconSend, IconSmile, sizeOf } from "./ui";
+import { Avatar, IconAttach, IconClose, IconFile, IconFormat, IconPlus, IconPoll, IconSend, IconSmile, sizeOf } from "./ui";
 
 // Kept outside React so an unfinished message, and an upload still running,
 // survive switching channels.
@@ -28,6 +29,8 @@ export function Composer({ channelId, label, disabled, token, roster, mayPingAll
   const added = useContext(NestEmojis).items;
   const box = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const [picked, setPicked] = useState(false); // some of the text is selected
+  const [format, setFormat] = useState(false); // the buttons were asked for, so they stay
   const [caret, setCaret] = useState(d.text.length);
   const [pick, setPick] = useState(0);
   const [hidden, setHidden] = useState(-1); // caret position where suggestions were dismissed
@@ -119,8 +122,8 @@ export function Composer({ channelId, label, disabled, token, roster, mayPingAll
     setText("");
   }
 
-  function onKey(e: KeyboardEvent) {
-    if (e.nativeEvent.isComposing) return;
+  function onKey(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.nativeEvent.isComposing || formatKey(e, setText)) return;
     if (options.length) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setPick((pick + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length); return; }
       if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); choose(pick); return; }
@@ -178,6 +181,7 @@ export function Composer({ channelId, label, disabled, token, roster, mayPingAll
       {disabled && <p className="composer-note muted small">{label}</p>}
       {tooLong ? <p className="composer-note small error" role="alert">{left < 0 ? `${-left} ${left === -1 ? "word" : "words"} too long: ` : "Too long: "}{tooLong}</p>
         : left <= 100 && <p className="composer-note small muted">{left} {left === 1 ? "word" : "words"} left</p>}
+      {!disabled && (format || (picked && !!d.text)) && <FormatBar box={box} onText={setText} />}
       <div className={tall ? "composer-row tall" : "composer-row"}>
         <div className="composer-more">
           <button ref={plus} className={more ? "composer-btn open" : "composer-btn"} title="Add to your message" aria-label="Add to your message" aria-haspopup="menu" aria-expanded={more} disabled={disabled} onClick={() => setMore((v) => !v)}><IconPlus /></button>
@@ -187,6 +191,7 @@ export function Composer({ channelId, label, disabled, token, roster, mayPingAll
               <div className="composer-menu" role="menu" aria-label="Add to your message" onKeyDown={onMenuKey}>
                 <button role="menuitem" autoFocus onClick={() => { setMore(false); picker.current?.click(); }}><IconAttach />Upload files</button>
                 <button role="menuitem" onClick={() => { setMore(false); onPoll(); }}><IconPoll />Start a poll</button>
+                <button role="menuitemcheckbox" aria-checked={format} onClick={() => { setMore(false); setFormat(!format); box.current?.focus(); }}><IconFormat />{format ? "Hide formatting" : "Format text"}</button>
               </div>
             </>
           )}
@@ -194,7 +199,7 @@ export function Composer({ channelId, label, disabled, token, roster, mayPingAll
         <input ref={picker} type="file" multiple hidden onChange={(e) => { if (e.target.files) addFiles([...e.target.files]); e.target.value = ""; }} />
         <textarea ref={box} rows={1} aria-label={label} disabled={disabled} value={d.text}
           onChange={(e) => { setText(e.target.value, e.target.selectionStart); if (e.target.value) onTyping(); }}
-          onSelect={(e) => setCaret(e.currentTarget.selectionStart)} onKeyDown={onKey}
+          onSelect={(e) => { const t = e.currentTarget; setCaret(t.selectionStart); setPicked(t.selectionEnd > t.selectionStart); }} onBlur={() => setPicked(false)} onKeyDown={onKey}
           onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); addFiles(e.clipboardData.files); } }} />
         <button className="composer-btn" title="Emoji" aria-label="Emoji" disabled={disabled} onClick={() => setEmoji(true)}><IconSmile /></button>
         <button className="button send" aria-label="Send" onClick={submit} disabled={disabled || !!tooLong}><span>Send</span><IconSend /></button>

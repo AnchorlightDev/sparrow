@@ -158,7 +158,7 @@ export function registerAviary(app: FastifyInstance): void {
     if (action === "remove") await dropMember(ws.id, person.id);
     else await db.update(memberships).set({ banned: action === "ban" }).where(row);
     await auditAviary(req, `member.${action}`, ws.id, await nameOf(person.id));
-    await publish({ type: "user", userId: person.id });
+    await publish({ type: "user", userId: person.id, ...(action === "remove" ? { leftNestId: ws.id } : {}) });
     return { ok: true };
   });
 

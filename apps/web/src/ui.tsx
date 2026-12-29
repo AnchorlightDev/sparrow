@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactNode } from "react";
 import type { ChatMessage } from "@sparrow/shared";
-import { parseMentions } from "@sparrow/shared";
+import { NAMED_LINK, UNDERLINE, lineOf, parseMentions, plainText } from "@sparrow/shared";
 import { fileHref } from "./api";
 import { CustomEmoji } from "./customEmoji";
 import { pipColours } from "./pip";
@@ -87,12 +87,21 @@ export function mentionsMe(m: ChatMessage, me: { id: string; username: string | 
   return !!m.pingsAll || m.replyTo?.authorId === me.id || (!!me.username && parseMentions(m.content).usernames.includes(me.username.toLowerCase()));
 }
 
+// The words can say anything, so the site it really opens is always beside them.
+function NamedLink({ words, href }: { words: string; href: string }) {
+  let site = href;
+  try { site = new URL(href).hostname.replace(/^www\./, ""); } catch { /* show the whole address */ }
+  return <><a className="msg-link" href={href} title={href} target="_blank" rel="noopener noreferrer">{words}</a>{words.toLowerCase() !== site && words !== href && <span className="link-site"> ({site})</span>}</>;
+}
+
 export function inlineRender(text: string, myUsername: string | null, offset = 0, depth = 0): ReactNode[] {
   if (!text) return [];
   if (depth > 8) return [text];
   const specs: [string, RegExp][] = [
     ["code", /`([^`\n]+)`/],
+    ["named", NAMED_LINK],
     ["bold", /\*\*([^\n]+?)\*\*/],
+    ["under", UNDERLINE],
     ["strike", /~~([^\n]+?)~~/],
     ["em", /\*([^*\n]+?)\*/],
     ["emu", /(?<![a-zA-Z0-9])_([^_\n]+?)_(?![a-zA-Z0-9])/],
@@ -115,6 +124,8 @@ export function inlineRender(text: string, myUsername: string | null, offset = 0
   if (type === "code") el = <code className="inline-code">{m[1]}</code>;
   else if (type === "bold") el = <strong>{inlineRender(m[1]!, myUsername, abs + 2, depth + 1)}</strong>;
   else if (type === "strike") el = <s>{inlineRender(m[1]!, myUsername, abs + 2, depth + 1)}</s>;
+  else if (type === "under") el = <u>{inlineRender(m[1]!, myUsername, abs + 2, depth + 1)}</u>;
+  else if (type === "named") el = <NamedLink words={plainText(m[1]!)} href={m[2]!} />;
   else if (type === "em" || type === "emu") el = <em>{inlineRender(m[1]!, myUsername, abs + 1, depth + 1)}</em>;
   else if (type === "emoji") el = <CustomEmoji name={m[1]!} />;
   else if (type === "link") el = <a className="msg-link" href={link} target="_blank" rel="noopener noreferrer">{link}</a>;
@@ -149,8 +160,24 @@ export function renderRich(content: string, myUsername: string | null): ReactNod
       blocks.push(<blockquote className="quote-block" key={key++}>{buf.map((b, j) => <div key={j}>{inlineRender(b, myUsername)}</div>)}</blockquote>);
       continue;
     }
+    const start = lineOf(line);
+    if (start?.kind === "heading") {
+      blocks.push(<div className={`rich-h h${start.level}`} role="heading" aria-level={start.level + 2} key={key++}>{inlineRender(start.text, myUsername)}</div>);
+      i++;
+      continue;
+    }
+    if (start) {
+      const items: ReactNode[] = [];
+      for (let item = lineOf(line); item && item.kind === start.kind; item = i < lines.length ? lineOf(lines[i]!) : null) {
+        items.push(<li key={i} value={item.kind === "number" ? item.n : undefined} style={item.indent ? { marginLeft: item.indent * 20 } : undefined}>{inlineRender(item.text, myUsername)}</li>);
+        i++;
+      }
+      const List = start.kind === "number" ? "ol" : "ul";
+      blocks.push(<List className="rich-list" key={key++}>{items}</List>);
+      continue;
+    }
     const buf: string[] = [];
-    while (i < lines.length && !lines[i]!.trim().startsWith("```") && !lines[i]!.startsWith("> ")) { buf.push(lines[i]!); i++; }
+    while (i < lines.length && !lines[i]!.trim().startsWith("```") && !lines[i]!.startsWith("> ") && !lineOf(lines[i]!)) { buf.push(lines[i]!); i++; }
     blocks.push(<div className="rich-p" key={key++}>{buf.map((b, j) => <span key={j}>{j > 0 && <br />}{inlineRender(b, myUsername)}</span>)}</div>);
   }
   return blocks;
@@ -159,6 +186,13 @@ export function renderRich(content: string, myUsername: string | null): ReactNod
 export function Svg({ children, size = 16 }: { children: ReactNode; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>;
 }
+export const IconHeading = () => <Svg><path d="M6 4v16M18 4v16M6 12h12" /></Svg>;
+export const IconBullets = () => <Svg><path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01" /></Svg>;
+export const IconNumbers = () => <Svg><path d="M10 6h11M10 12h11M10 18h11M3.5 5L5 4v5M3.5 15.5a1.3 1.3 0 1 1 2.3.8L3.5 20H6" /></Svg>;
+export const IconQuote = () => <Svg><path d="M4 5v14M9 7h11M9 12h11M9 17h7" /></Svg>;
+export const IconCode = () => <Svg><path d="M8 6l-6 6 6 6M16 6l6 6-6 6" /></Svg>;
+export const IconLink = () => <Svg><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7" /></Svg>;
+export const IconFormat = () => <Svg><path d="M4 20l6-15h1l6 15M6.5 14h8M18 20h3" /></Svg>;
 export const IconSearch = () => <Svg><circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></Svg>;
 export const IconSun = () => <Svg><circle cx="12" cy="12" r="5" /><line x1="12" y1="1" x2="12" y2="3" /><line x1="12" y1="21" x2="12" y2="23" /><line x1="4.2" y1="4.2" x2="5.6" y2="5.6" /><line x1="18.4" y1="18.4" x2="19.8" y2="19.8" /><line x1="1" y1="12" x2="3" y2="12" /><line x1="21" y1="12" x2="23" y2="12" /><line x1="4.2" y1="19.8" x2="5.6" y2="18.4" /><line x1="18.4" y1="5.6" x2="19.8" y2="4.2" /></Svg>;
 export const IconMoon = () => <Svg><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></Svg>;

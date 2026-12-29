@@ -222,7 +222,7 @@ export function registerNests(app: FastifyInstance): void {
     if (!ws || !access || access.banned) return reply.code(404).send({ error: "that nest is not available" });
     if (access.owner) return reply.code(400).send({ error: "hand the nest to someone else before you leave" });
     await dropMember(ws.id, userId(req));
-    await publish({ type: "user", userId: userId(req) });
+    await publish({ type: "user", userId: userId(req), leftNestId: ws.id });
     return { ok: true };
   });
 
