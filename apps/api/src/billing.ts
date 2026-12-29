@@ -5,8 +5,8 @@
 import type { FastifyInstance } from "fastify";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { db, users } from "@sparrow/db";
-import { requireAuth, requireVerified, userId } from "./access.js";
+import { db, publish, users } from "@sparrow/db";
+import { isPremium, requireAuth, requireVerified, userId } from "./access.js";
 import { env } from "./env.js";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -46,7 +46,10 @@ async function sync(user: Pick<User, "id" | "stripeCustomerId">): Promise<string
     const until = new Date(status !== "failed" ? end : s.status === "past_due" ? start + FAILED_GRACE : start);
     if (!paidUntil || until > paidUntil) { paidUntil = until; paidStatus = status; }
   }
+  const [before] = await db.select().from(users).where(eq(users.id, user.id));
   await db.update(users).set({ paidUntil, paidStatus }).where(eq(users.id, user.id));
+  // Everyone in their nests sees the Songbird mark come or go.
+  if (before && isPremium(before) !== isPremium({ ...before, paidUntil })) await publish({ type: "user", userId: user.id });
   return paidStatus;
 }
 

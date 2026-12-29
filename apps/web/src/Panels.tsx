@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useRef, useState, type MouseEvent
 import { AUTOMOD_MUTES, MAX_SITES, cleanSite, type AutoMod, type PresenceEntry, type PresenceStatus } from "@sparrow/shared";
 import { adminAudit, endOtherSignIns, endSignIn, listBlocks, type BlockedPerson, listSignIns, getAutoMod, getRoles, saveAutoMod, channelPins, deleteChannel, searchMessages, updateChannel, type AuditEntry, type Channel, type PinnedMessage, type Role, type RosterMember, type SearchResult, type SignIn, type PendingWarning, type Warning } from "./api";
 import { CategoryPicker } from "./Channels";
-import { Avatar, STATUS_LABEL, roleStyle, whenOf } from "./ui";
+import { Avatar, SongbirdMark, STATUS_LABEL, roleStyle, whenOf } from "./ui";
 
 export { errorText };
 
@@ -52,7 +52,7 @@ export function MemberPanel({ roster, online, blocked, onProfile, onMenu, onClos
                 <button key={m.id} className={blocked.includes(m.id) ? "member-row is-blocked" : "member-row"} onClick={() => onProfile(m.id)} onContextMenu={(e) => onMenu(e, m.id, m.displayName)}>
                   <Avatar id={m.id} url={m.avatarUrl} size={32} status={p?.status ?? "offline"} />
                   <span className="member-text">
-                    <span className="member-name" style={roleStyle(m.roleColor)}>{m.displayName}</span>
+                    <span className="member-top"><span className="member-name" style={roleStyle(m.roleColor)}>{m.displayName}</span>{m.songbird && <SongbirdMark />}</span>
                     {blocked.includes(m.id) ? <span className="member-status blocked">Blocked</span> : p?.customStatus && <span className="member-status">{p.customStatus}</span>}
                   </span>
                 </button>
@@ -254,7 +254,7 @@ export function PinsPopover({ token, channelId, name, onOpen, onClose }: { token
 
 export const ACTIONS: Record<string, string> = {
   "nest.create": "started", "nest.update": "changed the settings of", "nest.picture": "removed the picture of", "nest.owner": "handed over", "nest.close": "closed", "nest.reopen": "reopened", "nest.delete": "deleted the nest",
-  "invite.create": "made an invite link", "invite.cancel": "cancelled an invite link", "member.remove": "removed", "member.approve": "let in", "member.decline": "turned down", "message.delete": "removed a message by", "emoji.remove": "removed", "event.create": "created the event", "event.update": "changed the event", "event.cancel": "cancelled the event", "event.remove": "removed the event", "app.create": "added the app", "app.update": "changed the app", "app.link": "made a new link for the app", "app.remove": "removed the app", "app.off": "switched off the app", "app.on": "switched on the app", "channel.read": "read",
+  "invite.create": "made an invite link", "invite.cancel": "cancelled an invite link", "member.remove": "kicked", "member.approve": "let in", "member.decline": "turned down", "message.delete": "removed a message by", "emoji.remove": "removed", "event.create": "created the event", "event.update": "changed the event", "event.cancel": "cancelled the event", "event.remove": "removed the event", "app.create": "added the app", "app.update": "changed the app", "app.link": "made a new link for the app", "app.remove": "removed the app", "app.off": "switched off the app", "app.on": "switched on the app", "channel.read": "read",
   "person.suspend": "suspended", "person.restore": "restored", "person.pictures": "removed the pictures of", "person.premium": "gave Songbird to", "person.unpremium": "ended Songbird for", "person.mute": "muted everywhere", "person.unmute": "unmuted everywhere", "automod.mute": "muted", "automod.update": "changed the modules", "person.warn": "warned", "person.unwarn": "withdrew a warning for", "member.warn": "warned", "member.unwarn": "withdrew a warning for", "person.role": "changed the Aviary role of", "settings.nests": "changed the settings",
   "category.create": "created the category", "category.update": "changed the category", "category.delete": "deleted the category", "channel.create": "created", "channel.update": "changed", "channel.delete": "deleted", "member.ban": "banned", "member.unban": "unbanned", "member.mute": "muted", "member.unmute": "unmuted",
   "member.role": "changed the role of", "role.create": "created the role", "role.update": "changed the role", "role.delete": "deleted the role",

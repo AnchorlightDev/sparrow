@@ -501,6 +501,10 @@ img.avatar { object-fit: cover; }
 .member-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 5px 6px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .member-row:hover { background: var(--sp-ui-selected); }
 .member-text { min-width: 0; display: grid; }
+.member-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.songbird-mark { display: inline-flex; flex: none; color: var(--sp-ui-primary); }
+.tag.songbird { display: inline-flex; align-items: center; gap: 5px; background: var(--sp-ui-primary); color: var(--sp-ui-on-primary); }
+.tag.songbird .songbird-mark { color: inherit; }
 .member-name, .member-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 .member-status { font-size: 12px; color: var(--sp-ui-text-muted); }
 .member-panel .offline .member-row { opacity: 0.55; }

@@ -60,7 +60,7 @@ export function login(email: string, password: string): Promise<AuthChallenge> {
 }
 
 export interface Profile { bio: string | null; timezone: string | null; bannerUrl?: string | null; premiumUntil?: string | null; subscription?: { status: "renewing" | "ending" | "failed"; until: string } | null; }
-export interface PublicProfile { id: string; username: string | null; displayName: string; role: string; bio: string | null; timezone: string | null; avatarUrl?: string | null; bannerUrl?: string | null; joinedAt: string; }
+export interface PublicProfile { id: string; username: string | null; displayName: string; role: string; songbird: boolean; bio: string | null; timezone: string | null; avatarUrl?: string | null; bannerUrl?: string | null; joinedAt: string; }
 export interface MeResult { user: AuthUser; usernameChangeableAt: string | null; profile: Profile; rules: string | null; rulesRequired: boolean; permissions: string[]; rank: number; roleLabel: string; roleColor: string | null; }
 export function getMe(token: string): Promise<MeResult> {
   return request("/me", { token });
@@ -294,7 +294,7 @@ export async function searchMessages(token: string, q: string): Promise<SearchRe
   return (await request<{ results: SearchResult[] }>(`/search?q=${encodeURIComponent(q)}`, { token })).results;
 }
 
-export interface RosterMember { id: string; displayName: string; username: string | null; role: string; roleLabel: string; roleColor: string | null; rank: number; avatarUrl: string | null; }
+export interface RosterMember { songbird: boolean; id: string; displayName: string; username: string | null; role: string; roleLabel: string; roleColor: string | null; rank: number; avatarUrl: string | null; }
 export async function listMembers(token: string): Promise<RosterMember[]> {
   return (await request<{ members: RosterMember[] }>("/members", { token })).members;
 }

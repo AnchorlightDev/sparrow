@@ -25,7 +25,7 @@ import { NestEmojis } from "./customEmoji";
 import { EventsDialog, whenText } from "./Events";
 import { PollDialog, newPoll, type PollForm } from "./Polls";
 import { cropPicture } from "./upload";
-import { mentionsMe, agoOf, Avatar, IconBack, IconCalendar, IconCheck, IconChevron, IconFeather, IconLock, IconMegaphone, IconMore, IconPeople, IconPlus, IconSearch, IconShield, IconThread, Spark, whenOf } from "./ui";
+import { SongbirdMark, mentionsMe, agoOf, Avatar, IconBack, IconCalendar, IconCheck, IconChevron, IconFeather, IconLock, IconMegaphone, IconMore, IconPeople, IconPlus, IconSearch, IconShield, IconThread, Spark, whenOf } from "./ui";
 import { CONTACT, TERMS, PRIVACY, type LegalDoc } from "./legal";
 
 function resolveGateway(): string {
@@ -484,6 +484,10 @@ function barPct(n: number, all: { count: number }[]): number {
   return Math.round((n / max) * 100);
 }
 
+const kickQuestion = (token: string, id: string, name: string): Question => ({
+  title: `Kick ${name}?`, body: <p>They leave this nest straight away. They can come back with an invite, so ban them instead if they should stay out.</p>,
+  button: "Kick", danger: true, run: () => removeMember(token, id), done: `Kicked ${name}.`
+});
 const warnQuestion = (token: string, id: string, name: string): Question => ({
   title: `Warn ${name}?`, body: <p>They will see your reason straight away and have to say they have read it. They are told it came from the staff of this nest, not from you.</p>,
   label: "Reason, shown to them", button: "Send warning", run: (v) => warnMember(token, id, v), done: `Warned ${name}.`
@@ -532,7 +536,7 @@ function AdminPanel({ token, perms, owner, start, onClose }: { token: string; pe
   const warn = (id: string, name: string) => setWarning(warnQuestion(token, id, name));
   async function unmute(m: Member) { await act(() => unmuteMember(token, m.id), `Unmuted ${m.username ?? m.displayName}.`); loadMembers(); }
   async function ban(m: Member) { if (!window.confirm(`Ban ${m.username ?? m.displayName}? They lose access to this nest, and invites will not let them back in.`)) return; await act(() => banMember(token, m.id), "Member banned."); loadMembers(); }
-  async function remove(m: Member) { if (!window.confirm(`Remove ${m.username ?? m.displayName} from this nest? They can come back with a new invite.`)) return; try { await removeMember(token, m.id); setMsg("Member removed."); } catch (e) { setMsg(errorText(e, "Could not remove")); } loadMembers(); }
+  async function remove(m: Member) { if (!window.confirm(`Kick ${m.username ?? m.displayName} from this nest? They can come back with an invite.`)) return; try { await removeMember(token, m.id); setMsg("Member kicked."); } catch (e) { setMsg(errorText(e, "Could not kick them")); } loadMembers(); }
   async function unban(m: Member) { await act(() => unbanMember(token, m.id), "Member unbanned."); loadMembers(); }
   async function setRole(m: Member, r: string) { try { const res = await setMemberRole(token, m.id, r); const label = roles.find((x) => x.name === res.role)?.label ?? res.role; setMsg(`${m.username ?? m.displayName} is now ${label}.`); loadMembers(); } catch (e) { setMsg(errorText(e, "Could not change role")); } }
   return (
@@ -603,7 +607,7 @@ function AdminPanel({ token, perms, owner, start, onClose }: { token: string; pe
                     {can("mute_members") && (muted(m)
                       ? <button className="ghost" onClick={() => unmute(m)}>Unmute</button>
                       : <button className="ghost" onClick={() => mute(m)}>Mute</button>)}
-                    {can("ban_members") && !m.banned && <button className="ghost" onClick={() => remove(m)}>Remove</button>}
+                    {can("ban_members") && !m.banned && <button className="ghost" onClick={() => remove(m)}>Kick</button>}
                     {can("ban_members") && (m.banned
                       ? <button className="ghost" onClick={() => unban(m)}>Unban</button>
                       : <button className="ghost danger" onClick={() => ban(m)}>Ban</button>)}
@@ -1574,6 +1578,7 @@ export function App() {
     if (!mine && (can("mute_members") || can("ban_members"))) {
       if (can("mute_members")) items.push({ label: `Warn ${name}`, onClick: () => setAsking(warnQuestion(tokenRef.current, id, name)) });
       if (can("mute_members")) items.push({ label: `Mute ${name}`, onClick: () => ctxMute(id, name) });
+      if (can("ban_members")) items.push({ label: `Kick ${name}`, danger: true, onClick: () => setAsking(kickQuestion(tokenRef.current, id, name)) });
       if (can("ban_members")) items.push({ label: `Ban ${name}`, danger: true, onClick: () => ctxBan(id, name) });
     }
     setCtx({ x: e.clientX, y: e.clientY, items });
@@ -2115,6 +2120,7 @@ export function App() {
               </div>
             </div>
             <div className="profile-tags">
+              {viewProfile.songbird && <span className="tag songbird"><SongbirdMark />Songbird</span>}
               {(byId.get(viewProfile.id)?.role ?? viewProfile.role) !== "member" && <span className="tag">{byId.get(viewProfile.id)?.roleLabel ?? viewProfile.role}</span>}
               {ignored.includes(viewProfile.id) && <span className="tag danger">Blocked</span>}
               {viewProfile.timezone && <span className="tag">{viewProfile.timezone}</span>}

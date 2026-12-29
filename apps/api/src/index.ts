@@ -366,7 +366,7 @@ app.get("/users/:id", { preHandler: requireAuth }, async (req, reply) => {
   const shared = theirs.filter((t) => t.active && mine.some((m) => m.active && m.workspaceId === t.workspaceId));
   if (!u || (id !== userId(req) && !shared.length && !isAviaryStaff(appRoleOf(req)))) return reply.code(404).send({ error: "no such member" });
   const here = (await loadNest(req))?.workspaceId;
-  return { profile: { id: u.id, username: u.username, displayName: u.displayName, role: (shared.find((t) => t.workspaceId === here) ?? shared[0])?.role ?? "member", bio: u.bio ?? null, timezone: u.timezone ?? null, avatarUrl: u.avatarId ? fileUrl(u.avatarId, env.TOKEN_SECRET) : null, bannerUrl: u.bannerId && isPremium(u) ? fileUrl(u.bannerId, env.TOKEN_SECRET) : null, joinedAt: u.createdAt.toISOString() } };
+  return { profile: { id: u.id, username: u.username, displayName: u.displayName, role: (shared.find((t) => t.workspaceId === here) ?? shared[0])?.role ?? "member", songbird: isPremium(u), bio: u.bio ?? null, timezone: u.timezone ?? null, avatarUrl: u.avatarId ? fileUrl(u.avatarId, env.TOKEN_SECRET) : null, bannerUrl: u.bannerId && isPremium(u) ? fileUrl(u.bannerId, env.TOKEN_SECRET) : null, joinedAt: u.createdAt.toISOString() } };
 });
 
 app.patch("/me/username", { preHandler: requireVerified }, async (req, reply) => {

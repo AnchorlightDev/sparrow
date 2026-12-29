@@ -2,6 +2,13 @@
 
 What changed in each release of Sparrow, newest first. Versions follow [semantic versioning](https://semver.org): before 1.0, a minor version may change how things work.
 
+## Unreleased
+
+### Added
+
+- People with Songbird have a mark beside their name in the member list and a Songbird badge on their profile, for everyone in their nests to see.
+- Kick someone from the menu on their name. They leave the nest but can come back with an invite. Staff tools already had this, called Remove, and now says Kick too.
+
 ## 0.4.0 (2026-12-29)
 
 ### Added

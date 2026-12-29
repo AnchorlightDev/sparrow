@@ -15,7 +15,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: "manage_apps", label: "Manage apps", desc: "Add, change and remove apps that post messages." },
   { key: "manage_messages", label: "Manage messages", desc: "Delete and pin anyone's messages." },
   { key: "mute_members", label: "Warn and mute members", desc: "Give warnings, and temporarily mute members." },
-  { key: "ban_members", label: "Ban members", desc: "Remove, ban and unban members." },
+  { key: "ban_members", label: "Kick and ban members", desc: "Kick, ban and unban members." },
   { key: "manage_rules", label: "Manage rules", desc: "Edit the nest's rules." },
   { key: "manage_words", label: "Manage filters", desc: "Edit the blocked-word list and automatic moderation." },
   { key: "view_reports", label: "View reports", desc: "See and resolve member reports." },

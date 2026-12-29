@@ -448,7 +448,9 @@ const unread = async (who: string, channelId: string) => (await call("GET", "/ch
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]);
     const up = async (b: Buffer) => (await call("POST", "/uploads?filename=wide.png", "ada", b, true)).json.attachment.id;
     const seen = async () => (await call("GET", `/users/${id.ada}`, "bob")).json.profile;
+    const marked = async () => [(await seen()).songbird, (await call("GET", "/members", "bob")).json.members.find((x: any) => x.id === id.ada).songbird];
     expect((await seen()).bannerUrl).toBeNull();
+    expect(await marked()).toEqual([false, false]);
     // Banners are for Songbird, which only keepers can give, one month at a time or more.
     const early = await up(png);
     expect((await call("PUT", "/me/banner", "ada", { attachmentId: early })).status).toBe(403);
@@ -467,9 +469,12 @@ const unread = async (who: string, channelId: string) => (await call("GET", "/ch
     const first = (await call("PUT", "/me/banner", "ada", { attachmentId: file })).json.bannerUrl;
     expect((await seen()).bannerUrl).toBe(first);
     expect((await call("GET", "/me", "ada")).json.profile.bannerUrl).toBe(first);
+    expect(await marked()).toEqual([true, true]);
+    expect(JSON.stringify((await call("GET", "/members", "bob")).json)).not.toMatch(/premiumUntil|paidUntil/); // the dates stay private
     // When it runs out the banner is hidden, not deleted, and comes back on renewal.
     await m.db.update(m.users).set({ premiumUntil: new Date(Date.now() - 1000) }).where(eq(m.users.id, id.ada));
     expect((await seen()).bannerUrl).toBeNull();
+    expect(await marked()).toEqual([false, false]);
     expect((await call("GET", "/me", "ada")).json.profile).toMatchObject({ bannerUrl: first, premiumUntil: null });
     expect((await call("PUT", "/me/banner", "ada", { attachmentId: early })).status).toBe(403);
     expect(days(await premium(1))).toBe(one); // counted from today, not from when it ran out

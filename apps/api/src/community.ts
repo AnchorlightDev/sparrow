@@ -451,11 +451,11 @@ export function registerCommunity(app: FastifyInstance): void {
   // ---------- members, audit log ----------
   app.get("/members", { preHandler: [requireVerified, requireMember] }, async (req) => {
     const rows = await db.select({
-      id: users.id, displayName: users.displayName, username: users.username, avatarId: users.avatarId,
+      id: users.id, displayName: users.displayName, username: users.username, avatarId: users.avatarId, premiumUntil: users.premiumUntil, paidUntil: users.paidUntil,
       role: memberships.role, roleLabel: roles.label, roleColor: roles.color, rank: roles.rank
     }).from(memberships).innerJoin(users, eq(memberships.userId, users.id)).leftJoin(roles, and(eq(roles.workspaceId, memberships.workspaceId), eq(roles.name, memberships.role)))
       .where(and(eq(memberships.workspaceId, accessOf(req).workspaceId), eq(memberships.banned, false), eq(users.banned, false))).orderBy(asc(users.displayName));
-    return { members: rows.map(({ avatarId, ...r }) => ({ ...r, roleLabel: r.roleLabel ?? r.role, rank: r.rank ?? 0, avatarUrl: avatarId ? fileUrl(avatarId, env.TOKEN_SECRET) : null })) };
+    return { members: rows.map(({ avatarId, premiumUntil, paidUntil, ...r }) => ({ ...r, songbird: isPremium({ premiumUntil, paidUntil }), roleLabel: r.roleLabel ?? r.role, rank: r.rank ?? 0, avatarUrl: avatarId ? fileUrl(avatarId, env.TOKEN_SECRET) : null })) };
   });
 
   app.get("/admin/audit", { preHandler: requirePermission("view_audit_log") }, async (req) => {

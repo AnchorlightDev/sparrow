@@ -502,6 +502,12 @@ async function login(who: string) {
         expect((await out()).status).toBe(200); expect(await until()).toBeUndefined();
         await join(); expect(await until()).toEqual(before);
       }
+      // Kicking needs the permission and a higher role, and shuts the nest to them.
+      expect((await call("POST", `/admin/members/${id.ada}/remove`, "dan", {}, id.nest)).status).toBe(403);
+      expect((await call("GET", "/members", "dan", undefined, id.nest)).status).toBe(200);
+      await ways[1]!();
+      expect((await call("GET", "/members", "dan", undefined, id.nest)).status).toBeGreaterThanOrEqual(400);
+      await join();
       // Lifted properly, it stays lifted.
       await call("POST", `/admin/members/${id.dan}/unmute`, "ada", {}, id.nest);
       await ways[0]!(); await join(); expect(await until()).toBeNull();
