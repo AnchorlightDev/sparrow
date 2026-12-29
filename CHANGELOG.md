@@ -2,7 +2,7 @@
 
 What changed in each release of Sparrow, newest first. Versions follow [semantic versioning](https://semver.org): before 1.0, a minor version may change how things work.
 
-## Unreleased
+## 0.3.0 (2026-12-29)
 
 ### Added
 
