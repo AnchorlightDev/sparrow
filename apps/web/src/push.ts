@@ -11,12 +11,27 @@ const OFF = "sparrow.push-off";
 // The app cannot say whether they are allowed without asking, so it goes by what was last chosen.
 const ON = "sparrow.push-on";
 export const pushWanted = () => canPush && !localStorage.getItem(OFF) && (inApp ? !!localStorage.getItem(ON) : Notification.permission === "granted");
+// Apps are expected to ask, once. In a browser, people turn them on themselves.
+const ASKED = "sparrow.push-asked";
+export function shouldAskOnce(): boolean {
+  if (!inApp || [ON, OFF, ASKED].some((k) => localStorage.getItem(k))) return false;
+  localStorage.setItem(ASKED, "1");
+  return true;
+}
 export const askPushAllowed = async () => inApp || (await Notification.requestPermission()) === "granted";
 
 const ready = () => Promise.race([navigator.serviceWorker.ready, new Promise<never>((_, no) => setTimeout(() => no(new Error("Sparrow is still setting up. Refresh and try again.")), 10_000))]);
 const same = (a: ArrayBuffer | null, b: Uint8Array) => !!a && a.byteLength === b.length && new Uint8Array(a).every((x, i) => x === b[i]);
 
+// One at a time: the app only remembers the last one who asked.
+let turningOn: { token: string; done: Promise<void> } | null = null;
 export async function turnPushOn(token: string): Promise<void> {
+  while (turningOn) { if (turningOn.token === token) return turningOn.done; await turningOn.done.catch(() => {}); }
+  const mine = { token, done: signUp(token) };
+  turningOn = mine;
+  try { await mine.done; } finally { if (turningOn === mine) turningOn = null; }
+}
+async function signUp(token: string): Promise<void> {
   if (inApp) {
     await pushSubscribe(token, await appPushOn(await pushKey(token), pushRenewUrl));
     localStorage.removeItem(OFF); localStorage.setItem(ON, "1");

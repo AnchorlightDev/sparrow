@@ -291,7 +291,20 @@ const to = () => got.map((g) => g.who).sort();
     expect(got).toHaveLength(1);
   });
 
+  it("tries a new device again, because Google can turn those away for a moment", async () => {
+    await call("POST", "/push/subscribe", "ada", phones.ada!.device);
+    answer = 410;
+    const sent = say("@ada one");
+    await vi.waitFor(() => expect(got.length).toBeGreaterThan(0), { interval: 5 });
+    answer = 201;
+    await sent;
+    await vi.waitFor(() => expect(got).toHaveLength(2));
+    await say("@ada two");
+    expect(got).toHaveLength(3);
+  });
+
   it("forgets a device that has gone, and still delivers the message", async () => {
+    await m.db.update(m.pushSubscriptions).set({ createdAt: new Date(Date.now() - 3_600_000) });
     answer = 410;
     expect((await say("@ada one")).message.content).toBe("@ada one");
     expect(got).toHaveLength(1);

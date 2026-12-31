@@ -27,15 +27,19 @@ export function pushKeys(): Promise<PushKeys> {
 // waiting longer each time. That happens in the background: one slow device must
 // not hold up the others.
 const WAITS = (process.env.PUSH_RETRY_MS ?? "2000,10000,60000").split(",").map(Number);
+// Google can say a phone is gone for a minute after its app was installed again, and
+// then accept the very same address. So a new one is tried again before it is given up.
+const NEW_MS = 10 * 60_000;
+type Device = PushTarget & { id: string; createdAt: Date };
 const isBusy = (status: number) => !status || status === 429 || status >= 500;
-async function deliver(to: PushTarget & { id: string }, notice: Notice, tries = 0): Promise<boolean> {
+async function deliver(to: Device, notice: Notice, tries = 0): Promise<boolean> {
   const { status, wait } = await deliverTo(to, notice).catch((err: Error) => { console.error("[sparrow] push failed", err.message); return { status: 0, wait: 0 }; });
   // Someone is waiting to hear how a test went, so that is only tried once.
   if (isBusy(status) && tries < WAITS.length && !notice.test) setTimeout(() => void deliver(to, notice, tries + 1).catch(() => {}), Math.max(WAITS[tries]!, wait)).unref();
   return status >= 200 && status < 300;
 }
 
-async function deliverTo(to: PushTarget & { id: string }, notice: Notice): Promise<{ status: number; wait: number }> {
+async function deliverTo(to: Device, notice: Notice): Promise<{ status: number; wait: number }> {
   const vapid = await pushKeys();
   const app = process.env.APP_URL ?? "";
   const res = await fetch(to.endpoint, {
@@ -43,7 +47,11 @@ async function deliverTo(to: PushTarget & { id: string }, notice: Notice): Promi
     headers: { "content-encoding": "aes128gcm", "content-type": "application/octet-stream", ttl: "86400", urgency: "high", authorization: pushAuthorization(to.endpoint, vapid, app.startsWith("https:") ? app : "https://sparrowapp.au") }
   });
   // The person took back permission, or cleared the browser. It will never work again.
-  if (res.status === 404 || res.status === 410) await db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, to.id));
+  if (res.status === 404 || res.status === 410) {
+    if (Date.now() - to.createdAt.getTime() < NEW_MS) return { status: 0, wait: 0 };
+    console.log(`[sparrow] dropped a device: ${new URL(to.endpoint).hostname} answered ${res.status}`);
+    await db.delete(pushSubscriptions).where(eq(pushSubscriptions.id, to.id));
+  }
   else if (!res.ok) console.error(`[sparrow] push service ${new URL(to.endpoint).hostname} answered ${res.status}`);
   return { status: res.status, wait: Math.min(Number(res.headers.get("retry-after")) || 0, 300) * 1000 };
 }
@@ -53,7 +61,7 @@ async function deliverTo(to: PushTarget & { id: string }, notice: Notice): Promi
 export async function notifyPeople(userIds: string[], notice: Notice, from: { authorId?: string; endpoint?: string } = {}): Promise<number> {
   if (!userIds.length) return 0;
   try {
-    const rows = await db.select({ id: pushSubscriptions.id, endpoint: pushSubscriptions.endpoint, p256dh: pushSubscriptions.p256dh, auth: pushSubscriptions.auth }).from(pushSubscriptions)
+    const rows = await db.select({ id: pushSubscriptions.id, endpoint: pushSubscriptions.endpoint, p256dh: pushSubscriptions.p256dh, auth: pushSubscriptions.auth, createdAt: pushSubscriptions.createdAt }).from(pushSubscriptions)
       .innerJoin(sessions, eq(pushSubscriptions.sessionId, sessions.id)).innerJoin(users, eq(sessions.userId, users.id))
       .where(and(inArray(users.id, userIds), eq(users.banned, false), gt(sessions.expiresAt, new Date()),
         notice.test ? undefined : ne(users.status, "dnd"),

@@ -1258,3 +1258,28 @@ body.dragging, body.dragging * { cursor: grabbing !important; user-select: none;
 .member-status.blocked { color: var(--sp-ui-danger); }
 .blocked-note { margin: 12px 0 0; background: color-mix(in srgb, var(--sp-ui-danger) 14%, transparent); color: var(--sp-ui-text); }
 .profile-role { margin: 14px 0 0; }
+
+/* Profile and settings: one part per subject, with a line between them. */
+.modal.you { width: 480px; padding: 0 24px 8px; }
+.you-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; margin: 0 -24px; padding: 16px 24px; background: var(--sp-ui-surface); border-bottom: 1px solid var(--sp-ui-border); }
+.you-head .modal-title { margin: 0; }
+.you-part { padding: 24px 0; }
+.you-part + .you-part, .premium-box + .you-part { border-top: 1px solid var(--sp-ui-border); }
+.you-part > h4 { margin: 0 0 8px; font-size: 16px; }
+.you-part > p { margin: 0; line-height: 1.5; }
+.you-part .field { gap: 8px; margin-bottom: 20px; }
+.you-part .field p { margin: 0; line-height: 1.5; }
+.you-part .avatar-edit { gap: 16px; margin: 16px 0 20px; }
+.you-part .inline > :only-child { grid-column: 1 / -1; }
+.you-buttons { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0 0; }
+.you-buttons + p { margin-top: 16px; }
+.you > .premium-box { margin: 0 0 24px; }
+.you-list { display: grid; margin: 0 -12px; }
+.you-list button { min-height: 48px; padding: 0 12px; border: 0; border-radius: var(--sp-radius-md, 8px); background: none; color: var(--sp-ui-text); font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.you-list button:hover { background: var(--ctl-fill); }
+.you-list .danger { color: var(--sp-ui-danger); }
+@media (max-width: 760px) {
+  .modal.you { width: 100vw; max-width: none; height: 100vh; height: 100dvh; max-height: none; padding: 0 20px 24px; border: 0; border-radius: 0; }
+  .you-head { margin: 0 -20px; padding: 12px 20px; }
+  .you-buttons > button { flex: 1; min-height: 44px; }
+}

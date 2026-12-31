@@ -11,8 +11,9 @@ const LEVELS: { level: NotifyLevel; label: string; about: string }[] = [
   { level: "none", label: "Nothing", about: "Unread markers still show in the app" }
 ];
 
-export function NotificationsDialog({ token, nest, channels, device, onNest, onChannel, onClose }: {
+export function NotificationsDialog({ token, nest, channels, device, busy, onTurnOn, onNest, onChannel, onClose }: {
   token: string; nest: Nest; channels: Channel[]; device: "on" | "off" | "home-screen" | null; // null = this browser cannot
+  busy: boolean; onTurnOn: () => void;
   onNest: (level: NotifyLevel) => void; onChannel: (id: string, level: NotifyLevel | null) => void; onClose: () => void;
 }) {
   const [err, setErr] = useState("");
@@ -26,8 +27,8 @@ export function NotificationsDialog({ token, nest, channels, device, onNest, onC
 
   return (
     <Modal title={`Notifications in ${nest.name}`} onClose={onClose}>
-      {device !== "on" && <p className="notice small">{device === "off" ? "Notifications are off on this device. Turn them on in your profile."
-        : device === "home-screen" ? "To get notifications on this device, add Sparrow to your Home Screen, then turn them on in your profile."
+      {device === "off" && <div className="notify-row"><span className="small">Notifications are off on this device</span><button className="button sm" disabled={busy} onClick={onTurnOn}>{busy ? "Turning on..." : "Turn on"}</button></div>}
+      {device !== "on" && device !== "off" && <p className="notice small">{device === "home-screen" ? "To get notifications on this device, add Sparrow to your Home Screen, then turn them on in your profile."
         : "This browser cannot show notifications. Your choices still apply to your other devices."}</p>}
       <fieldset className="kind-cards stacked"><legend className="sr-only">Notify me about</legend>
         {LEVELS.map((l) => (

@@ -17,7 +17,7 @@ export function registerPush(app: FastifyInstance): void {
     const ignored = [...new Set((Array.isArray(b.ignored) ? b.ignored : []).filter((x): x is string => typeof x === "string" && UUID.test(x)))].slice(0, 500);
     if (!isPushEndpoint(endpoint)) return reply.code(400).send({ error: "this browser's notifications are not supported" });
     try { encryptPush("check", { p256dh, auth }); } catch { return reply.code(400).send({ error: "this browser sent keys that do not work" }); }
-    const set = { sessionId: sessionId(req), p256dh, auth, ignored };
+    const set = { sessionId: sessionId(req), p256dh, auth, ignored, createdAt: new Date() };
     // One per sign-in, so a browser that changes its address leaves nothing behind.
     await db.transaction(async (tx) => {
       await tx.delete(pushSubscriptions).where(and(eq(pushSubscriptions.sessionId, set.sessionId), sql`${pushSubscriptions.endpoint} <> ${endpoint}`));
@@ -37,7 +37,7 @@ export function registerPush(app: FastifyInstance): void {
     if (!device) return reply.code(404).send({ error: "this device is not known" });
     const [taken] = await db.select({ id: pushSubscriptions.id }).from(pushSubscriptions).where(eq(pushSubscriptions.endpoint, endpoint));
     if (taken && taken.id !== device.id) return reply.code(409).send({ error: "that address is already in use" });
-    await db.update(pushSubscriptions).set({ endpoint, p256dh, auth }).where(eq(pushSubscriptions.id, device.id));
+    await db.update(pushSubscriptions).set({ endpoint, p256dh, auth, createdAt: new Date() }).where(eq(pushSubscriptions.id, device.id));
     return { ok: true };
   });
 
@@ -49,6 +49,6 @@ export function registerPush(app: FastifyInstance): void {
   app.post("/push/test", signedIn, async (req, reply) => {
     const [mine] = await db.select({ endpoint: pushSubscriptions.endpoint }).from(pushSubscriptions).where(eq(pushSubscriptions.sessionId, sessionId(req)));
     const sent = mine ? await notifyPeople([userId(req)], { title: "Notifications are working", body: "This is how Sparrow will let you know.", tag: "test", test: true }, { endpoint: mine.endpoint }) : 0;
-    return sent ? { ok: true } : reply.code(502).send({ error: "the test could not be sent. Turn notifications off and on again" });
+    return sent ? { ok: true } : reply.code(502).send({ error: "the test could not be sent. Wait a minute and try again" });
   });
 }

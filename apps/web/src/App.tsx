@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, typ
 import type { ClientMessage, NestEmoji, NestEvent, ServerMessage, ChatMessage, PresenceEntry, PresenceStatus } from "@sparrow/shared";
 import { hasPerm, isAviaryStaff, isStaff as permIsStaff, MAX_DISPLAY_NAME, plainText, stickerLabel } from "@sparrow/shared";
 import { inApp, onAppPlace, type Place } from "./native";
-import { askPushAllowed, canPush, clearNotices, needsHomeScreen, pausePush, pushWanted, showNotice, turnPushOff, turnPushOn } from "./push";
+import { askPushAllowed, canPush, clearNotices, needsHomeScreen, pausePush, pushWanted, shouldAskOnce, showNotice, turnPushOff, turnPushOn } from "./push";
 import { answerRequest, listRequests, type JoinRequest, listBlocks, setBlock, downloadMyData, pushTest, verifyEmail, listEmojis, listEvents, type EmojiList, register, login, getMe, updateProfile, getUserProfile, acceptRules, getChannels, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaLater, mfaEnable, mfaVerify, mfaEmailCode, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, refreshPremium, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, listMembers, getMessages, setAvatar, uploadFile, getRoles, orderChannels, updateCategory, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
 import { Composer, clearDrafts, draftFor } from "./Composer";
 import { version } from "../package.json";
@@ -964,10 +964,20 @@ export function App() {
     catch (e) { setToast(errorText(e, "Could not send the test.")); }
     finally { setPushBusy(false); }
   }
-  // Again on each visit: browsers change these now and then, and it follows the sign-in.
+  // Again on each visit, and on coming back to it: devices change these now and then, it
+  // follows the sign-in, and the server drops a device its push service has turned away.
   useEffect(() => {
-    if (!connected || !pushWanted()) return;
-    turnPushOn(tokenRef.current).then(() => setPushOn(true), () => setPushOn(false));
+    if (!connected) return;
+    if (shouldAskOnce()) { void switchPush(true); return; }
+    let last = 0;
+    const again = () => {
+      if (!pushWanted() || document.hidden || Date.now() - last < 60_000) return;
+      last = Date.now();
+      turnPushOn(tokenRef.current).then(() => setPushOn(true), () => setPushOn(false));
+    };
+    again();
+    document.addEventListener("visibilitychange", again);
+    return () => document.removeEventListener("visibilitychange", again);
   }, [connected]);
   // Blocks belong to the account. People hidden back when that was kept on one device are added to it once.
   useEffect(() => {
@@ -1824,14 +1834,15 @@ export function App() {
         onPick={(id) => { if (inAviary) navigate("/"); const n = nests.find((x) => x.id === id); if (n && id !== nestId) void enterNest(n); else if (inAviary) setNavOpen(false); }}
         onAdd={() => { setAddNest({ code: "" }); }} onAviary={() => { setNavOpen(false); navigate("/aviary"); }}>
         <div className="me">
-          <button className="me-button" title="You" aria-label="You: profile, status and theme" aria-haspopup="menu" aria-expanded={meMenu} onClick={() => setMeMenu((v) => !v)}>
+          <button className="me-button" title="You" aria-label="You: profile, settings, status and theme" aria-haspopup="menu" aria-expanded={meMenu} onClick={() => setMeMenu((v) => !v)}>
             <Avatar id={user?.id ?? ""} url={byId.get(user?.id ?? "")?.avatarUrl} size={36} status={status.status} />
           </button>
           {meMenu && <>
             <div className="pop-backdrop" onClick={() => setMeMenu(false)} />
             <div className="nest-menu right me-menu" role="menu">
               <div className="me-info"><strong>{me}</strong><span className="muted small">{status.custom ?? (user?.username ? `@${user.username}` : "Local account")}</span></div>
-              <button role="menuitem" className="ctx-item" onClick={() => { setMeMenu(false); openSettings(); }}>Profile</button>
+              <button role="menuitem" className="ctx-item" onClick={() => { setMeMenu(false); openSettings(); }}>Profile and settings</button>
+              {canPush && !pushOn && <button role="menuitem" className="ctx-item" disabled={pushBusy} onClick={() => { setMeMenu(false); void switchPush(true); }}>Turn on notifications</button>}
               <button role="menuitem" className="ctx-item" onClick={() => { setMeMenu(false); setShowStatus(true); }}>Set your status</button>
               <button role="menuitem" className="ctx-item" onClick={() => chooseTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? "Use light colours" : "Use dark colours"}</button>
               <div className="app-foot">
@@ -2031,7 +2042,7 @@ export function App() {
         onDone={(id) => { setAddNest(null); if (inAviary) navigate("/"); void syncNests(id); }} />}
       {pollDraft && <PollDialog start={pollDraft.form} onSend={(form) => sendPoll(pollDraft.channelId, form)} onClose={() => setPollDraft(null)} />}
       {nestDialog === "events" && nest && <EventsDialog token={tokenRef.current} list={events} canManage={can("manage_events")} nameOf={(id) => byId.get(id)?.displayName ?? "Former member"} onChanged={loadEvents} onClose={() => setNestDialog(null)} />}
-      {nestDialog === "notifications" && nest && <NotificationsDialog token={tokenRef.current} nest={nest} channels={channels} device={needsHomeScreen ? "home-screen" : !canPush ? null : pushOn ? "on" : "off"}
+      {nestDialog === "notifications" && nest && <NotificationsDialog token={tokenRef.current} nest={nest} channels={channels} device={needsHomeScreen ? "home-screen" : !canPush ? null : pushOn ? "on" : "off"} busy={pushBusy} onTurnOn={() => void switchPush(true)}
         onNest={(notify) => setNests((prev) => prev.map((n) => (n.id === nest.id ? { ...n, notify } : n)))} onChannel={(id, notify) => patchChannel(id, () => ({ notify }))} onClose={() => setNestDialog(null)} />}
       {settingsTab && nest && <NestSettingsWindow token={tokenRef.current} nest={nest} roster={roster} myId={user?.id ?? ""} perms={perms} channels={channels} emojis={emojis} profile={profile} start={settingsTab}
         onToast={setToast} onChanged={() => void syncNests()} onEmojis={loadEmojis} onRoster={loadRoster}
@@ -2046,41 +2057,53 @@ export function App() {
       {editCat && <CategoryDialog token={tokenRef.current} category={editCat.name} categories={categories} onDone={(text) => { setToast(text); void syncChannels(tokenRef.current); }} onClose={() => setEditCat(null)} />}
       {showSettings && (
         <div className="modal-backdrop" onClick={() => setShowSettings(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3 className="modal-title">Profile</h3>
+          <div className="modal you" role="dialog" aria-modal="true" aria-label="Profile and settings" onClick={(e) => e.stopPropagation()}>
+            <header className="you-head"><h3 className="modal-title">Profile and settings</h3><button className="ghost" onClick={() => setShowSettings(false)}>Close</button></header>
+            {(canPush || needsHomeScreen) && (
+              <section className="you-part">
+                <h4>Notifications on this device</h4>
+                {needsHomeScreen ? <p className="muted small">Add Sparrow to your Home Screen first, then turn them on there.</p> : <>
+                  <p className="muted small">{pushOn ? "On. Choose what you hear about under Notifications in a nest's menu." : "Off. Turn them on to hear about messages while Sparrow is closed."}</p>
+                  <div className="you-buttons">
+                    {pushOn ? <><button className="ghost" disabled={pushBusy} onClick={() => void testPush()}>Send a test</button><button className="ghost" disabled={pushBusy} onClick={() => void switchPush(false)}>Turn off</button></>
+                      : <button className="button" disabled={pushBusy} onClick={() => void switchPush(true)}>{pushBusy ? "Turning on..." : "Turn on"}</button>}
+                  </div>
+                  {pushOn && /Android/.test(navigator.userAgent) && <p className="muted small">Arriving late? In your phone's settings for {inApp ? "Sparrow" : store() ? "Sparrow and Chrome" : "Chrome"}, choose Battery, then Unrestricted.</p>}
+                </>}
+              </section>
+            )}
+            <section className="you-part">
+            <h4>Your profile</h4>
             <div className="avatar-edit">
               <Avatar id={user?.id ?? ""} url={byId.get(user?.id ?? "")?.avatarUrl} size={64} />
               <label className="ghost file-label">Change picture<input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void changePicture("avatar", f); }} /></label>
               {byId.get(user?.id ?? "")?.avatarUrl && <button className="link small" onClick={() => void changePicture("avatar", null)}>Remove</button>}
             </div>
             {profile.bannerUrl && <img className="banner-preview" src={fileHref(profile.bannerUrl)} alt="Your banner" />}
-            <div className="avatar-edit">
+            {(profile.premiumUntil || profile.bannerUrl) && <div className="avatar-edit">
               {profile.premiumUntil && <label className="ghost file-label">{profile.bannerUrl ? "Change banner" : "Add a banner"}<input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void changePicture("banner", f); }} /></label>}
               {profile.bannerUrl && <button className="link small" onClick={() => void changePicture("banner", null)}>Remove</button>}
-              {!profile.premiumUntil ? <span className="muted small">{profile.bannerUrl ? "Your Songbird has ended, so other people cannot see your banner." : store() ? "" : "Profile banners are part of Songbird, a monthly subscription."}</span>
+              {!profile.premiumUntil ? <span className="muted small">Your Songbird has ended, so other people cannot see your banner.</span>
                 : !profile.bannerUrl && <span className="muted small">Shown across the top of your profile.</span>}
-            </div>
-            {(canPush || needsHomeScreen) && (
-              <div className="notify-row"><span className="small">Notifications on this device<br /><span className="muted">Choose what you hear about under Notifications in a nest's menu{/Android/.test(navigator.userAgent) && ". If some arrive late, open your phone's settings for " + (inApp ? "Sparrow" : store() ? "Sparrow and Chrome" : "Chrome") + ", choose Battery, then Unrestricted"}.</span></span>
-                {needsHomeScreen ? <span className="muted small">Add Sparrow to your Home Screen first, then turn them on there</span>
-                  : pushOn ? <><button className="ghost" disabled={pushBusy} onClick={() => void testPush()}>Test</button><button className="ghost" disabled={pushBusy} onClick={() => void switchPush(false)}>Turn off</button></>
-                  : <button className="ghost" disabled={pushBusy} onClick={() => void switchPush(true)}>{pushBusy ? "Turning on..." : "Turn on"}</button>}
-              </div>
-            )}
+            </div>}
             <label className="field">
               <span>Display name</span>
               <div className="inline">
                 <input className="input" maxLength={MAX_DISPLAY_NAME} value={sDisplay} onChange={(e) => setSDisplay(e.target.value)} />
-                <button className="button" disabled={!sDisplay.trim() || sDisplay.trim() === user?.displayName} onClick={saveDisplay}>Save</button>
+                {!!sDisplay.trim() && sDisplay.trim() !== user?.displayName && <button className="button" onClick={saveDisplay}>Save</button>}
               </div>
             </label>
             <label className="field">
               <span>Username</span>
               <div className="inline">
                 <input className="input" value={sUsername} onChange={(e) => setSUsername(e.target.value)} />
-                <button className="button" disabled={!sUsername.trim() || sUsername.trim() === user?.username} onClick={saveUsername}>Save</button>
+                {!!sUsername.trim() && sUsername.trim() !== (user?.username ?? "") && <button className="button" onClick={saveUsername}>Save</button>}
               </div>
-              <p className="muted small">Changeable once every 30 days. When you change it, your old username is locked for 30 days.</p>
+              <p className="muted small">You can change it once every 30 days. Nobody can take your old one for 30 days after that.</p>
+            </label>
+            <label className="field">
+              <span className="field-top">About you<span className="field-count">{sBio.length}/300</span></span>
+              <textarea className="input bio-input" value={sBio} onChange={(e) => setSBio(e.target.value)} maxLength={300} rows={3} />
             </label>
             <div className="field">
               <label className="check-row"><input type="checkbox" checked={!!sTz} onChange={(e) => setSTz(e.target.checked ? deviceZone() : "")} />Show my time zone on my profile</label>
@@ -2088,20 +2111,25 @@ export function App() {
                 <optgroup label="This device"><option value={deviceZone()}>{zoneLabel(deviceZone())}</option></optgroup>
                 {sTz && sTz !== deviceZone() && !zoneGroups().some((g) => g.zones.some((z) => z.zone === sTz)) && <option value={sTz}>{zoneLabel(sTz)}</option>}
                 {zoneGroups().map((g) => <optgroup key={g.region} label={g.region}>{g.zones.filter((z) => z.zone !== deviceZone()).map((z) => <option key={z.zone} value={z.zone}>{z.label}</option>)}</optgroup>)}
-              </select> : <p className="muted small">{profile.timezone ? "Save your profile to remove it from Sparrow." : "Sparrow does not keep a time zone for you."}</p>}
+              </select> : <p className="muted small">{profile.timezone ? "Save your profile to remove it from Sparrow." : "Off, so Sparrow does not keep one for you."}</p>}
             </div>
-            <label className="field">
-              <span className="field-top">About you<span className="field-count">{sBio.length}/300</span></span>
-              <textarea className="input bio-input" value={sBio} onChange={(e) => setSBio(e.target.value)} maxLength={300} rows={3} />
-            </label>
             <button className="button block" onClick={saveProfile}>Save profile</button>
             {settingsMsg && <p className="small">{settingsMsg}</p>}
             {settingsErr && <p className="error small">{settingsErr}</p>}
+            </section>
             <PremiumBox token={tokenRef.current} profile={profile} />
-            <div className="account-row"><button className="ghost wide" onClick={() => { setShowSettings(false); setShowSecurity(true); }}>Sign-in security</button><button className="ghost" onClick={() => { setShowSettings(false); setShowDevices(true); }}>Your devices</button><button className="ghost" onClick={() => { setShowSettings(false); setShowBlocked(true); }}>Blocked people</button><button className="ghost" disabled={gettingData} onClick={() => void getMyData()}>{gettingData ? "Collecting..." : "Download my data"}</button><button className="ghost wide" onClick={() => void signOut()}>Sign out</button></div>
-            {dataErr && <p className="error small">{dataErr}</p>}
-            <button className="link danger center" onClick={() => { setShowSettings(false); setShowDelete(true); }}>Delete my account</button>
-            <button className="link center" onClick={() => setShowSettings(false)}>Close</button>
+            <section className="you-part">
+              <h4>Account</h4>
+              <div className="you-list">
+                <button onClick={() => { setShowSettings(false); setShowSecurity(true); }}>Sign-in security</button>
+                <button onClick={() => { setShowSettings(false); setShowDevices(true); }}>Your devices</button>
+                <button onClick={() => { setShowSettings(false); setShowBlocked(true); }}>Blocked people</button>
+                <button disabled={gettingData} onClick={() => void getMyData()}>{gettingData ? "Collecting..." : "Download my data"}</button>
+                <button onClick={() => void signOut()}>Sign out</button>
+                <button className="danger" onClick={() => { setShowSettings(false); setShowDelete(true); }}>Delete my account</button>
+              </div>
+              {dataErr && <p className="error small">{dataErr}</p>}
+            </section>
           </div>
         </div>
       )}
