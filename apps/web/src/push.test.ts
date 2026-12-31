@@ -8,18 +8,33 @@ const device = { endpoint: "https://fcm.googleapis.com/fcm/send/a", p256dh: "p",
 vi.stubGlobal("sparrowApp", app);
 vi.stubGlobal("localStorage", { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v), removeItem: (k: string) => void stored.delete(k) });
 vi.mock("./api", () => ({ pushRenewUrl: "https://api/push/renew", pushKey: async () => "key", pushSubscribe: async (token: string) => { subscribed.push(token); }, pushUnsubscribe: async () => {} }));
-const push = await import("./push");
+// Opening the app again starts the page afresh.
+const reopen = async () => { vi.resetModules(); return import("./push"); };
+let push: Awaited<ReturnType<typeof reopen>>;
 
 describe("notifications in the Android app", () => {
-  beforeEach(() => { stored.clear(); subscribed.length = 0; app.asked.length = 0; });
+  beforeEach(async () => { stored.clear(); subscribed.length = 0; app.asked.length = 0; push = await reopen(); });
 
-  it("asks once, and never again after a no", () => {
-    expect([push.shouldAskOnce(), push.shouldAskOnce()]).toEqual([true, false]);
+  const token = (sid: string, exp = 1) => `${btoa(JSON.stringify({ sid, exp })).replace(/=+$/, "")}.x`;
+
+  it("asks once for each sign-in, not each time the connection comes back", () => {
+    expect([push.shouldAsk(token("one")), push.shouldAsk(token("one", 2)), push.shouldAsk(token("two"))]).toEqual([true, false, true]);
+  });
+
+  it.each([["blocked", false], ["slow", true]])("when the phone says %s, asks again on reopening: %s", async (problem, again) => {
+    expect(push.shouldAsk(token("three"))).toBe(true);
+    const on = push.turnPushOn(token("three"));
+    await vi.waitFor(() => expect(app.asked).toHaveLength(1));
+    answer(app.asked[0].id, { problem });
+    await expect(on).rejects.toThrow();
+    const reopened = await reopen();
+    expect(reopened.shouldAsk(token("three"))).toBe(again);
+    expect(reopened.shouldAsk(token("four"))).toBe(true);
   });
 
   it("does not ask someone who already chose", () => {
     stored.set("sparrow.push-off", "1");
-    expect(push.shouldAskOnce()).toBe(false);
+    expect(push.shouldAsk(token("five"))).toBe(false);
   });
 
   it("signs up once when asked twice at the same moment", async () => {

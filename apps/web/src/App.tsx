@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, typ
 import type { ClientMessage, NestEmoji, NestEvent, ServerMessage, ChatMessage, PresenceEntry, PresenceStatus } from "@sparrow/shared";
 import { hasPerm, isAviaryStaff, isStaff as permIsStaff, MAX_DISPLAY_NAME, plainText, stickerLabel } from "@sparrow/shared";
 import { inApp, onAppPlace, type Place } from "./native";
-import { askPushAllowed, canPush, clearNotices, needsHomeScreen, pausePush, pushWanted, shouldAskOnce, showNotice, turnPushOff, turnPushOn } from "./push";
+import { askPushAllowed, canPush, clearNotices, needsHomeScreen, pausePush, pushWanted, shouldAsk, showNotice, turnPushOff, turnPushOn } from "./push";
 import { answerRequest, listRequests, type JoinRequest, listBlocks, setBlock, downloadMyData, pushTest, verifyEmail, listEmojis, listEvents, type EmojiList, register, login, getMe, updateProfile, getUserProfile, acceptRules, getChannels, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaLater, mfaEnable, mfaVerify, mfaEmailCode, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, refreshPremium, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, listMembers, getMessages, setAvatar, uploadFile, getRoles, orderChannels, updateCategory, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
 import { Composer, clearDrafts, draftFor } from "./Composer";
 import { version } from "../package.json";
@@ -968,7 +968,7 @@ export function App() {
   // follows the sign-in, and the server drops a device its push service has turned away.
   useEffect(() => {
     if (!connected) return;
-    if (shouldAskOnce()) { void switchPush(true); return; }
+    if (shouldAsk(tokenRef.current)) void switchPush(true);
     let last = 0;
     const again = () => {
       if (!pushWanted() || document.hidden || Date.now() - last < 60_000) return;

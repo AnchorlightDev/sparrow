@@ -6,12 +6,12 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 
 ### Added
 
-- The Android app has its own notification sound, a short chirp, and new messages pop up on screen. Change or silence it in the phone's settings, under Sparrow, Notifications, Messages and alerts.
+- The Android app has its own notification sound, a short and quiet chirp, and new messages pop up on screen. Change or silence it in the phone's settings, under Sparrow, Notifications, Messages and alerts.
 
 ### Changed
 
 - Profile is now called Profile and settings, in the menu on your picture. While notifications are off, you can turn them on from that menu, or under Notifications in a nest's menu. The window has more room, with a part each for notifications, your profile and your account, and fills the screen on phones.
-- The Android app runs Sparrow by itself, instead of through Chrome or another browser, so the browser's "Running in" notice is gone. You will need to sign in once more, and it asks once to turn notifications on. If they arrive twice, end the old sign-in under Your devices in your profile.
+- The Android app runs Sparrow by itself, instead of through Chrome or another browser, so the browser's "Running in" notice is gone. You will need to sign in once more, and it asks to turn notifications on after you sign in. If they arrive twice, end the old sign-in under Your devices in your profile.
 
 ### Fixed
 

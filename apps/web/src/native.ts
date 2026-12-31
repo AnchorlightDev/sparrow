@@ -25,7 +25,7 @@ if (line) line.onmessage = (e) => {
   if (said.open) { onPlace?.(said.open); return; }
   const asked = waiting.get(said.id ?? 0);
   waiting.delete(said.id ?? 0);
-  if (said.problem) asked?.no(new Error(problemText(said.problem))); else asked?.yes(said.value);
+  if (said.problem) asked?.no(Object.assign(new Error(problemText(said.problem)), { code: said.problem })); else asked?.yes(said.value);
 };
 const tell = (what: string, more: object = {}) => line?.postMessage(JSON.stringify({ do: what, ...more }));
 const ask = <T>(what: string, more: object = {}) => new Promise<T>((yes, no) => { const id = ++last; waiting.set(id, { yes: yes as (v: unknown) => void, no }); tell(what, { id, ...more }); });

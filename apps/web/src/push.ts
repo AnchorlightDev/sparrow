@@ -11,11 +11,16 @@ const OFF = "sparrow.push-off";
 // The app cannot say whether they are allowed without asking, so it goes by what was last chosen.
 const ON = "sparrow.push-on";
 export const pushWanted = () => canPush && !localStorage.getItem(OFF) && (inApp ? !!localStorage.getItem(ON) : Notification.permission === "granted");
-// Apps are expected to ask, once. In a browser, people turn them on themselves.
+// Apps are expected to ask, so ours does after each sign-in, until they are on or turned off
+// on purpose. In a browser, people turn them on themselves.
 const ASKED = "sparrow.push-asked";
-export function shouldAskOnce(): boolean {
-  if (!inApp || [ON, OFF, ASKED].some((k) => localStorage.getItem(k))) return false;
-  localStorage.setItem(ASKED, "1");
+let tried = "";
+// The same for as long as someone stays signed in, though their token changes.
+const signInOf = (token: string): string => { try { return JSON.parse(atob(token.split(".")[0]!.replace(/-/g, "+").replace(/_/g, "/"))).sid || token; } catch { return token; } };
+export function shouldAsk(token: string): boolean {
+  const signIn = signInOf(token);
+  if (!inApp || localStorage.getItem(ON) || localStorage.getItem(OFF) || tried === signIn || localStorage.getItem(ASKED) === signIn) return false;
+  tried = signIn;
   return true;
 }
 export const askPushAllowed = async () => inApp || (await Notification.requestPermission()) === "granted";
@@ -33,7 +38,9 @@ export async function turnPushOn(token: string): Promise<void> {
 }
 async function signUp(token: string): Promise<void> {
   if (inApp) {
-    await pushSubscribe(token, await appPushOn(await pushKey(token), pushRenewUrl));
+    // Only a no counts as an answer. After a bad connection it asks again the next time Sparrow opens.
+    const device = await appPushOn(await pushKey(token), pushRenewUrl).catch((e) => { if (e.code === "blocked") localStorage.setItem(ASKED, signInOf(token)); throw e; });
+    await pushSubscribe(token, device);
     localStorage.removeItem(OFF); localStorage.setItem(ON, "1");
     return;
   }
