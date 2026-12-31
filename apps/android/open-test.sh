@@ -5,16 +5,19 @@
 app=dev.anchorlight.sparrow
 fail() { adb logcat -d > seen/log.txt; echo "::error::$1"; exit 1; }
 open() { adb shell am start -W -n "$app/.MainActivity" "$@"; }
+# Sparrow crashing or freezing only shows in the log, because the boxes about it are turned off below.
+steady() { adb logcat -d > seen/log.txt; grep -qE "Process: $app|ANR in $app" seen/log.txt && fail "The app stopped $1"; return 0; }
 mkdir -p seen
+# A slow virtual phone's own home screen can freeze, and its box would cover Sparrow and take the Back press.
+adb shell settings put global hide_error_dialogs 1
 adb install -r app/build/outputs/apk/debug/app-debug.apk || exit 1
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk || exit 1
 adb logcat -c
 open -a android.intent.action.MAIN -c android.intent.category.LAUNCHER
 sleep 5; adb exec-out screencap -p > seen/after-5-seconds.png
 sleep 20; adb exec-out screencap -p > seen/after-25-seconds.png
-adb logcat -d > seen/log.txt
+steady "when it was opened."
 echo "From the app:"; grep -E "AndroidRuntime|chromium|$app" seen/log.txt | tail -40
-grep -qE "Process: $app|ANR in $app" seen/log.txt && fail "The app stopped when it was opened."
 adb shell dumpsys activity activities | grep ResumedActivity | grep -q "$app" || fail "The app is not on the screen."
 
 # What is on the screen, in words. It must be Sparrow's own sign-in page.
@@ -29,6 +32,7 @@ adb exec-out screencap -p > seen/sideways.png
 adb shell settings put system user_rotation 0; sleep 2
 adb shell input keyevent BACK; sleep 2
 adb shell dumpsys activity activities | grep ResumedActivity | grep -q "$app" && fail "Going back from the first page should leave the app."
+steady "when the phone was turned or Back was pressed."
 
 adb shell pm grant "$app" android.permission.POST_NOTIFICATIONS
 adb shell am instrument -w "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee seen/tests.txt
@@ -48,7 +52,7 @@ node push-test.mjs send "$device" || fail "The notification was refused."
 for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
   if adb shell dumpsys notification --noredact | grep -q "Sent while Sparrow was closed"; then
     adb shell cmd statusbar expand-notifications; sleep 2; adb exec-out screencap -p > seen/notification.png
-    adb logcat -d > seen/log.txt; echo "The notification arrived."; exit 0
+    steady "when a notification arrived."; echo "The notification arrived."; exit 0
   fi
   sleep 3
 done
