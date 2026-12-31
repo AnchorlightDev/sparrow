@@ -70,6 +70,17 @@ jobs:
           profile: pixel_7
           working-directory: apps/android
           script: sh open-test.sh
+      - name: Open the signed app on a fresh one
+        id: signed
+        continue-on-error: true
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          working-directory: apps/android
+          script: sh open-test.sh signed
       # A release, because the space for ordinary build files is shared with every
       # other repository and fills up.
       - name: Save on the Releases page
@@ -94,5 +105,5 @@ jobs:
           gh release edit "$TAG" --notes "$notes"
       # Last, so the pictures and log are saved even when the app does not open.
       - name: Did the app open?
-        if: steps.open.outcome != 'success'
+        if: steps.open.outcome != 'success' || steps.signed.outcome != 'success'
         run: exit 1
