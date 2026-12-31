@@ -12,7 +12,16 @@ open() { adb shell am start -W -n "$app/.MainActivity" "$@"; }
 steady() { adb logcat -d > "$log"; grep -qE "Process: $app|ANR in $app" "$log" && fail "The app stopped $1"; return 0; }
 mkdir -p seen
 # A slow virtual phone's own home screen can freeze, and its box would cover Sparrow and take the Back press.
+# The setting stops new boxes, but not one that is already waiting.
 adb shell settings put global hide_error_dialogs 1
+unblock() {
+  for try in 1 2 3 4 5; do
+    frozen=$(adb shell dumpsys window windows | tr -d '\r' | sed -n 's/.*Application Not Responding: \([A-Za-z0-9._]*\).*/\1/p' | head -1)
+    [ -z "$frozen" ] && return 0
+    [ "$frozen" = "$app" ] && fail "The app froze."
+    echo "Closing the box about $frozen"; adb shell am force-stop "$frozen"; sleep 3
+  done
+}
 # Leaves the app, closes it, and sends it a notification.
 closed() {
   adb shell input keyevent HOME; sleep 3; adb shell am kill "$app"; sleep 1
@@ -61,6 +70,7 @@ steady "when it was opened."
 echo "From the app:"; grep -E "AndroidRuntime|chromium|$app" "$log" | tail -40
 adb shell dumpsys activity activities | grep ResumedActivity | grep -q "$app" || fail "The app is not on the screen."
 
+unblock
 # What is on the screen, in words. It must be Sparrow's own sign-in page.
 seen() { adb shell uiautomator dump /sdcard/seen.xml > /dev/null 2>&1; adb shell cat /sdcard/seen.xml; }
 for try in 1 2 3 4 5 6; do seen > seen/screen.xml; grep -qi 'password' seen/screen.xml && break; sleep 5; done
@@ -71,6 +81,7 @@ grep -qi 'password' seen/screen.xml || fail "Sparrow's sign-in page did not appe
 adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 3
 adb exec-out screencap -p > seen/sideways.png
 adb shell settings put system user_rotation 0; sleep 2
+unblock
 adb shell input keyevent BACK; sleep 2
 adb shell dumpsys activity activities | grep ResumedActivity | grep -q "$app" && fail "Going back from the first page should leave the app."
 steady "when the phone was turned or Back was pressed."
