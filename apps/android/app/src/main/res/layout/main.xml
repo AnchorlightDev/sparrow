@@ -48,6 +48,9 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="@string/retry" />
+            android:backgroundTint="@color/leaf"
+            android:text="@string/retry"
+            android:textAllCaps="false"
+            android:textColor="@color/background" />
     </LinearLayout>
 </FrameLayout>

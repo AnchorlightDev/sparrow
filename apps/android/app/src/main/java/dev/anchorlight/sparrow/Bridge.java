@@ -124,7 +124,7 @@ final class Bridge {
             Push.waiting = null;
             answer(reply, id, device, problem);
         });
-        clock.postDelayed(() -> { if (!done[0]) { done[0] = true; answer(reply, id, null, "slow"); } }, 25_000);
+        clock.postDelayed(() -> { if (!done[0]) { done[0] = true; Push.waiting = null; answer(reply, id, null, "slow"); } }, 25_000);
         try { Push.turnOn(activity, key, renew); }
         catch (RuntimeException e) { Push.waiting.done(null, "failed"); }
     }

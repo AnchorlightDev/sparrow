@@ -59,6 +59,7 @@ public class MainActivity extends ComponentActivity {
     private View fullScreen;
     private WebChromeClient.CustomViewCallback endFullScreen;
     private boolean failed;
+    private final Runnable again = () -> { if (failed) web.reload(); };
 
     private ValueCallback<Uri[]> picking;
     private Uri photo;
@@ -78,7 +79,7 @@ public class MainActivity extends ComponentActivity {
         root = findViewById(R.id.root);
         cover = findViewById(R.id.cover);
         offline = findViewById(R.id.offline);
-        findViewById(R.id.retry).setOnClickListener((v) -> { offline.setVisibility(View.GONE); cover.setVisibility(View.VISIBLE); web.reload(); });
+        findViewById(R.id.retry).setOnClickListener((v) -> web.reload());
         // Keeps the page clear of the clock, the buttons along the bottom and the keyboard.
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
             Insets edge = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
@@ -123,6 +124,7 @@ public class MainActivity extends ComponentActivity {
     @Override protected void onResume() { super.onResume(); inFront = true; }
     @Override protected void onPause() { inFront = false; super.onPause(); }
     @Override protected void onDestroy() {
+        root.removeCallbacks(again);
         bridge.close();
         root.removeView(web);
         web.destroy();
@@ -170,6 +172,9 @@ public class MainActivity extends ComponentActivity {
             if (!request.isForMainFrame()) return;
             failed = true;
             offline.setVisibility(View.VISIBLE);
+            // Keeps trying, so it comes back by itself once the phone is online.
+            root.removeCallbacks(again);
+            root.postDelayed(again, 4000);
         }
         // Android closes pages when it runs short of memory. Start again, instead of stopping the app.
         @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {

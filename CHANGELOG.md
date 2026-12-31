@@ -10,7 +10,7 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 
 ### Changed
 
-- The Android app runs Sparrow by itself, instead of through Chrome or another browser, so the browser's "Running in" notice is gone. You will need to sign in once more, and turn notifications on again.
+- The Android app runs Sparrow by itself, instead of through Chrome or another browser, so the browser's "Running in" notice is gone. You will need to sign in once more, and turn notifications on again. If they arrive twice, end the old sign-in under Your devices in your profile.
 
 ### Fixed
 

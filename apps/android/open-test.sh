@@ -17,6 +17,12 @@ echo "From the app:"; grep -E "AndroidRuntime|chromium|$app" seen/log.txt | tail
 grep -qE "Process: $app|ANR in $app" seen/log.txt && fail "The app stopped when it was opened."
 adb shell dumpsys activity activities | grep ResumedActivity | grep -q "$app" || fail "The app is not on the screen."
 
+# What is on the screen, in words. It must be Sparrow's own sign-in page.
+seen() { adb shell uiautomator dump /sdcard/seen.xml > /dev/null 2>&1; adb shell cat /sdcard/seen.xml; }
+for try in 1 2 3 4 5 6; do seen > seen/screen.xml; grep -qi 'password' seen/screen.xml && break; sleep 5; done
+adb exec-out screencap -p > seen/page.png
+grep -qi 'password' seen/screen.xml || fail "Sparrow's sign-in page did not appear."
+
 # Turning the phone and going back must not stop it either.
 adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 3
 adb exec-out screencap -p > seen/sideways.png

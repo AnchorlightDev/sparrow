@@ -1,7 +1,9 @@
 package dev.anchorlight.sparrow;
 
 import android.content.Context;
+import android.annotation.SuppressLint;
 import android.content.SharedPreferences;
+import android.util.Log;
 
 import androidx.annotation.NonNull;
 
@@ -23,6 +25,7 @@ import java.nio.charset.StandardCharsets;
  * browser's: Google carries them, encrypted for this one phone, so it cannot read
  * them. The library does the encryption, and needs no Firebase account.
  */
+@SuppressLint("ApplySharedPref")
 public class Push extends PushService {
     interface Done { void done(JSONObject device, String problem); }
 
@@ -30,16 +33,17 @@ public class Push extends PushService {
     static volatile Done waiting;
     private static final String INSTANCE = "sparrow";
 
+    // Always written at once, not a moment later: Android can close the app in between.
     static SharedPreferences saved(Context context) { return context.getSharedPreferences("push", MODE_PRIVATE); }
 
     static void turnOn(Context context, String key, String renew) {
-        saved(context).edit().putString("renew", renew).apply();
+        saved(context).edit().putString("renew", renew).commit();
         UnifiedPush.saveDistributor(context, context.getPackageName()); // the one inside this app
         UnifiedPush.register(context, INSTANCE, null, key);
     }
 
     static void turnOff(Context context) {
-        saved(context).edit().clear().apply(); // first, so anything still on its way is not shown
+        saved(context).edit().clear().commit(); // first, so anything still on its way is not shown
         UnifiedPush.unregister(context, INSTANCE);
     }
 
@@ -49,7 +53,7 @@ public class Push extends PushService {
         if (renew == null || at.getPubKeySet() == null || at.getTemporary()) return;
         String oldEndpoint = saved.getString("endpoint", null), oldAuth = saved.getString("auth", null);
         String endpoint = at.getUrl(), p256dh = at.getPubKeySet().getPubKey(), auth = at.getPubKeySet().getAuth();
-        saved.edit().putString("endpoint", endpoint).putString("auth", auth).apply();
+        saved.edit().putString("endpoint", endpoint).putString("auth", auth).commit();
         try {
             JSONObject device = new JSONObject().put("endpoint", endpoint).put("p256dh", p256dh).put("auth", auth);
             Done page = waiting;
@@ -77,7 +81,8 @@ public class Push extends PushService {
     }
 
     @Override public void onMessage(@NonNull PushMessage message, @NonNull String instance) {
-        if (!message.getDecrypted() || saved(this).getString("endpoint", null) == null) return;
+        if (!message.getDecrypted()) { Log.w("Sparrow", "a notification could not be read"); return; }
+        if (saved(this).getString("renew", null) == null) return; // turned off while it was on its way
         try { Notices.show(this, new JSONObject(new String(message.getContent(), StandardCharsets.UTF_8)), false); }
         catch (JSONException ignored) { /* not one of ours */ }
     }
