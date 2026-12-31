@@ -12,6 +12,7 @@ describe("which store the app came from", () => {
     expect(storeOf({ ...web, search: "?store=android" })).toBe("android");
     expect(storeOf({ ...web, referrer: "android-app://dev.anchorlight.sparrow/" })).toBe("android");
     expect(storeOf({ ...web, agent: web.agent + " SparrowApp/ios" })).toBe("ios");
+    expect(storeOf({ ...web, agent: web.agent + " SparrowApp/android" })).toBe("android");
   });
   it("remembers the Play app when a notification opens it, but not in a Chrome tab", () => {
     expect(storeOf({ ...web, standalone: true, saved: "android" })).toBe("android");

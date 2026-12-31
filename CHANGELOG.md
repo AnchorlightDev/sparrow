@@ -8,6 +8,10 @@ What changed in each release of Sparrow, newest first. Versions follow [semantic
 
 - The Android app has its own notification sound, a short chirp, and new messages pop up on screen. Change or silence it in the phone's settings, under Sparrow, Notifications, Messages and alerts.
 
+### Changed
+
+- The Android app runs Sparrow by itself, instead of through Chrome or another browser, so the browser's "Running in" notice is gone. You will need to sign in once more, and turn notifications on again.
+
 ### Fixed
 
 - Notifications in the Android app no longer show the web address beside Sparrow's name.

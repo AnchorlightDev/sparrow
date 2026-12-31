@@ -6,11 +6,11 @@ What Google Play and the App Store need, what is done, and what is left. Checked
 
 | | Google Play | App Store |
 | --- | --- | --- |
-| Kind of app | A thin Android app that shows app.sparrowapp.au full screen (a Trusted Web Activity) | An iPhone app around the same web app (Capacitor), with Apple's own notifications |
+| Kind of app | An Android app that shows app.sparrowapp.au in itself, with no browser involved | An iPhone app around the same web app (Capacitor), with Apple's own notifications |
 | ID | `dev.anchorlight.sparrow` (cannot be changed after the first upload) | `dev.anchorlight.sparrow` |
-| Notifications | The ones Sparrow already sends, with Sparrow's own sound | New work: Apple does not pass web notifications to apps like this |
+| Notifications | The ones Sparrow already sends, received by the app itself and with its own sound. They go through Google's web push, so no Firebase account is needed | New work: Apple does not pass web notifications to apps like this |
 | Built on | GitHub's Linux machines | GitHub's Mac machines, with Xcode 26 or later |
-| Main risk | Low | Apple rejects apps that are only a website (rule 4.2), so it needs real phone features |
+| Main risk | Google turns away apps that only show a website. This one shows our own, and adds notifications, files and links | Apple rejects apps that are only a website (rule 4.2), so it needs real phone features |
 
 Build and sign on GitHub, not on a personal PC. Whoever holds the signing keys can publish as Sparrow.
 
@@ -70,7 +70,7 @@ Reviewers need a working account in a nest with a few messages. Make it just bef
 
 ## Putting the Android app on Google Play
 
-The app is only a frame, in `apps/android`. Everything people see comes from the website, so most updates never need a new upload. GitHub builds it when that folder changes: see the Android workflow under Actions. The newest files are on the repository's Releases page, under Android test build.
+The app is in `apps/android`. What people see comes from the website, so most updates never need a new upload. The app adds what a page cannot do by itself: notifications, choosing and saving files, and links in and out. The page talks to it through `apps/web/src/native.ts`. GitHub builds it when that folder changes: see the Android workflow under Actions. The newest files are on the repository's Releases page, under Android test build.
 
 1. **Make the upload key**, once, from the repository folder. It saves the key in GitHub, shows no secrets, and prints a fingerprint.
 
@@ -81,7 +81,7 @@ The app is only a frame, in `apps/android`. Everything people see comes from the
 2. **Run the Android workflow again** with Re-run all jobs on its last run. The Releases page then also has `Sparrow-google-play.aab`, which is signed.
 3. **Create the app in Play Console**, and upload the `.aab` to Internal testing.
 4. **Copy Google's fingerprint** from App integrity, App signing. Google signs what people install with its own key, so this one is different from the upload key's.
-5. **Link the website to the app**: put both fingerprints in `apps/web/public/.well-known/assetlinks.json` and deploy. An app signed with any other key still works, but shows the website's address along the top, and links do not open in it by themselves. Both are there now. Test builds (`Sparrow-test.apk`) have a new key each time, so they show the address.
+5. **Link the website to the app**: put both fingerprints in `apps/web/public/.well-known/assetlinks.json` and deploy. An app signed with any other key still works, but links do not open in it by themselves. Both are there now. Test builds (`Sparrow-test.apk`) have a new key each time, so links open in the browser instead.
 
    ```json
    [{

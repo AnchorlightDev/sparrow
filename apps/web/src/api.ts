@@ -1,4 +1,5 @@
 import type { Attachment, AutoMod, ChatMessage, EmojiKind, EventAnswer, EventRepeat, NestApp, NestEmoji, NestEvent, NotifyLevel, SystemList } from "@sparrow/shared";
+import { saveFile } from "./native";
 
 function resolveApi(): string {
   if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
@@ -96,11 +97,7 @@ export function deleteMyAccount(token: string, password: string): Promise<unknow
 // What Sparrow keeps about you, saved as a file on this device.
 export async function downloadMyData(token: string): Promise<void> {
   const data = await request<unknown>("/me/export", { token });
-  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
-  const a = document.createElement("a");
-  a.href = url; a.download = `sparrow-data-${new Date().toISOString().slice(0, 10)}.json`;
-  document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  saveFile(`sparrow-data-${new Date().toISOString().slice(0, 10)}.json`, "application/json", JSON.stringify(data, null, 2));
 }
 export async function pushKey(token: string): Promise<string> { return (await request<{ key: string }>("/push/key", { token })).key; }
 export const pushRenewUrl = `${API}/push/renew`;

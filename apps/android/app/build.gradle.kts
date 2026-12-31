@@ -45,7 +45,21 @@ android {
 }
 
 dependencies {
-    implementation("com.google.androidbrowserhelper:androidbrowserhelper:2.8.0")
+    implementation("androidx.activity:activity:1.12.0")
+    implementation("androidx.core:core:1.17.0")
+    implementation("androidx.webkit:webkit:1.14.0")
+    // Notifications through Google's web push, with no Firebase account.
+    implementation("org.unifiedpush.android:connector:3.3.6")
+    implementation("org.unifiedpush.android:embedded-fcm-distributor:3.1.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
+}
+
+// The push library asks for the encryption library's server version. This is the one for phones.
+configurations.configureEach {
+    val tink = "com.google.crypto.tink:tink-android:1.20.0"
+    resolutionStrategy {
+        force(tink)
+        dependencySubstitution { substitute(module("com.google.crypto.tink:tink")).using(module(tink)) }
+    }
 }

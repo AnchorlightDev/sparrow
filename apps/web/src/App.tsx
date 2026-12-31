@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { ClientMessage, NestEmoji, NestEvent, ServerMessage, ChatMessage, PresenceEntry, PresenceStatus } from "@sparrow/shared";
 import { hasPerm, isAviaryStaff, isStaff as permIsStaff, MAX_DISPLAY_NAME, plainText, stickerLabel } from "@sparrow/shared";
-import { canPush, clearNotices, needsHomeScreen, pausePush, pushWanted, showNotice, turnPushOff, turnPushOn } from "./push";
+import { inApp, onAppPlace, type Place } from "./native";
+import { askPushAllowed, canPush, clearNotices, needsHomeScreen, pausePush, pushWanted, showNotice, turnPushOff, turnPushOn } from "./push";
 import { answerRequest, listRequests, type JoinRequest, listBlocks, setBlock, downloadMyData, pushTest, verifyEmail, listEmojis, listEvents, type EmojiList, register, login, getMe, updateProfile, getUserProfile, acceptRules, getChannels, createThread, changeUsername, changeDisplayName, forgotPassword, resetPassword, resendVerification, mfaSetup, mfaLater, mfaEnable, mfaVerify, mfaEmailCode, adminReports, reportsCount, resolveReport, adminMembers, muteMember, unmuteMember, banMember, unbanMember, removeMember, logout, refreshPremium, setBanner, fileHref, myWarnings, acknowledgeWarning, memberWarnings, warnMember, withdrawWarning, setMemberRole, adminStats, listMembers, getMessages, setAvatar, uploadFile, getRoles, orderChannels, updateCategory, setNest, listNests, aviary, type Nest, type Role, type Channel, type AuthUser, type AdminReport, type Member, type Stats, type RosterMember, type Profile, type PublicProfile, type PendingWarning } from "./api";
 import { Composer, clearDrafts, draftFor } from "./Composer";
 import { version } from "../package.json";
@@ -951,7 +952,7 @@ export function App() {
   async function switchPush(on: boolean) {
     setPushBusy(true);
     try {
-      if (on && (await Notification.requestPermission()) !== "granted") { setToast("Notifications are blocked. Allow them for Sparrow in your browser's site settings."); return; }
+      if (on && !(await askPushAllowed())) { setToast("Notifications are blocked. Allow them for Sparrow in your browser's site settings."); return; }
       await (on ? turnPushOn(tokenRef.current) : turnPushOff(tokenRef.current));
       setPushOn(on);
     } catch (e) { setToast(errorText(e, "Could not change notifications.")); }
@@ -983,11 +984,12 @@ export function App() {
   }, [connected]);
   // Tapping a notification while Sparrow is open somewhere.
   useEffect(() => {
-    const onOpen = (e: MessageEvent) => {
-      const to = e.data as { sparrow?: string; nestId?: string; channelId?: string; events?: boolean; reports?: boolean; requests?: boolean } | null;
-      if (to?.sparrow !== "open" || !to.nestId) return;
+    const go = (to: Place) => {
+      if (!to.nestId) return;
       if (to.channelId) goTo(to.nestId, to.channelId); else if (to.events) void openEvents(to.nestId); else if (to.reports || to.requests) void openReports(to.nestId, to.requests ? "requests" : true); else openNest(to.nestId);
     };
+    if (inApp) return onAppPlace(go);
+    const onOpen = (e: MessageEvent) => { const to = e.data as (Place & { sparrow?: string }) | null; if (to?.sparrow === "open") go(to); };
     navigator.serviceWorker?.addEventListener("message", onOpen);
     return () => navigator.serviceWorker?.removeEventListener("message", onOpen);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -2059,7 +2061,7 @@ export function App() {
                 : !profile.bannerUrl && <span className="muted small">Shown across the top of your profile.</span>}
             </div>
             {(canPush || needsHomeScreen) && (
-              <div className="notify-row"><span className="small">Notifications on this device<br /><span className="muted">Choose what you hear about under Notifications in a nest's menu{/Android/.test(navigator.userAgent) && ". If some arrive late, open your phone's settings for " + (store() ? "Sparrow and Chrome" : "Chrome") + ", choose Battery, then Unrestricted"}.</span></span>
+              <div className="notify-row"><span className="small">Notifications on this device<br /><span className="muted">Choose what you hear about under Notifications in a nest's menu{/Android/.test(navigator.userAgent) && ". If some arrive late, open your phone's settings for " + (inApp ? "Sparrow" : store() ? "Sparrow and Chrome" : "Chrome") + ", choose Battery, then Unrestricted"}.</span></span>
                 {needsHomeScreen ? <span className="muted small">Add Sparrow to your Home Screen first, then turn them on there</span>
                   : pushOn ? <><button className="ghost" disabled={pushBusy} onClick={() => void testPush()}>Test</button><button className="ghost" disabled={pushBusy} onClick={() => void switchPush(false)}>Turn off</button></>
                   : <button className="ghost" disabled={pushBusy} onClick={() => void switchPush(true)}>{pushBusy ? "Turning on..." : "Turn on"}</button>}

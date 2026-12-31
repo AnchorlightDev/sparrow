@@ -7,6 +7,7 @@ import "./styles.css";
 import { App } from "./App";
 import { fadeOutWhenClosed } from "./motion";
 import { backClosesWindows } from "./back";
+import { setUpApp } from "./native";
 import { store } from "./store";
 
 // Seamless updates, no hard refresh required.
@@ -50,6 +51,7 @@ const updateSW = registerSW({
 });
 void updateSW;
 
+setUpApp();
 store(); // the signs are only there when the app opens
 backClosesWindows(document.getElementById("root")!); // before the app, so it hears about going back first
 fadeOutWhenClosed(document.getElementById("root")!);

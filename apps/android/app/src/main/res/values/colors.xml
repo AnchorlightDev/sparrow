@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="background">#111814</color>
+    <color name="background">#E9E5D6</color>
+    <color name="words">#1B241E</color>
+    <color name="night">#111814</color>
     <color name="signal">#B5CF72</color>
+    <color name="leaf">#50652D</color>
 </resources>

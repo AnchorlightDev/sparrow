@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- See-through, so the browser appears without a flash in between. -->
-    <style name="Launch" parent="@android:style/Theme.Translucent.NoTitleBar" />
+    <!-- Follows the phone's light or dark setting, and so does the page inside. -->
+    <style name="Sparrow" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:colorAccent">@color/leaf</item>
+    </style>
 </resources>
