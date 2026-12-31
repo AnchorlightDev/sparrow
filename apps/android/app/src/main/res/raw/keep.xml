@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The sound is looked up by name, so the build cannot see that it is used. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@raw/sparrow_chirp" />

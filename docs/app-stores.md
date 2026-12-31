@@ -8,7 +8,7 @@ What Google Play and the App Store need, what is done, and what is left. Checked
 | --- | --- | --- |
 | Kind of app | A thin Android app that shows app.sparrowapp.au full screen (a Trusted Web Activity) | An iPhone app around the same web app (Capacitor), with Apple's own notifications |
 | ID | `dev.anchorlight.sparrow` (cannot be changed after the first upload) | `dev.anchorlight.sparrow` |
-| Notifications | The ones Sparrow already sends | New work: Apple does not pass web notifications to apps like this |
+| Notifications | The ones Sparrow already sends, with Sparrow's own sound | New work: Apple does not pass web notifications to apps like this |
 | Built on | GitHub's Linux machines | GitHub's Mac machines, with Xcode 26 or later |
 | Main risk | Low | Apple rejects apps that are only a website (rule 4.2), so it needs real phone features |
 

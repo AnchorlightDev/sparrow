@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Shows app.sparrowapp.au full screen, using the person's own browser. There is
-     no code here: everything people see comes from apps/web. -->
+<!-- Shows app.sparrowapp.au full screen, using the person's own browser. The
+     only code here is for notifications: everything else comes from apps/web. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
@@ -59,9 +59,9 @@
         <!-- Brings the open app forward when a notification is tapped. -->
         <activity android:name="com.google.androidbrowserhelper.trusted.FocusActivity" />
 
-        <!-- Notifications arrive as Sparrow's own, not as Chrome's. -->
+        <!-- Notifications arrive as Sparrow's own, not as Chrome's, with its own sound. -->
         <service
-            android:name="com.google.androidbrowserhelper.trusted.DelegationService"
+            android:name=".SparrowNotifications"
             android:exported="true">
             <meta-data android:name="android.support.customtabs.trusted.SMALL_ICON" android:resource="@drawable/ic_notification" />
             <intent-filter>

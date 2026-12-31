@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name" translatable="false">Sparrow</string>
     <string name="asset_statements" translatable="false">[{\"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": {\"namespace\": \"web\", \"site\": \"https://app.sparrowapp.au\"}}]</string>
+    <string name="channel_alerts">Messages and alerts</string>
 </resources>

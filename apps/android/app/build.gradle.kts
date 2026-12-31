@@ -14,6 +14,7 @@ android {
         applicationId = "dev.anchorlight.sparrow" // can never change once the app is on Google Play
         minSdk = 26
         targetSdk = 36
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Google Play refuses a number it has seen before, so this counts up with every GitHub build.
         versionCode = System.getenv("ANDROID_VERSION_CODE")?.toInt() ?: 1
         versionName = System.getenv("ANDROID_VERSION_NAME") ?: "dev"
@@ -45,4 +46,6 @@ android {
 
 dependencies {
     implementation("com.google.androidbrowserhelper:androidbrowserhelper:2.8.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }

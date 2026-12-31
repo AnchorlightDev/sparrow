@@ -2,6 +2,16 @@
 
 What changed in each release of Sparrow, newest first. Versions follow [semantic versioning](https://semver.org): before 1.0, a minor version may change how things work.
 
+## Unreleased
+
+### Added
+
+- The Android app has its own notification sound, a short chirp, and new messages pop up on screen. Change or silence it in the phone's settings, under Sparrow, Notifications, Messages and alerts.
+
+### Fixed
+
+- Notifications in the Android app no longer show the web address beside Sparrow's name.
+
 ## 0.3.0 (2026-12-30)
 
 ### Added
