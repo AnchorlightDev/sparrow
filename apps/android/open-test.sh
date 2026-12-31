@@ -1,6 +1,7 @@
 #!/bin/sh
 # Tries the test app on a virtual phone: opens it, runs the tests in
 # app/src/androidTest, then sends it a real notification while it is closed.
+# Does that again with the app Google Play gets, which is made much smaller.
 # Run by the Android workflow. Leaves pictures and the phone's log in "seen".
 app=dev.anchorlight.sparrow
 fail() { adb logcat -d > seen/log.txt; echo "::error::$1"; exit 1; }
@@ -45,15 +46,33 @@ for try in 1 2 3; do # a new virtual phone needs a moment before Google knows it
 done
 grep -q "^OK (" seen/push.txt || fail "Google gave the phone no address for notifications."
 device=$(adb logcat -d -s SparrowPushTest:I | sed -n 's/.*SparrowPushTest: //p' | tail -1 | tr -d '\r')
-# The tests leave the app as if Force stop was used, and Android sends those nothing. Open and leave it.
-open; sleep 8; adb shell input keyevent HOME; sleep 3; adb shell am kill "$app"; sleep 1
-echo "Still running (should be empty): $(adb shell pidof $app)"
-node push-test.mjs send "$device" || fail "The notification was refused."
-for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-  if adb shell dumpsys notification --noredact | grep -q "Sent while Sparrow was closed"; then
-    adb shell cmd statusbar expand-notifications; sleep 2; adb exec-out screencap -p > seen/notification.png
-    steady "when a notification arrived."; echo "The notification arrived."; exit 0
-  fi
-  sleep 3
-done
-fail "The notification never arrived."
+
+# Leaves the app, closes it, and sends it a notification.
+closed() {
+  adb shell input keyevent HOME; sleep 3; adb shell am kill "$app"; sleep 1
+  [ -z "$(adb shell pidof $app)" ] || fail "The app was still running, so this would prove nothing."
+  node push-test.mjs send "$device" || fail "The notification was refused."
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+    if adb shell dumpsys notification --noredact | grep -q "Sent while Sparrow was closed"; then
+      adb shell cmd statusbar expand-notifications; sleep 2; adb exec-out screencap -p > "seen/$1.png"; adb shell cmd statusbar collapse
+      steady "when a notification arrived."; echo "The notification arrived ($1)."; return 0
+    fi
+    sleep 3
+  done
+  fail "The notification never arrived ($1)."
+}
+# The tests leave the app as if Force stop was used, and Android sends those nothing. Open it first.
+open; sleep 8; closed notification
+
+signed=app/build/outputs/apk/release/app-release.apk
+if [ ! -f "$signed" ]; then echo "::notice::No signed app, so only the test app was tried."; exit 0; fi
+adb uninstall "$app.test"; adb uninstall "$app"; adb logcat -c
+adb install "$signed" || fail "The signed app would not install."
+adb shell pm grant "$app" android.permission.POST_NOTIFICATIONS
+open; sleep 15
+adb forward tcp:9333 "localabstract:webview_devtools_remote_$(adb shell pidof $app | tr -d '\r')"
+# Asks the way Sparrow's own page does, so this tries the page's line to the app too.
+device=$(node push-test.mjs ask 9333) || fail "The signed app gave the page no address for notifications."
+adb exec-out screencap -p > seen/signed-page.png
+steady "when the signed app was opened."
+closed signed-notification

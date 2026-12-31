@@ -43,6 +43,17 @@ jobs:
           echo "ANDROID_VERSION_NAME=$(node -p "require('../web/package.json').version")" >> "$GITHUB_ENV"
       - name: Check and build
         run: gradle --no-daemon lintRelease assembleDebug assembleDebugAndroidTest
+      # Skipped until the upload key is saved. See docs/app-stores.md.
+      - name: Build and sign for Google Play
+        env:
+          KEY: ${{ secrets.ANDROID_UPLOAD_KEY }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          ANDROID_KEY_FILE: ${{ runner.temp }}/upload.p12
+        run: |
+          if [ -z "$KEY" ]; then echo "::notice::No upload key yet, so only the test app was built."; exit 0; fi
+          trap 'rm -f "$ANDROID_KEY_FILE"' EXIT
+          printf '%s' "$KEY" | base64 --decode > "$ANDROID_KEY_FILE"
+          gradle --no-daemon --no-configuration-cache bundleRelease assembleRelease
       - name: Let the virtual phone run at full speed
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
@@ -59,17 +70,6 @@ jobs:
           profile: pixel_7
           working-directory: apps/android
           script: sh open-test.sh
-      # Skipped until the upload key is saved. See docs/app-stores.md.
-      - name: Build and sign for Google Play
-        env:
-          KEY: ${{ secrets.ANDROID_UPLOAD_KEY }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
-          ANDROID_KEY_FILE: ${{ runner.temp }}/upload.p12
-        run: |
-          if [ -z "$KEY" ]; then echo "::notice::No upload key yet, so only the test app was built."; exit 0; fi
-          trap 'rm -f "$ANDROID_KEY_FILE"' EXIT
-          printf '%s' "$KEY" | base64 --decode > "$ANDROID_KEY_FILE"
-          gradle --no-daemon --no-configuration-cache bundleRelease assembleRelease
       # A release, because the space for ordinary build files is shared with every
       # other repository and fills up.
       - name: Save on the Releases page
